@@ -1444,12 +1444,20 @@ func lineFlowHeading(_ flow: DepotLineFlow) -> String {
     flow.type.isEmpty ? flow.name : "\(flow.type) · \(flow.name)"
 }
 
+/// A flow or prompt source as the Line screen draws it: `pack <name>`
+/// reads `line <name>`, and any other source stays as sent.
+func lineSourceWords(_ source: String) -> String {
+    if source.hasPrefix("pack ") { return "line \(source.dropFirst(5))" }
+    return source
+}
+
 /// A flow's head line: its heading with its source beside it, a
 /// directory flow with its directory named.
 func lineFlowWords(_ flow: DepotLineFlow) -> String {
     let name = lineFlowHeading(flow)
-    if flow.directory.isEmpty { return "\(name) (\(flow.source))" }
-    return "\(name) (\(flow.source) \(flow.directory))"
+    let source = lineSourceWords(flow.source)
+    if flow.directory.isEmpty { return "\(name) (\(source))" }
+    return "\(name) (\(source) \(flow.directory))"
 }
 
 /// A prompt's head line: its group where it is one, then its path with
@@ -1458,7 +1466,7 @@ func linePromptHead(_ prompt: DepotLinePrompt, group: String? = nil) -> String {
     let path = linePathWords(prompt.path)
     let owner = group.map { "\($0) · " } ?? ""
     if prompt.source.isEmpty { return "Prompt · \(owner)\(path)" }
-    return "Prompt · \(owner)\(path) (\(prompt.source))"
+    return "Prompt · \(owner)\(path) (\(lineSourceWords(prompt.source)))"
 }
 
 /// A prompt's path as its row says it: a digest in a file name (the 64

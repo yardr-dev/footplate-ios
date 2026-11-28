@@ -1280,7 +1280,7 @@ final class LineModelTests: XCTestCase {
         XCTAssertNil(detail.error)
         let line = try XCTUnwrap(detail.line)
         XCTAssertEqual(lineFlowWords(line.flows[0]), "default (store)")
-        XCTAssertEqual(lineFlowWords(line.flows[1]), "release · default (pack starter)")
+        XCTAssertEqual(lineFlowWords(line.flows[1]), "release · default (line starter)")
         let stages = line.flows[0].stages
         XCTAssertEqual(stages.map(\.stage), ["new", "review", "merged"])
         XCTAssertEqual(lineServed(stages[0]), "served by muse-builders (agents)")
@@ -1415,6 +1415,9 @@ final class LineModelTests: XCTestCase {
         let prompt = DepotLinePrompt(path: "roles/builder.md", source: "depot", text: "You build.")
         XCTAssertEqual(linePromptHead(prompt, group: "muse-builders"), "Prompt · muse-builders · roles/builder.md (depot)")
         XCTAssertEqual(linePromptHead(prompt), "Prompt · roles/builder.md (depot)")
+        let packPrompt = DepotLinePrompt(path: "roles/builder.md", source: "pack starter", text: "You build.")
+        XCTAssertEqual(linePromptHead(packPrompt, group: "muse-builders"), "Prompt · muse-builders · roles/builder.md (line starter)")
+        XCTAssertEqual(linePromptHead(packPrompt), "Prompt · roles/builder.md (line starter)")
         let sourceless = DepotLinePrompt(path: "roles/reviewer.md")
         XCTAssertEqual(linePromptHead(sourceless, group: "muse-reviewers"), "Prompt · muse-reviewers · roles/reviewer.md")
         // A yard-written digest is said by its first twelve.
@@ -1462,10 +1465,19 @@ final class LineModelTests: XCTestCase {
         XCTAssertEqual(lineServed(staged(DepotLineGroup(name: "g", runner: "peer"))), "served by g (peer)")
         XCTAssertEqual(lineServed(staged(nil)), "served by nobody (nobody)")
         XCTAssertEqual(lineServed(DepotLineStage(stage: "merged", terminal: true)), "entering it closes the bead")
+        XCTAssertEqual(lineSourceWords("pack starter"), "line starter")
+        XCTAssertEqual(lineSourceWords("store"), "store")
+        XCTAssertEqual(lineSourceWords("repo@abcdef0"), "repo@abcdef0")
+        XCTAssertEqual(lineSourceWords("packer"), "packer")
         XCTAssertEqual(lineFlowWords(DepotLineFlow(name: "default", source: "store")), "default (store)")
+        XCTAssertEqual(lineFlowWords(DepotLineFlow(name: "default", source: "pack starter")), "default (line starter)")
         XCTAssertEqual(
             lineFlowWords(DepotLineFlow(name: "default", type: "release", source: "pack starter")),
-            "release · default (pack starter)"
+            "release · default (line starter)"
+        )
+        XCTAssertEqual(
+            lineFlowWords(DepotLineFlow(name: "default", source: "repo@abcdef0")),
+            "default (repo@abcdef0)"
         )
         XCTAssertEqual(
             lineFlowWords(DepotLineFlow(name: "default", source: "repo (directory)", directory: "flows")),
