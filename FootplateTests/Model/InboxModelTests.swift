@@ -463,7 +463,7 @@ final class InboxModelTests: XCTestCase {
         XCTAssertEqual(left, 1)
     }
 
-    func testSwitchSaysWhatWaitsAndForgettingClearsOnlyThatYardsRoutes() async {
+    func testSwitchSaysWhatWaitsAndForgettingClearsOnlyThatYardsRoutes() async throws {
         // Each row says how its yard's calls go: sealed, by how the key
         // came to stand, and nothing where they are plain, a key still
         // waiting for its registration among them; a yard that refused
@@ -557,6 +557,7 @@ final class InboxModelTests: XCTestCase {
         // and a logout the edge does not answer is said in the words
         // Sign out says it in, with the records gone all the same.
         nav.linesPath = [.bead(BeadRoute(yard: "", bead: "yd-train"))]
+        let accountSession = try XCTUnwrap(records.kept.account).session
         fake.next("/kratos/self-service/logout/api", .edgeDown())
         await model.forget()
         XCTAssertEqual(nav.decidePath, [])
@@ -570,6 +571,18 @@ final class InboxModelTests: XCTestCase {
         // The tabs go with it: the switch and its confirmation shut.
         XCTAssertFalse(nav.yardListShown)
         XCTAssertFalse(nav.confirmingForget)
+
+        // Re-keep the same session after the scripted edge refusal, end it
+        // at the fake, then forget the only yard. Kratos answers the second
+        // logout with its own 401 shape, and the sentence is said once.
+        records.keepSession(account: fake.email, session: accountSession)
+        records.keepYard(PairedYard(
+            name: "", yard: "south", user: "jo", device: "phone", token: "yardr-dev-south-1"
+        ))
+        try await fake.edge().logout(session: accountSession)
+        await model.forget()
+        XCTAssertEqual(model.forgetError, "The edge did not end the session: status 401.")
+        XCTAssertNil(records.kept.account)
     }
 
     func testAMemberYardSaysWhoseYardItIsInTheHeadLineAndTheSwitch() {

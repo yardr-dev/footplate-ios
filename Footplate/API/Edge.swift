@@ -162,7 +162,10 @@ final class Edge: Sendable {
         let answer = try await exchange(request)
         if answer.status == 204 { return }
         throw edgeOr(answer) {
-            ApiError.refused(code: "no_logout", message: "The edge did not end the session: status \(answer.status).")
+            // The cause alone: the callers lead with "The edge did not end
+            // the session" (`sessionNotEnded`), so a lead-in here would be
+            // read twice.
+            ApiError.refused(code: "no_logout", message: "status \(answer.status).")
         }
     }
 
