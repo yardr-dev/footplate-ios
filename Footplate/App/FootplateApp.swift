@@ -80,9 +80,13 @@ final class AppServices {
     private var migrationAttemptedSession: String?
 
     /// The app is made with nothing: the built edge on `URLSession`, the
-    /// Keychain and the app group's defaults. The tests give their own
-    /// edge, records and secret shelf, to see what a path leaves on them.
-    init(edge: Edge? = nil, records: Records? = nil, secret: (any Shelf)? = nil) {
+    /// Keychain, the app group's defaults and its checkpoint file. The
+    /// tests give their own edge, records, secret shelf and checkpoints,
+    /// to see what a path leaves on them.
+    init(
+        edge: Edge? = nil, records: Records? = nil, secret: (any Shelf)? = nil,
+        checkpoints: (any CheckpointStore)? = nil
+    ) {
         let edge = edge ?? Self.liveEdge()
         self.edge = edge
         let records = records ?? Records.live(origin: edge.origin)
@@ -100,8 +104,12 @@ final class AppServices {
         records.makeMigrationKeys()
         let pairer = Pairer(edge: edge, records: records)
         self.pairer = pairer
-        let checkpoints: any CheckpointStore = FileCheckpointStore.shared() ?? MemoryCheckpointStore()
+        let checkpoints: any CheckpointStore = checkpoints ?? FileCheckpointStore.shared() ?? MemoryCheckpointStore()
         self.checkpoints = checkpoints
+        // A checkpoint an earlier build kept for a yard forgotten before
+        // its board loaded (footplate-ios-fv9d) is removed here: launch
+        // is the one moment no pairing is under way.
+        checkpoints.transaction { $0.keep(only: Set(records.kept.yards.map(\.name))) }
         self.wakeTargets = FileWakeTargetStore.shared() ?? MemoryWakeTargetStore()
         let registrar = PushRegistrar(
             edge: edge, records: records,

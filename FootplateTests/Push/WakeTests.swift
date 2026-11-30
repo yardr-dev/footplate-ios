@@ -1,4 +1,5 @@
 @testable import Footplate
+import UserNotifications
 import XCTest
 
 private actor FetchGate {
@@ -21,7 +22,8 @@ private actor FetchGate {
 // the fetch is a closure, the checkpoints and landings the memory
 // stores, and the outcome the whole of what the extension decides.
 // The telling is the one `Notifier` would show of the same boards,
-// read here through `arrived`, `wanted` and `Burst` themselves.
+// read here through `arrived`, `wanted` and `Burst` themselves. The
+// checkpoints a launch leaves, only the kept yards', are held here too.
 final class WakeTests: XCTestCase {
     private func board(letters: [Letter] = [], open: [OpenAsk] = []) -> Board {
         var board = Board(me: "jo", head: 10)
@@ -302,6 +304,65 @@ final class WakeTests: XCTestCase {
         // The tap state does hold the row it leads to, on the phone alone.
         XCTAssertTrue(targetsText.contains("footplate-1"), targetsText)
         XCTAssertEqual(.target(yard: "laptop", .decision(bead: "footplate-1", ask: 2)), targets.landing(wakeId: "w-1"))
+    }
+
+    func testKeepingOnlySomeYardsDropsTheCheckpointOfTheRest() throws {
+        // The yards a store holds, the names kept, the yards left. ""
+        // is the account's own yard: a name as any other, kept by it.
+        let rows: [(held: [String], kept: Set<String>, left: [String])] = [
+            (["a", "b"], ["a"], ["a"]),
+            (["a", "b"], [], []),
+            (["a", "b", ""], ["a", ""], ["", "a"]),
+            // A name no checkpoint was saved for makes none.
+            (["a"], ["a", "c"], ["a"]),
+        ]
+        for row in rows {
+            let checkpoints = MemoryCheckpointStore()
+            for yard in row.held { save(checkpoints, yard: yard, board()) }
+            checkpoints.transaction { $0.keep(only: row.kept) }
+            XCTAssertEqual(row.left, checkpoints.transaction { $0.yards.keys.sorted() }, "\(row)")
+            for yard in row.left {
+                XCTAssertEqual(YardCheckpoint(board()), checkpoints.transaction { $0.checkpoint(yard: yard) }, "\(row) \(yard)")
+            }
+        }
+
+        // The file is what shrinks, as a process that reads it again finds it.
+        let dir = FileManager.default.temporaryDirectory.appendingPathComponent("keep-test-\(UUID().uuidString)")
+        try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: dir) }
+        FileCheckpointStore(directory: dir).transaction {
+            $0.save(yard: "a", YardCheckpoint(board()))
+            $0.save(yard: "b", YardCheckpoint(board()))
+        }
+        FileCheckpointStore(directory: dir).transaction { $0.keep(only: ["a"]) }
+        XCTAssertEqual(["a"], FileCheckpointStore(directory: dir).transaction { $0.yards.keys.sorted() })
+    }
+
+    @MainActor
+    func testALaunchDropsTheCheckpointOfEveryYardNoLongerKept() throws {
+        let fake = FakeYard()
+        let records = Records(secret: MemoryShelf(), plain: MemoryShelf(), origin: fake.origin)
+        // Two yards are kept, one of them the account's own, named "".
+        // No session is kept, so the launch follows nothing and asks
+        // nothing.
+        records.keepYard(PairedYard(name: "laptop", yard: "laptop", user: "jo", device: "phone", token: fake.token(yardName: "laptop")))
+        records.keepYard(PairedYard(name: "", yard: "south", user: "jo", device: "phone", token: fake.token(yardName: "")))
+        // A third was forgotten by an earlier build before its board
+        // loaded, and its checkpoint stayed behind.
+        let checkpoints = MemoryCheckpointStore()
+        for yard in ["laptop", "", "north"] { save(checkpoints, yard: yard, board()) }
+
+        let previousDelegate = UNUserNotificationCenter.current().delegate
+        let services = AppServices(edge: try fake.edge(), records: records, secret: MemoryShelf(), checkpoints: checkpoints)
+        addTeardownBlock { @MainActor in
+            UNUserNotificationCenter.current().delegate = previousDelegate
+        }
+
+        // The kept yards' checkpoints stand as they were, and the
+        // forgotten one's is gone.
+        XCTAssertEqual(["", "laptop"], services.checkpoints.transaction { $0.yards.keys.sorted() })
+        XCTAssertEqual(YardCheckpoint(board()), services.checkpoints.transaction { $0.checkpoint(yard: "laptop") })
+        XCTAssertEqual(YardCheckpoint(board()), services.checkpoints.transaction { $0.checkpoint(yard: "") })
     }
 
     func testATapWithNoSavedLandingResolvesToTheFirstStillNewItemAcrossYards() async {

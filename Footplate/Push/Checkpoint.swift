@@ -84,6 +84,13 @@ final class CheckpointAccess {
     func save(yard: String, _ checkpoint: YardCheckpoint) { yards[yard] = checkpoint }
 
     func forget(yard: String) { yards.removeValue(forKey: yard) }
+
+    /// Drops the checkpoint of every yard `names` does not name: how a
+    /// launch clears what an earlier build left for a yard since
+    /// forgotten.
+    func keep(only names: Set<String>) {
+        yards = yards.filter { names.contains($0.key) }
+    }
 }
 
 /// The checkpoints in memory: the tests'.
