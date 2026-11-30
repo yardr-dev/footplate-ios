@@ -111,6 +111,7 @@ final class AppServices {
         pairer.onForget = { [weak registrar] yard in
             await registrar?.unregister(yard: yard)
         }
+        pairer.checkpoints = checkpoints
         let nav = Nav()
         self.nav = nav
         self.pairModel = PairModel(pairer: pairer, records: records, nav: nav)

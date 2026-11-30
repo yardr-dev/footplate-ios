@@ -14,6 +14,11 @@ final class Pairer {
     /// (design 8787 3.3). Nothing else rides on it.
     var onForget: (@MainActor (PairedYard) async -> Void)?
 
+    /// The checkpoints a wake is filled against (`Push/Checkpoint.swift`),
+    /// where the app keeps them: a yard's goes with the yard. The demo has
+    /// none.
+    var checkpoints: (any CheckpointStore)?
+
     init(edge: Edge, records: Records) {
         self.edge = edge
         self.records = records
@@ -238,14 +243,18 @@ final class Pairer {
         return yard
     }
 
-    /// Deletes the record of the yard named `name`. The last yard
-    /// forgotten also signs out (`signOut`), so the phone holds no
-    /// credential at all.
+    /// Deletes the record of the yard named `name`, and its checkpoint.
+    /// The last yard forgotten also signs out (`signOut`), so the phone
+    /// holds no credential at all.
     func forget(name: String) async throws {
         let kept = records.kept
         if let yard = kept.yards.first(where: { $0.name == name }) {
             await onForget?(yard)
         }
+        // Here, and not only where the notifier sees a yard's board go:
+        // that happens only to a board this process read, and the
+        // checkpoint of one it never read would stay for good.
+        checkpoints?.transaction { $0.forget(yard: name) }
         if kept.yards.contains(where: { $0.name != name }) {
             records.forgetYard(name)
             return

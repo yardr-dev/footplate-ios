@@ -10,8 +10,8 @@ import XCTest
 // before anything is sent, a QR of no usable address that sends
 // nothing, a yard of another account the account is a member of paired
 // on the session alone and named by its owner, forgetting one yard
-// and then the last, and signing out of a sign-in no yard was paired
-// after.
+// and then the last, each taking its checkpoint with it, and signing
+// out of a sign-in no yard was paired after.
 @MainActor
 final class PairModelTests: XCTestCase {
     private struct World {
@@ -651,6 +651,20 @@ final class PairModelTests: XCTestCase {
         let session = try XCTUnwrap(world.records.kept.account?.session)
         world.records.keepYard(PairedYard(name: "", yard: "south", user: "jo", device: "phone", token: world.fake.token(yardName: "")))
         world.records.select("laptop")
+        // A checkpoint stands for each yard, as an earlier run left them.
+        // No notifier is built here, so a board that loaded in this
+        // process is not what takes one away: the forgetting must.
+        let checkpoints = MemoryCheckpointStore()
+        var laptopBoard = Board(me: "jo", head: 3)
+        laptopBoard.cursor = 3
+        var southBoard = Board(me: "jo", head: 7)
+        southBoard.cursor = 7
+        let south = YardCheckpoint(southBoard)
+        checkpoints.transaction {
+            $0.save(yard: "laptop", YardCheckpoint(laptopBoard))
+            $0.save(yard: "", south)
+        }
+        world.pairer.checkpoints = checkpoints
         let baseline = world.fake.requestCount
 
         try await world.pairer.forget(name: "laptop")
@@ -658,9 +672,13 @@ final class PairModelTests: XCTestCase {
         XCTAssertEqual(world.records.kept.account?.session, session)
         let afterFirst = Array(world.fake.allRequests[baseline...])
         XCTAssertTrue(afterFirst.allSatisfy { !$0.path.hasPrefix("/kratos") }, "\(afterFirst.map(\.path))")
+        // Its checkpoint went with it, and the other yard's stands as it was.
+        XCTAssertNil(checkpoints.transaction { $0.checkpoint(yard: "laptop") })
+        XCTAssertEqual(checkpoints.transaction { $0.checkpoint(yard: "") }, south)
 
         // The last: Kratos's logout, and every record gone.
         try await world.pairer.forget(name: "")
+        XCTAssertNil(checkpoints.transaction { $0.checkpoint(yard: "") })
         let afterLast = Array(world.fake.allRequests[(baseline + afterFirst.count)...])
         XCTAssertEqual(afterLast.count, 1)
         XCTAssertEqual(afterLast[0].method, "DELETE")
