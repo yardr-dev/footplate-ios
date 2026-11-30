@@ -163,7 +163,12 @@ final class AppServices {
             guard let self else { return }
             self.beginMigrationIfNeeded(session: kept.account?.session)
             self.refollow()
-            Task { @MainActor in await self.registrar.yardsChanged() }
+            // Read at each change, since the person can switch
+            // notifications off in Settings while the app runs.
+            Task { @MainActor in
+                let allowed = await canNotify()
+                await self.registrar.yardsChanged(allowed: allowed)
+            }
         }
         beginMigrationIfNeeded(session: records.kept.account?.session)
         refollow()
@@ -224,14 +229,18 @@ final class AppServices {
         }
         networkWatch = watch
         watch.start()
-        // The relay's rows are told again on every launch, and the
-        // system is asked for the token where it lets footplate
-        // notify already (design 8787 3.2).
-        Task { await registrar.launch() }
+        // The system is asked for the token where it lets footplate
+        // notify already, and the relay's rows are told again on every
+        // such launch (design 8787 3.2). Where it does not, a push
+        // alerts no one: no row is made, and the ones an earlier
+        // launch made are undone. The ask comes first, so it does not
+        // wait on the relay's calls.
         Task {
-            if await canNotify() {
+            let allowed = await canNotify()
+            if allowed {
                 UIApplication.shared.registerForRemoteNotifications()
             }
+            await registrar.launch(allowed: allowed)
         }
     }
 

@@ -4,7 +4,9 @@ import XCTest
 // Registering for wakes (design 8787 section 3.2) against the fake
 // edge: each edge yard by a fresh voucher asked inside its channel
 // (design 2026-11-05 3.3), on rotation and on launch, never for a
-// yard of its own, and undone as a yard is forgotten. A yard paired
+// yard of its own, and undone as a yard is forgotten. Where the
+// system does not let footplate notify, nothing is registered and a
+// launch undoes the rows an earlier one made. A yard paired
 // plainly has no voucher to give, and the router refuses its token:
 // no row stands for it. A row once made stands: a publish of the
 // records that pairs no yard sends nothing.
@@ -18,6 +20,9 @@ final class PushRegisterTests: XCTestCase {
     /// observer in FootplateApp): the registrar is told the yards
     /// changed, on a task of its own. The tasks are kept, to be waited on.
     private var told: [Task<Void, Never>] = []
+    /// Whether the system lets footplate notify, as the observer reads
+    /// it at each publish (`canNotify`).
+    private var allowed = true
 
     override func setUp() async throws {
         try await super.setUp()
@@ -64,10 +69,19 @@ final class PushRegisterTests: XCTestCase {
         registerRequests().map { $0.header("X-Edge-Yard") ?? "" }
     }
 
+    /// The yard each unregister call was for, in order, named as above.
+    private func unregisteredYards() -> [String] {
+        fake.allRequests.filter { $0.path == "/user/push/unregister" }.map { $0.header("X-Edge-Yard") ?? "" }
+    }
+
     private func wireTheObserver() {
         let registrar = self.registrar!
         _ = records.observe { [weak self] _ in
-            self?.told.append(Task { await registrar.yardsChanged() })
+            // What the system says as the records are published, where
+            // the app asks it on the task it starts: the same answer,
+            // held still against the order the tasks run in.
+            let allowed = self?.allowed ?? true
+            self?.told.append(Task { await registrar.yardsChanged(allowed: allowed) })
         }
     }
 
@@ -113,17 +127,40 @@ final class PushRegisterTests: XCTestCase {
         XCTAssertTrue(fake.allRequests.allSatisfy { $0.path != "/user/pair" }, "\(fake.allRequests.map(\.path))")
     }
 
-    func testEveryLaunchRegistersAgain() async throws {
+    func testEveryLaunchRegistersAgainWhereTheSystemAllowsAndUndoesTheRowsWhereItDoesNot() async throws {
         pairLaptop()
         pairHome()
+        // No token was ever given, so no row can stand at the relay: a
+        // launch where the system does not allow asks it nothing.
+        await registrar.launch(allowed: false)
+        XCTAssertTrue(fake.allRequests.isEmpty, "\(fake.allRequests.map(\.path))")
+
         await registrar.tokenReceived("apns-token-1")
         // The relay's store is the router's alone; a launch tells it
         // again, as a restored relay holds no row: every yard's, though
         // the rows this run made stand in its memory.
         let before = registerRequests().count
-        await registrar.launch()
+        await registrar.launch(allowed: true)
         XCTAssertEqual(before + 2, registerRequests().count)
         XCTAssertEqual(["laptop", "", "laptop", ""], registeredYards())
+
+        // Notifications switched off, and the app launched again: a push
+        // alerts no one, so nothing is registered, and every yard's row
+        // is undone, though this run remembers none of them.
+        await registrar.launch(allowed: false)
+        XCTAssertNil(fake.pushToken(yardName: "laptop"))
+        XCTAssertNil(fake.pushToken(yardName: ""))
+        XCTAssertEqual(["laptop", "", "laptop", ""], registeredYards(), "nothing was registered")
+        XCTAssertEqual(["laptop", ""], unregisteredYards())
+
+        // The token stays on the shelf, and switched on again, the next
+        // launch registers both anew.
+        XCTAssertEqual("apns-token-1", secret.map["push-token"])
+        await registrar.launch(allowed: true)
+        XCTAssertEqual("apns-token-1", fake.pushToken(yardName: "laptop"))
+        XCTAssertEqual("apns-token-1", fake.pushToken(yardName: ""))
+        XCTAssertEqual(["laptop", "", "laptop", "", "laptop", ""], registeredYards())
+        XCTAssertEqual(["laptop", ""], unregisteredYards(), "and none undone")
     }
 
     func testPickingAYardSendsNoRegistrationAndPairingAYardSendsOneForIt() async throws {
@@ -156,6 +193,36 @@ final class PushRegisterTests: XCTestCase {
         records.select("alice/lab")
         await settle()
         XCTAssertEqual(["laptop", "", "alice/lab"], registeredYards())
+
+        // Notifications switched off while the app runs: the next change
+        // undoes the three rows this run made, and registers nothing.
+        allowed = false
+        records.select("laptop")
+        await settle()
+        XCTAssertEqual(["laptop", "", "alice/lab"], unregisteredYards())
+        for name in ["laptop", "", "alice/lab"] {
+            XCTAssertNil(fake.pushToken(yardName: name), "the row of \"\(name)\" is undone")
+        }
+        XCTAssertEqual(["laptop", "", "alice/lab"], registeredYards())
+
+        // A yard paired meanwhile is not registered, and has no row to
+        // undo: the third is paired again as a new device, the fake
+        // yard having no fourth. A pick after it sends nothing either,
+        // the rows being undone.
+        let again = self.lab()
+        records.keepYard(again)
+        records.keepYard(again)
+        records.select("alice/lab")
+        await settle()
+        XCTAssertEqual(["laptop", "", "alice/lab"], registeredYards(), "none was made for it")
+        XCTAssertEqual(["laptop", "", "alice/lab"], unregisteredYards(), "and none undone")
+
+        // Switched on again, the next change registers all three.
+        allowed = true
+        records.select("laptop")
+        await settle()
+        XCTAssertEqual(["laptop", "", "alice/lab", "laptop", "", "alice/lab"], registeredYards())
+        XCTAssertEqual("apns-token-1", fake.pushToken(yardName: "alice/lab"))
     }
 
     func testAYardForgottenAndPairedAgainIsRegisteredAnew() async throws {

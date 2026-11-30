@@ -90,8 +90,9 @@ Under `Footplate/`:
   link, the per-yard checkpoints and wake landings the app group
   shares with the extension, the wake engine that fills a wake in
   through `Notify`'s rules, and the registrar that keeps the
-  relay's rows through the edge; `FootplateTests/Push/` drives
-  them against the fake yard.
+  relay's rows through the edge while the system lets the app
+  notify, and undoes them at a launch where it does not;
+  `FootplateTests/Push/` drives them against the fake yard.
 - `Speech/`: dictation in the composer, heard on the device and nowhere
   else: the plain gate, words and event types and the `Dictation` seam
   the recording is made through (`Dictation.swift`), and the phone's

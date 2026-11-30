@@ -379,7 +379,7 @@ final class RecordsTests: XCTestCase {
             sealedHow: "paired"
         )
         records.keepYard(again)
-        await registrar.yardsChanged()
+        await registrar.yardsChanged(allowed: true)
         XCTAssertEqual(registers().count, 2, "one call since the first, for the yard paired again")
         let sent = try XCTUnwrap(registers().last)
         XCTAssertEqual(sent.method, "POST")
