@@ -131,7 +131,10 @@ the README that says how the committed
 `Footplate/API/NoiseChannel.xcframework` is rebuilt.
 
 `.yardr/` holds the
-flow, roles and simulator gate; `docs/design/` holds design decisions.
+flow, roles and simulator gate; `docs/design/` holds design decisions;
+`docs/appstore/` holds the App Store listing: five texts, the iPhone and iPad
+shots that `FootplateTests/Demo/StoreShotsTests` makes by hand, and a README that
+maps each to its App Store Connect field.
 A change moving or adding a target, module, package or folder updates this
 section in the same commit.
 

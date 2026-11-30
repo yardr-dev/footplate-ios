@@ -117,26 +117,6 @@ final class DemoScreenshotTests: XCTestCase {
     private func render(
         _ view: some View, scene: UIWindowScene, size: CGSize, style: UIUserInterfaceStyle, to file: URL
     ) async throws {
-        // As the scene draws it: the accent is the app's, not the system's.
-        let hosting = UIHostingController(rootView: AnyView(view.tint(ThemeColor.textAccent.color)))
-        hosting.overrideUserInterfaceStyle = style
-        let window = UIWindow(windowScene: scene)
-        window.frame = CGRect(origin: .zero, size: size)
-        window.rootViewController = hosting
-        window.makeKeyAndVisible()
-        hosting.view.frame = window.bounds
-        try await Task.sleep(for: .milliseconds(700))
-        hosting.view.layoutIfNeeded()
-        let format = UIGraphicsImageRendererFormat()
-        format.scale = 3
-        let renderer = UIGraphicsImageRenderer(bounds: window.bounds, format: format)
-        let image = renderer.image { _ in
-            hosting.view.drawHierarchy(in: window.bounds, afterScreenUpdates: true)
-        }
-        let png = try XCTUnwrap(image.pngData(), "the rendered screen has no PNG")
-        XCTAssertEqual(image.size, size)
-        try png.write(to: file)
-        XCTAssertGreaterThan(png.count, 10000, "the rendered screen looks blank")
-        window.isHidden = true
+        try await renderScreenshot(view, scene: scene, size: size, style: style, to: file)
     }
 }

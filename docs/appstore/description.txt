@@ -1,0 +1,18 @@
+footplate is the phone app for yardr. yardr gets your coding agents' changes reviewed, tested and merged, and stops for you only when a decision is yours. footplate is where you answer.
+
+footplate does nothing on its own. It talks to a yardr that runs on your own macOS or Linux machine, or is hosted at my.yardr.dev by invite. With no yardr yet, Try a demo on the first screen opens a made-up yard that lives in the app and nowhere else.
+
+The app uses yardr's own words. A yard is your workspace, the crew are your agents and a bead is an issue.
+
+Pair the phone once. Scan the QR code your yardr shows, or type its code. On your own machine, yardr user device pair --qr shows both. Pair as many yards as you have and switch between them. A name you give a yard stays on the phone and goes to no yard.
+
+Crew
+The conversation with your agents, drawn as footplate draws it on the desktop. Fenced code keeps its lines, scrolls sideways and has its own Copy button. Lists, headings, bold and italic are drawn, and a web address opens in your browser. Write back, or attach a picture from your photos or the camera. Where the phone can recognise your language on the device, tap the microphone to dictate a message. The sound never leaves the phone. A bead id in a message opens that bead's card.
+
+Decide
+The questions waiting for you, each with its options and what each option costs. Tap one to answer, put it off with Later, or decline it. A weighty approval, such as one that lets your yard run a program, asks for Face ID, Touch ID or your passcode first. Where your yard's channel is sealed, you type an API key on the phone, behind the same unlock. Otherwise you answer an API key on your own machine.
+
+Lines
+Lines show where the work stands. Each line is a pipeline of your yard, with its stages and the beads travelling through them. Open a bead's card to read its body, labels and notes, and to look at the pictures in them.
+
+While the app is open, it tells you when a question or a message arrives, if you allow notifications. The phone keeps each yard's device token in the iOS Keychain, on this phone only. footplate runs on iPhone and iPad.
