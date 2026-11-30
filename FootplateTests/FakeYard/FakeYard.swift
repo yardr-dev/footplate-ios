@@ -708,9 +708,15 @@ final class FakeYard: HTTPTransport, @unchecked Sendable {
         return FakeResponse.json(200, "{\"session_token\": \"\(session)\", \"session\": {\"id\": \"s-1\", \"active\": true, \"identity\": {\"id\": \"i-1\", \"traits\": {\"email\": \"\(email)\", \"handle\": \"jo\"}}}}")
     }
 
+    /// Ends the session at Kratos. A token the fake does not know is
+    /// answered as the real edge answered one that never existed (asked
+    /// on 30 Nov 2026, footplate-ios-1ta7): Kratos's own 403 with Ory's
+    /// reason, passed on with no `X-Edge-Refusal`. The 401 this once
+    /// guessed was wrong in status and in body. Nothing in it is the
+    /// edge's, so `edgeOr` leaves it to `Edge.logout`'s `status 403.`.
     private func logoutLocked(_ recorded: RecordedRequest) -> FakeResponse {
         guard let session = recorded.bodyObject()["session_token"] as? String, sessions.remove(session) != nil else {
-            return FakeResponse.json(401, #"{"error": {"code": 401, "status": "Unauthorized", "message": "No valid session credentials found in the request."}}"#)
+            return FakeResponse.json(403, #"{"error":{"code":403,"status":"Forbidden","reason":"The provided Ory Session Token could not be found, is invalid, or otherwise malformed.","message":"The requested action was forbidden"}}"#)
         }
         return FakeResponse(status: 204)
     }

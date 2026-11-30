@@ -125,6 +125,14 @@ final class EdgeTests: XCTestCase {
             for try await _ in yard.events(after: 0) {}
         }
         XCTAssertEqual(streamError, .notSignedIn)
+
+        // A logout of that session once more is Kratos's own 403, as the
+        // real edge answered a token it did not know: no X-Edge-Refusal,
+        // and an error object for a body. Nothing in it is the edge's, so
+        // it is the logout's own refusal and not `.notSignedIn`; whether it
+        // should read as ended already is footplate-ios-9yef's question.
+        let again = await raisedApiError { try await edge.logout(session: session) }
+        XCTAssertEqual(again, .refused(code: "no_logout", message: "status 403."))
     }
 
     func testPairingSendsTheCodeWithTheSessionAndNoDeviceToken() async throws {
