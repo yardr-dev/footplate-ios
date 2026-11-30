@@ -169,10 +169,8 @@ final class InboxModel {
         nav.notice = nil
         do {
             try await pairer.forget(name: name)
-        } catch let error as ApiError {
-            forgetError = "The edge did not end the session: \(words(error))"
         } catch {
-            forgetError = "The edge did not end the session: \(error)"
+            forgetError = sessionNotEnded(error)
         }
         left(name)
     }

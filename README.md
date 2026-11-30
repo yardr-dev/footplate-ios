@@ -89,6 +89,14 @@ phone in it, what is sent or answered in it stays in memory, and leaving it
 leaves nothing behind (no token in the Keychain, no yard in the saved list,
 no push registration).
 
+A phone signed in with no yard paired, because its pairing was refused or
+left, holds a session and has no yard tabs to forget a yard in. Its Pair
+screen says whom it is signed in as, and Sign out there ends the session at
+the edge and deletes every record, as forgetting the last yard does. iOS
+keeps a Keychain item when the app is deleted, so without it the session
+would outlive the app. Where the edge does not answer the logout, the records
+go all the same and the screen says the session was not ended.
+
 A bead opened from the lines place shows what the yard holds of it, its
 labels, description and notes, with its page in the web view one tap away
 for the rest. A note that carries pictures draws them under its words, on the

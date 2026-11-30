@@ -717,6 +717,14 @@ func words(_ error: ApiError) -> String {
     }
 }
 
+/// What a logout the edge did not answer is told as: Forget this yard
+/// says it of the last yard, and Sign out of a sign-in with none. The
+/// records are gone either way.
+func sessionNotEnded(_ error: Error) -> String {
+    let why = (error as? ApiError).map(words) ?? "\(error)"
+    return "The edge did not end the session: \(why)"
+}
+
 /// Why the yard is not reached, in a word or two, for a row that has no
 /// room for the telling: what the person does about it where that is one
 /// thing, else what is wrong.

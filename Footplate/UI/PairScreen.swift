@@ -7,6 +7,8 @@ import SwiftUI
 // own address, which opens the address field and hides the yard's.
 // Where no yard is paired, Try a demo opens a made-up one to look
 // around in (`onDemo`); the cover that pairs another yard offers none.
+// Where a sign-in is kept and no yard is paired, a line says whom the
+// phone is signed in as, with Sign out under it.
 struct PairScreen: View {
     @Bindable var model: PairModel
     var scannerAvailable: Bool = ScannerAvailability.isAvailable
@@ -101,6 +103,21 @@ struct PairScreen: View {
                         .themeType(.meta)
                         .foregroundStyle(ThemeColor.textSecondary.color)
                         .frame(maxWidth: .infinity, alignment: .leading)
+                }
+                // A sign-in no yard was paired after: the one way to end
+                // its session, since the yard tabs that forget a yard are
+                // not shown. The cover that pairs another yard has yards.
+                if let name = model.signedInAs {
+                    Text("Signed in as \(name)")
+                        .themeType(.body)
+                        .foregroundStyle(ThemeColor.textSecondary.color)
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                        .padding(.top, 12)
+                    Button(model.state.busy ? "Signing out…" : "Sign out") {
+                        Task { await model.signOut() }
+                    }
+                    .buttonStyle(FootplateButtonStyle(primary: false))
+                    .disabled(model.state.busy)
                 }
             }
         case .typing(let yard, let code, let address):

@@ -22,7 +22,7 @@ enum PairStep: Equatable, Sendable {
 
 struct PairState: Equatable, Sendable {
     var step: PairStep = .choose
-    /// The pairing is under way.
+    /// The pairing is under way, or a sign-out is.
     var busy: Bool = false
     /// Why the last step failed, under the button.
     var error: String? = nil
@@ -51,6 +51,17 @@ final class PairModel {
 
     func dismissNotice() {
         nav.notice = nil
+    }
+
+    /// Whom the phone is signed in as, where a session is kept and no
+    /// yard is paired: the account's handle, or the name it signed in
+    /// with where it has none. Nil with a yard paired, whose Forget this
+    /// yard ends the session on the last one, and with no session. The
+    /// screen offers **Sign out** where this is set.
+    var signedInAs: String? {
+        let kept = records.kept
+        guard kept.yards.isEmpty, let account = kept.account else { return nil }
+        return account.handle.isEmpty ? account.account : account.handle
     }
 
     init(pairer: Pairer, records: Records, nav: Nav) {
@@ -137,6 +148,28 @@ final class PairModel {
     func close() {
         waiting = nil
         if !state.busy { state = PairState() }
+    }
+
+    /// Signs out a sign-in no yard was paired after: the session ends
+    /// at the edge and every record goes, as forgetting the last yard
+    /// does. The records go where the edge does not answer too, and the
+    /// sentence under the buttons says the session was not ended. No
+    /// pairing waits for a sign-in any more. Only where the screen
+    /// offers it (`signedInAs`): a paired yard's push registration is
+    /// undone by forgetting the yard alone. A second tap while the
+    /// logout is out does nothing: the edge would refuse a token it
+    /// ended, and the sentence would say the session was not.
+    func signOut() async {
+        guard signedInAs != nil, !state.busy else { return }
+        waiting = nil
+        state.busy = true
+        state.error = nil
+        do {
+            try await pairer.signOut()
+        } catch {
+            state.error = sessionNotEnded(error)
+        }
+        state.busy = false
     }
 
     /// Pairs with the code read: at once under the session kept, or

@@ -553,12 +553,20 @@ final class InboxModelTests: XCTestCase {
         XCTAssertTrue(nav.yardListShown)
         XCTAssertTrue(nav.confirmingForget)
 
-        // The last yard forgotten clears every stack for the Pair root.
+        // The last yard forgotten clears every stack for the Pair root,
+        // and a logout the edge does not answer is said in the words
+        // Sign out says it in, with the records gone all the same.
         nav.linesPath = [.bead(BeadRoute(yard: "", bead: "yd-train"))]
+        fake.next("/kratos/self-service/logout/api", .edgeDown())
         await model.forget()
         XCTAssertEqual(nav.decidePath, [])
         XCTAssertEqual(nav.linesPath, [])
         XCTAssertEqual(records.kept.yards.map(\.name), [])
+        XCTAssertEqual(
+            model.state.error,
+            "The edge did not end the session: The edge is down: the account service did not answer."
+        )
+        XCTAssertNil(records.kept.account)
         // The tabs go with it: the switch and its confirmation shut.
         XCTAssertFalse(nav.yardListShown)
         XCTAssertFalse(nav.confirmingForget)

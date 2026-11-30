@@ -9,8 +9,9 @@ import XCTest
 // beside another of its own, a second yard under a kept name refused
 // before anything is sent, a QR of no usable address that sends
 // nothing, a yard of another account the account is a member of paired
-// on the session alone and named by its owner, and forgetting one yard
-// and then the last.
+// on the session alone and named by its owner, forgetting one yard
+// and then the last, and signing out of a sign-in no yard was paired
+// after.
 @MainActor
 final class PairModelTests: XCTestCase {
     private struct World {
@@ -676,5 +677,128 @@ final class PairModelTests: XCTestCase {
         var thrown: ApiError?
         do { _ = try await yard.head() } catch let caught as ApiError { thrown = caught }
         XCTAssertEqual(thrown, .notSignedIn)
+    }
+
+    /// A sign-in no yard was paired after: the screen says whom the phone
+    /// is signed in as, and Sign out ends the session at the edge with no
+    /// record left on the phone, as forgetting the last yard does.
+    func testSigningOutWithNoYardPairedEndsTheSessionAndDeletesEveryRecord() async throws {
+        let world = try makeWorld()
+        XCTAssertNil(world.pair.signedInAs)
+        // A session kept before the handle was has none: the name it
+        // signed in with stands, until a sign-in gives the handle.
+        world.records.keepSession(account: world.fake.email, session: world.fake.session())
+        XCTAssertEqual(world.pair.signedInAs, world.fake.email)
+        try await world.pairer.signIn(email: world.fake.email, password: world.fake.password)
+        XCTAssertEqual(world.pair.signedInAs, "jo")
+        let session = try XCTUnwrap(world.records.kept.account?.session)
+        XCTAssertTrue(world.secret.map.values.contains(session), "\(world.secret.map.keys)")
+
+        // With a yard paired the screen offers no Sign out, and the model
+        // does nothing: forgetting the yard is what undoes its push row.
+        world.records.keepYard(PairedYard(
+            name: "laptop", yard: "laptop", user: "jo", device: "pixel", token: world.fake.token(yardName: "laptop")
+        ))
+        XCTAssertNil(world.pair.signedInAs)
+        let kept = world.records.kept
+        var baseline = world.fake.requestCount
+        await world.pair.signOut()
+        XCTAssertEqual(world.records.kept, kept)
+        XCTAssertEqual(world.fake.requestCount, baseline)
+        world.records.forgetYard("laptop")
+        XCTAssertEqual(world.pair.signedInAs, "jo")
+
+        baseline = world.fake.requestCount
+        await world.pair.signOut()
+
+        // Kratos's logout, and nothing else.
+        let sent = Array(world.fake.allRequests[baseline...])
+        XCTAssertEqual(sent.map(\.method), ["DELETE"])
+        XCTAssertEqual(sent.map(\.path), ["/kratos/self-service/logout/api"])
+        XCTAssertEqual(sent.first?.bodyObject()["session_token"] as? String, session)
+        XCTAssertNil(world.pair.state.error)
+        XCTAssertNil(world.pair.signedInAs)
+        XCTAssertNil(world.records.kept.account)
+        XCTAssertEqual(world.records.kept, Kept())
+        // The Keychain shelf holds no session, and the plain one no record.
+        XCTAssertTrue(world.secret.map.isEmpty, "\(world.secret.map.keys)")
+        XCTAssertTrue(world.plain.map.isEmpty, "\(world.plain.map)")
+        // The edge forgot the session: a call with it is refused.
+        let yard = try world.edge.yard(device: world.fake.token(yardName: ""), session: session)
+        var thrown: ApiError?
+        do { _ = try await yard.head() } catch let caught as ApiError { thrown = caught }
+        XCTAssertEqual(thrown, .notSignedIn)
+    }
+
+    /// A logout the edge does not answer leaves the session at the edge,
+    /// which the sentence says; the phone holds none of it all the same.
+    func testSigningOutWhereTheEdgeDoesNotEndTheSessionDeletesEveryRecordAndSaysSo() async throws {
+        let world = try makeWorld()
+        try await world.pairer.signIn(email: world.fake.email, password: world.fake.password)
+        world.fake.next("/kratos/self-service/logout/api", .edgeDown())
+
+        await world.pair.signOut()
+
+        // The words Forget this yard says of the last yard.
+        XCTAssertEqual(
+            world.pair.state.error,
+            "The edge did not end the session: The edge is down: the account service did not answer."
+        )
+        XCTAssertNil(world.pair.signedInAs)
+        XCTAssertEqual(world.records.kept, Kept())
+        XCTAssertTrue(world.secret.map.isEmpty, "\(world.secret.map.keys)")
+        XCTAssertTrue(world.plain.map.isEmpty, "\(world.plain.map)")
+    }
+
+    /// A session the edge refuses is ended already: no sentence, every
+    /// record gone, and the pairing that waited on its sign-in dropped,
+    /// so the next sign-in pairs nothing by itself.
+    func testSigningOutASessionTheEdgeRefusesSaysNothingAndDropsTheWaitingPairing() async throws {
+        let world = try makeWorld()
+        world.records.keepSession(account: world.fake.email, session: "ory_st_revoked")
+        world.pair.scanned("\(world.fake.origin)#\(world.fake.laptop.code ?? "")#laptop")
+        await world.pair.pair()
+        XCTAssertEqual(world.nav.signIn, SignInRequest(again: true))
+        // The sign-in cover shut by its Back, the code still waiting for it.
+        world.nav.signIn = nil
+        world.fake.next("/kratos/self-service/logout/api", .signedOut())
+
+        await world.pair.signOut()
+
+        XCTAssertNil(world.pair.state.error)
+        XCTAssertEqual(world.records.kept, Kept())
+        XCTAssertTrue(world.secret.map.isEmpty, "\(world.secret.map.keys)")
+        XCTAssertTrue(world.plain.map.isEmpty, "\(world.plain.map)")
+        // A sign-in that came after would resume the waiting code in a task
+        // of its own, which the yield lets run as far as its first request.
+        let pairCalls = world.fake.allRequests.filter { $0.path == "/user/pair" }.count
+        try await world.pairer.signIn(email: world.fake.email, password: world.fake.password)
+        await Task.yield()
+        XCTAssertFalse(world.pair.state.busy)
+        XCTAssertEqual(world.fake.allRequests.filter { $0.path == "/user/pair" }.count, pairCalls)
+        XCTAssertEqual(world.records.kept.yards, [])
+    }
+
+    /// A second tap while the logout is out sends no second logout: the
+    /// edge refuses a token it ended, and the sentence would say the
+    /// session was not ended when it was.
+    func testASecondSignOutWhileTheLogoutIsOutSendsNoSecondLogout() async throws {
+        let world = try makeWorld()
+        try await world.pairer.signIn(email: world.fake.email, password: world.fake.password)
+        world.fake.delay("/kratos/self-service/logout/api", .milliseconds(100))
+        let baseline = world.fake.requestCount
+
+        let first = Task { await world.pair.signOut() }
+        // The first runs as far as its request, which the delay holds.
+        let deadline = ContinuousClock.now + .seconds(5)
+        while !world.pair.state.busy, ContinuousClock.now < deadline { await Task.yield() }
+        XCTAssertTrue(world.pair.state.busy)
+        await world.pair.signOut()
+        await first.value
+
+        XCTAssertEqual(world.fake.allRequests[baseline...].map(\.path), ["/kratos/self-service/logout/api"])
+        XCTAssertNil(world.pair.state.error)
+        XCTAssertFalse(world.pair.state.busy)
+        XCTAssertEqual(world.records.kept, Kept())
     }
 }

@@ -239,10 +239,8 @@ final class Pairer {
     }
 
     /// Deletes the record of the yard named `name`. The last yard
-    /// forgotten also ends the session at Kratos and deletes the
-    /// account's record, so the phone holds no credential at all:
-    /// every record goes even where the logout is not answered, and
-    /// the error is thrown after.
+    /// forgotten also signs out (`signOut`), so the phone holds no
+    /// credential at all.
     func forget(name: String) async throws {
         let kept = records.kept
         if let yard = kept.yards.first(where: { $0.name == name }) {
@@ -252,8 +250,19 @@ final class Pairer {
             records.forgetYard(name)
             return
         }
+        try await signOut()
+    }
+
+    /// Ends the session at Kratos and deletes every record, the
+    /// account's among them, so the phone holds no credential at all.
+    /// The last yard forgotten ends here, and so does a sign-in no yard
+    /// was paired after: iOS keeps a Keychain item when the app is
+    /// deleted, so a session left behind outlives the app. Every record
+    /// goes even where the logout is not answered, and the error is
+    /// thrown after. A session the edge no longer knows is ended already.
+    func signOut() async throws {
         var thrown: Error?
-        if let account = kept.account {
+        if let account = records.kept.account {
             do {
                 try await edge.logout(session: account.session)
             } catch ApiError.notSignedIn {
