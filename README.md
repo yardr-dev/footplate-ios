@@ -57,9 +57,10 @@ switch and the notifications that name a yard show it, and a yard of another
 account keeps its `member of …'s yard` note beside it. The name stays on the
 phone: no yard is told it.
 
-One secret crosses the edge: the one-time code a harness's sign-in page
-gives. Its decision card links the page and takes the code behind the
-unlock; API keys and every other secret are answered on the yard's machine.
+The decision card links the sign-in page. The login's one-time code can be
+given on any link. Any other secret, one field per asked name, is given
+only where the yard is reached sealed. Both are behind the unlock;
+elsewhere the card shows the command to run on the yard's machine.
 
 A phone already paired can pair another device of its user. A `user device
 pair` decision says under its weight which door its approval crosses: sealed
