@@ -151,7 +151,9 @@ final class Edge: Sendable {
     }
 
     /// Ends the session at Kratos: the token is no longer known to the
-    /// edge, and every call carrying it is refused from then on.
+    /// edge, and every call carrying it is refused from then on. A token
+    /// Kratos did not know is ended already (`.notSignedIn`), told by the
+    /// shape of its 403 and not by Ory's words, which Ory may reword.
     func logout(session: String) async throws {
         try requireToken(session)
         var request = makeRequest(path: "/kratos/self-service/logout/api")
@@ -161,6 +163,10 @@ final class Edge: Sendable {
         request.httpBody = try jsonBody(["session_token": session])
         let answer = try await exchange(request)
         if answer.status == 204 { return }
+        // Kratos's own 403 for a session token it does not know (footplate-ios-1ta7).
+        if answer.status == 403, answer.edgeRefusal == nil, case .yard = bodyShape(answer.body) {
+            throw ApiError.notSignedIn
+        }
         throw edgeOr(answer) {
             // The cause alone: the callers lead with "The edge did not end
             // the session" (`sessionNotEnded`), so a lead-in here would be

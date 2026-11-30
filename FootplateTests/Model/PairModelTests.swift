@@ -779,8 +779,9 @@ final class PairModelTests: XCTestCase {
         XCTAssertEqual(world.nav.signIn, SignInRequest(again: true))
         // The sign-in cover shut by its Back, the code still waiting for it.
         world.nav.signIn = nil
-        world.fake.next("/kratos/self-service/logout/api", .signedOut())
 
+        // The fake never minted that session, so it answers the logout as
+        // Kratos does, with its own 403: ended already, and nothing said.
         await world.pair.signOut()
 
         XCTAssertNil(world.pair.state.error)

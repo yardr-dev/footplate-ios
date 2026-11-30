@@ -574,16 +574,28 @@ final class InboxModelTests: XCTestCase {
 
         // Re-keep the same session after the scripted edge refusal, end it
         // at the fake, then forget the only yard. Kratos answers the second
-        // logout with its own 403 shape, as the real edge does for a session
-        // it does not know (footplate-ios-1ta7), which is no refusal of the
-        // edge's, so it is no "ended already" and the sentence is said once.
+        // logout with its own 403, as the real edge does for a session it
+        // does not know (footplate-ios-1ta7): ended already, so nothing is
+        // said (footplate-ios-9yef) and the records are gone all the same.
         records.keepSession(account: fake.email, session: accountSession)
         records.keepYard(PairedYard(
             name: "", yard: "south", user: "jo", device: "phone", token: "yardr-dev-south-1"
         ))
         try await fake.edge().logout(session: accountSession)
         await model.forget()
-        XCTAssertEqual(model.forgetError, "The edge did not end the session: status 403.")
+        XCTAssertNil(model.forgetError)
+        XCTAssertNil(records.kept.account)
+
+        // Any other answer in no shape of the edge's (a 500 here) is told
+        // by its status alone, so the sentence is said once
+        // (footplate-ios-snnv).
+        records.keepSession(account: fake.email, session: accountSession)
+        records.keepYard(PairedYard(
+            name: "", yard: "south", user: "jo", device: "phone", token: "yardr-dev-south-1"
+        ))
+        fake.next("/kratos/self-service/logout/api", FakeResponse(status: 500, text: "internal error\n"))
+        await model.forget()
+        XCTAssertEqual(model.forgetError, "The edge did not end the session: status 500.")
         XCTAssertNil(records.kept.account)
     }
 

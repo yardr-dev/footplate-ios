@@ -128,11 +128,28 @@ final class EdgeTests: XCTestCase {
 
         // A logout of that session once more is Kratos's own 403, as the
         // real edge answered a token it did not know: no X-Edge-Refusal,
-        // and an error object for a body. Nothing in it is the edge's, so
-        // it is the logout's own refusal and not `.notSignedIn`; whether it
-        // should read as ended already is footplate-ios-9yef's question.
+        // and an error object for a body. It is no word of the edge's: the
+        // session is ended already, and `.notSignedIn` says so.
         let again = await raisedApiError { try await edge.logout(session: session) }
-        XCTAssertEqual(again, .refused(code: "no_logout", message: "status 403."))
+        XCTAssertEqual(again, .notSignedIn)
+
+        // Kratos's 403 is told by its shape and never by Ory's words, which
+        // Ory may reword; the edge's own 403 stays a yard not ready, the
+        // edge's header still decides first, and a 403 with no error
+        // object, or any other status, is the logout's own refusal.
+        let ory = #"{"error":{"code":403,"status":"Forbidden","reason":"No such session.","message":"Forbidden."}}"#
+        let answers: [(FakeResponse, ApiError)] = [
+            (.json(403, ory), .notSignedIn),
+            (.notReady(), .notReady(why: "the yard is building")),
+            (FakeResponse.json(403, ory).withHeader("X-Edge-Refusal", "away"), .away),
+            (FakeResponse(status: 403, text: "forbidden\n"), .refused(code: "no_logout", message: "status 403.")),
+            (.json(500, ory), .refused(code: "no_logout", message: "status 500.")),
+        ]
+        for (answer, expected) in answers {
+            fake.next("/kratos/self-service/logout/api", answer)
+            let raised = await raisedApiError { try await edge.logout(session: session) }
+            XCTAssertEqual(raised, expected)
+        }
     }
 
     func testPairingSendsTheCodeWithTheSessionAndNoDeviceToken() async throws {

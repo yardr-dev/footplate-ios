@@ -713,7 +713,8 @@ final class FakeYard: HTTPTransport, @unchecked Sendable {
     /// on 30 Nov 2026, footplate-ios-1ta7): Kratos's own 403 with Ory's
     /// reason, passed on with no `X-Edge-Refusal`. The 401 this once
     /// guessed was wrong in status and in body. Nothing in it is the
-    /// edge's, so `edgeOr` leaves it to `Edge.logout`'s `status 403.`.
+    /// edge's, so `Edge.logout` reads it by its shape as ended already
+    /// (footplate-ios-9yef).
     private func logoutLocked(_ recorded: RecordedRequest) -> FakeResponse {
         guard let session = recorded.bodyObject()["session_token"] as? String, sessions.remove(session) != nil else {
             return FakeResponse.json(403, #"{"error":{"code":403,"status":"Forbidden","reason":"The provided Ory Session Token could not be found, is invalid, or otherwise malformed.","message":"The requested action was forbidden"}}"#)
