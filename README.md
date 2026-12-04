@@ -62,6 +62,13 @@ given on any link. Any other secret, one field per asked name, is given
 only where the yard is reached sealed. Both are behind the unlock;
 elsewhere the card shows the command to run on the yard's machine.
 
+A setup card offers its sign-in choices where the yard lists them, the first
+picked by default. It keeps a complete standing account; otherwise a listed
+candidate can be taken by its source, or the account typed in hidden fields
+where the yard is reached sealed. Approve passes the unlock once the preset
+and the offered account are settled. A refusal shows the yard's words with
+the command for the choices made.
+
 A phone already paired can pair another device of its user. A `user device
 pair` decision says under its weight which door its approval crosses: sealed
 to this phone, where the yard's channel was pinned at its pairing, so that the

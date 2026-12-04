@@ -326,8 +326,7 @@ final class YardClientTests: XCTestCase {
             ("AnswerAsk", #"{"bead":"yd-map","ask":7,"option":2,"actor":"jo","weighed":true}"#, {
                 try await laptop.answerAsk(bead: "yd-map", ask: 7, option: 2, words: "", actor: "jo", weighed: true)
             }),
-            // No run.ask values and no setup account are sent: the
-            // approvals carry the pick and weighed alone.
+            // Run approvals carry weighed and no run.ask values.
             ("ApproveAsk", #"{"bead":"yd-tidy","ask":9,"actor":"jo","weighed":true}"#, {
                 // No other approval answers a pairing.
                 let pairing = try await laptop.approveAsk(bead: "yd-tidy", ask: 9, actor: "jo", weighed: true)
@@ -356,6 +355,21 @@ final class YardClientTests: XCTestCase {
             }),
             ("ApproveSetup", #"{"bead":"yd-courier","ask":44,"option":1,"actor":"jo","weighed":true}"#, {
                 try await laptop.approveSetup(bead: "yd-courier", ask: 44, option: 1, actor: "jo", weighed: true)
+            }),
+            ("ApproveSetup", #"{"bead":"yd-courier","ask":44,"option":1,"actor":"jo","weighed":true,"sign_in":"gws"}"#, {
+                try await laptop.approveSetup(bead: "yd-courier", ask: 44, option: 1, actor: "jo", weighed: true, signIn: "gws")
+            }),
+            ("ApproveSetup", #"{"bead":"yd-courier","ask":44,"option":1,"actor":"jo","weighed":true,"account":"courier-existing"}"#, {
+                try await laptop.approveSetup(bead: "yd-courier", ask: 44, option: 1, actor: "jo", weighed: true, account: "courier-existing")
+            }),
+            ("ApproveSetup", #"{"bead":"yd-courier","ask":44,"option":1,"actor":"jo","weighed":true,"values":{"COURIER_ACCOUNT":"synthetic-account"}}"#, {
+                try await laptop.approveSetup(bead: "yd-courier", ask: 44, option: 1, actor: "jo", weighed: true, values: ["COURIER_ACCOUNT": "synthetic-account"])
+            }),
+            ("Bead", #"{"bead":"yd-courier"}"#, {
+                let setup = try await laptop.bead("yd-courier").asks[0].setup
+                XCTAssertEqual(setup?.signIn, [])
+                let withSignIn = try JSONDecoder().decode(Setup.self, from: Data(#"{"sign_in":["yardr","gws"]}"#.utf8))
+                XCTAssertEqual(withSignIn.signIn, ["yardr", "gws"])
             }),
             // The phone sends each value under the name the ask asks for,
             // with weighed where it is true.

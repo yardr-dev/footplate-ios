@@ -203,6 +203,44 @@ final class DecisionScreenshotTests: XCTestCase {
         decision.leave()
         home.sealed = false
 
+        home.beads["yd-setup"] = Bead(id: "yd-setup", title: "Set up Google Sheets", asks: [
+            BeadAsk(ask: 72, question: "Set up Google Sheets?", options: [AskOption(label: "Read", consequence: "the yard reads the sheets")], setup: Setup(
+                pack: "google-sheets", label: "Google Sheets", given: true,
+                does: ["keeps the Google account", "Choose yardr's sign-in or the gws login."], signIn: ["yardr", "gws"]
+            ))
+        ])
+        try await render(
+            DecisionScreen(model: decision, yard: "", bead: "yd-setup", ask: 72),
+            scene: scene, to: dir.appendingPathComponent("setup-sign-in.png")
+        )
+        XCTAssertEqual(decision.state.chosenSignIn, "yardr")
+        decision.leave()
+        home.sealed = true
+        home.beads["yd-setup-account"] = Bead(id: "yd-setup-account", title: "Set up courier", asks: [
+            BeadAsk(ask: 73, question: "Set up courier?", options: [AskOption(label: "Read", consequence: "the yard reads the parcels")], setup: Setup(
+                pack: "courier", label: "courier", account: ["COURIER_ACCOUNT"],
+                candidates: [SetupCandidate(source: "courier-personal"), SetupCandidate(source: "courier-work")],
+                does: ["gives the courier account to the yard"]
+            ))
+        ])
+        let (accountWindow, accountHost) = host(
+            DecisionScreen(model: decision, yard: "", bead: "yd-setup-account", ask: 73),
+            scene: scene, height: 874
+        )
+        let setupDeadline = ContinuousClock.now + .seconds(10)
+        while decision.state.ask != 73, ContinuousClock.now <= setupDeadline {
+            try await Task.sleep(for: .milliseconds(10))
+        }
+        XCTAssertEqual(decision.state.ask, 73)
+        decision.choose(1)
+        decision.chooseAccount(nil)
+        try await Task.sleep(for: .milliseconds(700))
+        try snapshot(accountHost.view, in: accountWindow, to: dir.appendingPathComponent("setup-account.png"), height: 874)
+        accountWindow.isHidden = true
+        XCTAssertTrue(decision.state.accountTyping)
+        decision.leave()
+        home.sealed = false
+
         // Starter's summary card on a tall screen, as tall as a window can
         // be at 3x (a view past 8192 px comes out blank), then the sheet its
         // first file's line opens over the card.

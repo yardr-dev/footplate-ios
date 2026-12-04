@@ -149,12 +149,24 @@ final class UnlockTests: XCTestCase {
         let typedSetup = Setup(pack: "courier", candidates: [])
         XCTAssertEqual(setupCommand(bead: bead, ask: 44, option: 2, setup: typedSetup), "yardr bead answer yd-x 44 2 --secret")
         let candidateSetup = Setup(pack: "courier", candidates: [SetupCandidate(source: "courier-existing")])
-        XCTAssertEqual(setupCommand(bead: bead, ask: 44, option: 2, setup: candidateSetup), "yardr bead answer yd-x 44 2 --account courier-existing")
+        XCTAssertEqual(setupCommand(bead: bead, ask: 44, option: 2, setup: candidateSetup, account: "courier-existing"), "yardr bead answer yd-x 44 2 --account courier-existing")
+        let secondCandidate = Setup(pack: "courier", candidates: [SetupCandidate(source: "first"), SetupCandidate(source: "second")])
+        XCTAssertEqual(setupCommand(bead: bead, ask: 44, option: 2, setup: secondCandidate, account: "second"), "yardr bead answer yd-x 44 2 --account second")
+        XCTAssertEqual(setupCommand(bead: bead, ask: 44, option: 2, setup: secondCandidate), "yardr bead answer yd-x 44 2 --secret")
+        let neededAccount = Setup(account: ["ONE", "TWO"])
+        XCTAssertEqual(accountNames(neededAccount), ["ONE", "TWO"])
+        XCTAssertTrue(offersAccount(neededAccount, sealed: true))
+        XCTAssertFalse(offersAccount(neededAccount, sealed: false))
+        XCTAssertFalse(offersAccount(Setup(account: ["ONE"], given: true), sealed: true))
+        XCTAssertEqual(accountNames(Setup(account: ["ONE", "TWO"], given: true, missing: ["TWO"])), ["TWO"])
         let existingAccount = Setup(
             pack: "courier", given: true,
             candidates: [SetupCandidate(source: "courier-existing")]
         )
         XCTAssertEqual(setupCommand(bead: bead, ask: 44, option: 2, setup: existingAccount), "yardr bead answer yd-x 44 2")
+        let signInSetup = Setup(pack: "courier", given: true, signIn: ["yardr", "gws"])
+        XCTAssertEqual(setupCommand(bead: bead, ask: 44, option: 2, setup: signInSetup, signIn: "gws"), "yardr bead answer yd-x 44 2 --sign-in gws")
+        XCTAssertEqual(setupCommand(bead: bead, ask: 44, option: 2, setup: signInSetup), "yardr bead answer yd-x 44 2 --sign-in yardr")
         XCTAssertEqual(pickCommand(bead: bead, ask: 7, option: 1), "yardr bead answer yd-x 7 1 [words]")
     }
 }

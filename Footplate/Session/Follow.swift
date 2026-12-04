@@ -618,8 +618,8 @@ extension Follower: Followed {
         try await client.devicePairCloseSelf(user: me())
     }
 
-    func approveSetup(bead: String, ask: Int64, option: Int64, weighed: Bool) async throws {
-        try await client.approveSetup(bead: bead, ask: ask, option: option, actor: me(), weighed: weighed)
+    func approveSetup(bead: String, ask: Int64, option: Int64, weighed: Bool, signIn: String? = nil, values: [String: String]? = nil, account: String? = nil) async throws {
+        try await client.approveSetup(bead: bead, ask: ask, option: option, actor: me(), weighed: weighed, signIn: signIn, values: values, account: account)
     }
 
     func give(bead: String, ask: Int64, values: [String: String], weighed: Bool) async throws {

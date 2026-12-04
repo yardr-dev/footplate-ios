@@ -137,6 +137,7 @@ struct DecisionScreen: View {
     /// What is typed for the card's secrets, by name: the model's call
     /// takes them as its argument, and they are kept nowhere else.
     @State private var secretValues: [String: String] = [:]
+    @State private var accountValues: [String: String] = [:]
 
     var body: some View {
         let state = model.state
@@ -165,7 +166,10 @@ struct DecisionScreen: View {
         .navigationTitle("Decision")
         .toolbar(.hidden, for: .tabBar)
         .onAppear { model.open(yard: yard, bead: bead, ask: ask) }
-        .onDisappear { model.leave() }
+        .onDisappear {
+            model.leave()
+            accountValues = [:]
+        }
         // Secrets the yard refused are not kept in the fields, and none
         // typed for another card's names is kept for this one.
         .onChange(of: state.givable) { _, gives in
@@ -173,6 +177,12 @@ struct DecisionScreen: View {
         }
         .onChange(of: state.secretNames) { _, names in
             secretValues = secretValues.filter { names.contains($0.key) }
+        }
+        .onChange(of: state.accountTyping) { _, typing in
+            if !typing { accountValues = [:] }
+        }
+        .onChange(of: state.accountNames) { _, names in
+            accountValues = accountValues.filter { names.contains($0.key) }
         }
         // A summary card's text: shut on a swipe down, and gone once the
         // card no longer holds it.
@@ -207,6 +217,39 @@ struct DecisionScreen: View {
         let canChoose = state.unlocking == nil && !state.sending
         if state.approvable {
             options(state, enabled: approving && canChoose)
+            if !state.signIn.isEmpty {
+                Text("sign-in")
+                    .themeType(.meta)
+                    .foregroundStyle(ThemeColor.textSecondary.color)
+                    .padding(.top, 8)
+            }
+            ForEach(state.signIn, id: \.self) { choice in
+                setupChoice(choice, selected: state.chosenSignIn == choice, enabled: approving && canChoose) {
+                    model.chooseSignIn(choice)
+                }
+            }
+            if !state.accountCandidates.isEmpty || state.accountTypingOffered {
+                Text("account")
+                    .themeType(.meta)
+                    .foregroundStyle(ThemeColor.textSecondary.color)
+                    .padding(.top, 8)
+            }
+            ForEach(state.accountCandidates, id: \.source) { candidate in
+                setupChoice(candidate.source, selected: state.chosenAccount == candidate.source, enabled: approving && canChoose) {
+                    model.chooseAccount(candidate.source)
+                }
+            }
+            if state.accountTypingOffered && !state.accountCandidates.isEmpty {
+                setupChoice("Type it", selected: state.accountTyping, enabled: approving && canChoose) {
+                    model.chooseAccount(nil)
+                }
+            }
+            if state.accountTyping {
+                ForEach(state.accountNames, id: \.self) { name in
+                    secretField(name, text: Binding(get: { accountValues[name] ?? "" }, set: { accountValues[name] = $0 }))
+                        .disabled(!approving || !canChoose)
+                }
+            }
         }
         ForEach(Array(state.proposes.enumerated()), id: \.offset) { index, line in
             if let entry = state.pack?.opens[index] {
@@ -285,10 +328,12 @@ struct DecisionScreen: View {
                 }
                 // Approve is a tap alone: no field's return goes to it.
                 Button("Approve") {
-                    Task { await model.approve() }
+                    Task { await model.approve(values: accountValues) }
                 }
                 .buttonStyle(FootplateButtonStyle(primary: true))
-                .disabled((!state.options.isEmpty && state.chosen == 0) || state.sending || state.unlocking != nil)
+                .disabled((!state.options.isEmpty && state.chosen == 0)
+                    || (state.accountTyping && !state.accountNames.allSatisfy { !(accountValues[$0] ?? "").trimmingCharacters(in: .whitespacesAndNewlines).isEmpty })
+                    || state.sending || state.unlocking != nil)
             }
             if state.declining {
                 field("Why not decide it", text: $declineField) { model.declineWords($0) }
@@ -528,6 +573,28 @@ struct DecisionScreen: View {
                     .foregroundStyle(ThemeColor.textSecondary.color)
             }
         }
+    }
+
+    private func setupChoice(_ label: String, selected: Bool, enabled: Bool, action: @escaping () -> Void) -> some View {
+        Button(action: action) {
+            HStack(spacing: 12) {
+                if enabled {
+                    Image(systemName: selected ? "largecircle.fill.circle" : "circle")
+                        .font(.system(size: 20))
+                        .foregroundStyle(ThemeColor.textAccent.color)
+                        .frame(width: 48, height: 48)
+                }
+                Text(label)
+                    .themeType(.label)
+                    .foregroundStyle(ThemeColor.textPrimary.color)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+            }
+            .frame(minHeight: 48)
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .disabled(!enabled)
+        .accessibilityAddTraits(selected ? .isSelected : [])
     }
 
     private func field(_ label: String, text: Binding<String>, mono: Bool = false, onChange: @escaping (String) -> Void) -> some View {

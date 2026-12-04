@@ -249,6 +249,13 @@ struct DecisionState: Equatable, Sendable {
     var why: String = ""
     /// The option chosen, 0 while none is: Pick is enabled once one is.
     var chosen: Int64 = 0
+    var signIn: [String] = []
+    var chosenSignIn: String? = nil
+    var accountCandidates: [SetupCandidate] = []
+    var chosenAccount: String? = nil
+    var accountTypingOffered: Bool = false
+    var accountTyping: Bool = false
+    var accountNames: [String] = []
     var words: String = ""
     /// What a card the edge cannot approve proposes, line by line.
     var proposes: [String] = []
@@ -312,6 +319,8 @@ final class DecisionModel {
     /// `expandedDetails`, as for the others, and it starts shut.
     private var readOwn: AboutDetail? = nil
     private var chosen: Int64 = 0
+    private var chosenSignIn: String? = nil
+    private var chosenAccount: String? = nil
     private var wordsText: String = ""
     private var typedText: String = ""
     private var unlocking: String? = nil
@@ -417,6 +426,8 @@ final class DecisionModel {
         let approvable = approvable(ask)
         let sealed = isSealed(yard)
         let givable = givable(ask, sealed: sealed)
+        let takesAccount = ask.setup.map { $0.given != true || !$0.missing.isEmpty } ?? false
+        let typingOffered = approvable && offersAccount(ask.setup, sealed: sealed)
         // An approval always passes the gate: a run wants nothing
         // picked, a setup its preset. So does the giving of secrets.
         let gated = approvable
@@ -439,11 +450,18 @@ final class DecisionModel {
             },
             why: ask.recommend > 0 ? ask.why : "",
             chosen: chosen,
+            signIn: ask.setup?.signIn ?? [],
+            chosenSignIn: chosenSignIn,
+            accountCandidates: takesAccount ? ask.setup?.candidates ?? [] : [],
+            chosenAccount: chosenAccount,
+            accountTypingOffered: typingOffered,
+            accountTyping: typingOffered && chosenAccount == nil,
+            accountNames: typingOffered ? accountNames(ask.setup) : [],
             words: wordsText,
             proposes: proposes(ask),
             pack: packSummary(ask, shown: shownText),
             approvable: approvable,
-            elsewhere: elsewhereCommand(bead: bead, ask: ask, chosen: chosen, refused: refused, sealed: sealed),
+            elsewhere: elsewhereCommand(bead: bead, ask: ask, chosen: chosen, refused: refused, sealed: sealed, signIn: chosenSignIn, account: chosenAccount),
             refusal: refusal,
             secret: ask.secret != nil,
             secretElsewhere: answeredElsewhere(ask.secret, sealed: sealed),
@@ -476,6 +494,8 @@ final class DecisionModel {
             readAsk = nil
             readOwn = nil
             chosen = 0
+            chosenSignIn = nil
+            chosenAccount = nil
             wordsText = ""
             typedText = ""
             unlocking = nil
@@ -528,6 +548,25 @@ final class DecisionModel {
     func choose(_ number: Int64) {
         guard unlocking == nil, !sending else { return }
         chosen = number
+        errorText = nil
+    }
+
+    func chooseSignIn(_ choice: String) {
+        guard unlocking == nil, !sending, readAsk?.setup?.signIn.contains(choice) == true else { return }
+        chosenSignIn = choice
+        errorText = nil
+    }
+
+    /// Nil chooses typing, only where the sealed card offers it.
+    func chooseAccount(_ source: String?) {
+        guard unlocking == nil, !sending, let setup = readAsk?.setup,
+              setup.given != true || !setup.missing.isEmpty else { return }
+        if let source {
+            guard setup.candidates.contains(where: { $0.source == source }) else { return }
+        } else {
+            guard let yard = openedYard, offersAccount(setup, sealed: isSealed(yard)) else { return }
+        }
+        chosenAccount = source
         errorText = nil
     }
 
@@ -657,17 +696,33 @@ final class DecisionModel {
     }
 
     /// Approve: a run or setup ask, always behind the gate, with
-    /// `weighed`. A setup wants its preset picked first. Where the
+    /// `weighed`. A setup wants its preset and any offered account settled
+    /// first; typed values are trimmed and held only by this call. Where the
     /// phone has no screen lock the ask's number typed back stands for
     /// the unlock, as a pick's.
-    func approve() async {
+    func approve(values: [String: String] = [:]) async {
         guard let screen = screen(), let ask = readAsk else { return }
         // A pairing's QR screen stands where the card was: what it opened
         // is approved already, and a second approval would be refused.
         if sending || unlocking != nil || sitting != nil || !approvable(ask) { return }
         if ask.setup != nil, chosen == 0 { return }
+        var accountValues: [String: String]? = nil
+        if let setup = ask.setup, setup.given != true || !setup.missing.isEmpty {
+            if let chosenAccount {
+                guard setup.candidates.contains(where: { $0.source == chosenAccount }) else { return }
+            } else if offersAccount(setup, sealed: isSealed(screen.yard)) {
+                var trimmed: [String: String] = [:]
+                for name in accountNames(setup) {
+                    guard let value = values[name]?.trimmingCharacters(in: .whitespacesAndNewlines), !value.isEmpty else { return }
+                    trimmed[name] = value
+                }
+                accountValues = trimmed
+            } else if !setup.candidates.isEmpty {
+                return
+            }
+        }
         await passingTheGate(screen, ask: ask, reason: approveReason(what: approvalOf(ask), yard: title(screen.yard))) {
-            await sendApproval(target: screen, ask: ask)
+            await sendApproval(target: screen, ask: ask, values: accountValues)
         }
     }
 
@@ -824,7 +879,7 @@ final class DecisionModel {
         }
     }
 
-    private func sendApproval(target: ScreenRef, ask: BeadAsk) async {
+    private func sendApproval(target: ScreenRef, ask: BeadAsk, values: [String: String]?) async {
         if let run = ask.run {
             // A pairing card's approval answers the pairing it opened, and
             // the card gives way to its QR screen; any other leaves.
@@ -833,8 +888,10 @@ final class DecisionModel {
             }
         } else {
             let option = chosen
+            let signIn = ask.setup?.signIn.isEmpty == false ? chosenSignIn : nil
+            let account = ask.setup.map { $0.given != true || !$0.missing.isEmpty } == true ? chosenAccount : nil
             await answerCall(target: target, failed: "Not approved", isApproval: true) { followed in
-                try await followed.approveSetup(bead: target.bead, ask: target.ask, option: option, weighed: true)
+                try await followed.approveSetup(bead: target.bead, ask: target.ask, option: option, weighed: true, signIn: signIn, values: values, account: account)
             }
         }
     }
@@ -1053,6 +1110,17 @@ final class DecisionModel {
             let bead = try await followed.bead(target.bead)
             guard active, self.activation == activation, screen() == target else { return }
             if let found = bead.asks.first(where: { $0.ask == target.ask }) {
+                if !(found.setup?.signIn ?? []).contains(chosenSignIn ?? "") {
+                    chosenSignIn = found.setup?.signIn.first
+                }
+                if readAsk == nil || chosenAccount.map({ source in
+                    found.setup?.candidates.contains(where: { $0.source == source }) != true
+                }) == true {
+                    chosenAccount = found.setup?.candidates.first?.source
+                }
+                if found.setup?.given == true, found.setup?.missing.isEmpty == true {
+                    chosenAccount = nil
+                }
                 readAsk = found
                 // The read holds the bead whole, so its own details row is
                 // made here, its notes in the bead card's order as an

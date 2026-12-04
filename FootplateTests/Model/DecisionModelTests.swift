@@ -731,15 +731,97 @@ final class DecisionModelTests: XCTestCase {
     }
 
     func testARefusedSetupApprovalShowsItsPresetCommand() async {
+        for choice in ["yardr", "gws"] {
+            fake.nextFor(yard: "laptop", path: "/user/call/Bead", FakeResponse.json(200, #"{"result":{"id":"yd-sign-in","asks":[{"ask":53,"options":[{"label":"Read"}],"setup":{"pack":"courier","given":true,"sign_in":["yardr","gws"]}}]}}"#))
+            let signIn = await opened("yd-sign-in", 53)
+            XCTAssertEqual(signIn.state.signIn, ["yardr", "gws"])
+            XCTAssertEqual(signIn.state.chosenSignIn, "yardr")
+            signIn.choose(1)
+            if choice == "gws" { signIn.chooseSignIn(choice) }
+            unlock.promptResults = [true]
+            await signIn.approve()
+            XCTAssertEqual(calls("ApproveSetup").last?["sign_in"] as? String, choice)
+            signIn.leave()
+        }
+        let accountSetup = Setup(pack: "courier", account: ["COURIER_ACCOUNT"])
+        let accountBead = Bead(id: "yd-account", asks: [BeadAsk(ask: 54, options: [AskOption(label: "Read")], setup: accountSetup)])
+        let (accountCard, sealedYard) = await sealedCard(accountBead, ask: 54)
+        XCTAssertTrue(accountCard.state.accountTypingOffered)
+        XCTAssertTrue(accountCard.state.accountTyping)
+        XCTAssertEqual(accountCard.state.accountNames, ["COURIER_ACCOUNT"])
+        accountCard.choose(1)
+        let beforeEmpty = unlock.reasons.count
+        await accountCard.approve()
+        await accountCard.approve(values: ["COURIER_ACCOUNT": "  \n"])
+        XCTAssertEqual(unlock.reasons.count, beforeEmpty, "every name is required before the unlock")
+        XCTAssertTrue(sealedYard.setupApprovals.isEmpty)
+        unlock.promptResults = [false]
+        await accountCard.approve(values: ["COURIER_ACCOUNT": "synthetic-account"])
+        XCTAssertTrue(sealedYard.setupApprovals.isEmpty, "a cancelled unlock sends no account")
+        unlock.promptResults = [true]
+        await accountCard.approve(values: ["COURIER_ACCOUNT": "  synthetic-account \n", "EXTRA": "ignored"])
+        XCTAssertEqual(sealedYard.setupApprovals.first?.5, ["COURIER_ACCOUNT": "synthetic-account"])
+        XCTAssertNil(sealedYard.setupApprovals.first?.6)
+        XCTAssertEqual(sealedYard.setupApprovals.first?.3, true)
+        accountCard.leave()
+
+        let (plainCard, plainYard) = await sealedCard(accountBead, ask: 54)
+        plainYard.sealed = false
+        XCTAssertFalse(plainCard.state.accountTypingOffered)
+        XCTAssertFalse(plainCard.state.accountTyping)
+        plainCard.choose(1)
+        unlock.promptResults = [true]
+        await plainCard.approve(values: ["COURIER_ACCOUNT": "never-sent-plain"])
+        XCTAssertEqual(plainYard.setupApprovals.count, 1)
+        XCTAssertNil(plainYard.setupApprovals.first?.5)
+        XCTAssertNil(plainYard.setupApprovals.first?.6)
+        plainCard.leave()
+
+        var update = accountSetup
+        update.given = true
+        update.account = ["KEPT", "MISSING_ONE", "MISSING_TWO"]
+        update.missing = ["MISSING_ONE", "MISSING_TWO"]
+        let updateBead = Bead(id: "yd-account-update", asks: [BeadAsk(ask: 55, options: [AskOption(label: "Read")], setup: update)])
+        let (updateCard, updateYard) = await sealedCard(updateBead, ask: 55)
+        XCTAssertEqual(updateCard.state.accountNames, ["MISSING_ONE", "MISSING_TWO"])
+        updateCard.choose(1)
+        await updateCard.approve(values: ["MISSING_ONE": "one"])
+        XCTAssertTrue(updateYard.setupApprovals.isEmpty)
+        unlock.promptResults = [true]
+        await updateCard.approve(values: ["MISSING_ONE": " one ", "MISSING_TWO": " two ", "KEPT": "ignored"])
+        XCTAssertEqual(updateYard.setupApprovals.first?.5, ["MISSING_ONE": "one", "MISSING_TWO": "two"])
+        updateCard.leave()
+
+        var candidates = accountSetup
+        candidates.candidates = [SetupCandidate(source: "courier-first"), SetupCandidate(source: "courier-second")]
+        let candidatesBead = Bead(id: "yd-candidates", asks: [BeadAsk(ask: 56, options: [AskOption(label: "Read")], setup: candidates)])
+        let (candidatesCard, candidatesYard) = await sealedCard(candidatesBead, ask: 56)
+        XCTAssertEqual(candidatesCard.state.chosenAccount, "courier-first")
+        XCTAssertFalse(candidatesCard.state.accountTyping)
+        candidatesCard.chooseAccount(nil)
+        XCTAssertTrue(candidatesCard.state.accountTyping)
+        candidatesCard.chooseAccount("courier-second")
+        candidatesYard.sealed = false
+        candidatesCard.chooseAccount(nil)
+        XCTAssertEqual(candidatesCard.state.chosenAccount, "courier-second", "plain cards cannot switch to typing")
+        candidatesCard.choose(1)
+        unlock.promptResults = [true]
+        await candidatesCard.approve(values: ["COURIER_ACCOUNT": "ignored-candidate-values"])
+        XCTAssertEqual(candidatesYard.setupApprovals.first?.6, "courier-second")
+        XCTAssertNil(candidatesYard.setupApprovals.first?.5)
+        candidatesCard.leave()
+
         // A first setup: no standing account or candidate listed.
         fake.nextFor(yard: "laptop", path: "/user/call/Bead", FakeResponse.json(200, #"{"result": {"id": "yd-courier-new", "title": "Set up courier", "stage": "new", "labels": [], "notes": [], "asks": [{"ask": 52, "to": "jo", "asker": "yardmaster", "since": "2026-10-08T09:30:00Z", "question": "Set up courier?", "context": [], "options": [{"label": "Read", "consequence": "reads"}, {"label": "Read and write", "consequence": "reads and writes"}], "state": "open", "setup": {"pack": "courier", "label": "courier", "does": ["creates the account"]}}]}}"#))
-        fake.nextFor(yard: "laptop", path: "/user/call/ApproveSetup", FakeResponse.json(200, #"{"error": {"code": "error", "message": "an approval never crosses the edge"}}"#))
+        fake.nextFor(yard: "laptop", path: "/user/call/ApproveSetup", FakeResponse.json(200, #"{"error": {"code": "error", "message": "Give it from a sealed device (pairing the device with the QR makes it one), or answer on the yard's machine (ssh -t <host> yardr bead answer <bead> <ask> <n> --secret)."}}"#))
         let typed = await opened("yd-courier-new", 52)
         typed.choose(2)
         unlock.promptResults = [true]
         await typed.approve()
         let typedRefused = await waitFor("the typed refusal", state: { typed.state }) { $0.elsewhere != nil }
         XCTAssertEqual(typedRefused.elsewhere, "yardr bead answer yd-courier-new 52 2 --secret")
+        XCTAssertEqual(typedRefused.refusal, "Give it from a sealed device (pairing the device with the QR makes it one), or answer on the yard's machine (ssh -t <host> yardr bead answer <bead> <ask> <n> --secret).")
+        XCTAssertFalse(typedRefused.accountTypingOffered)
         typed.leave()
 
         // A candidate listed: taken by its source.
@@ -751,6 +833,8 @@ final class DecisionModelTests: XCTestCase {
         await candidate.approve()
         let candidateRefused = await waitFor("the candidate refusal", state: { candidate.state }) { $0.elsewhere != nil }
         XCTAssertEqual(candidateRefused.elsewhere, "yardr bead answer yd-courier2 50 1 --account courier-existing")
+        XCTAssertEqual(calls("ApproveSetup").last?["account"] as? String, "courier-existing")
+        XCTAssertNil(calls("ApproveSetup").last?["values"])
     }
 
     func testARefusedMappingPickShowsItsOptionCommand() async {

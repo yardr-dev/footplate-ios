@@ -455,9 +455,8 @@ struct SetupPreset: Equatable, Sendable {
     var grants: [SetupGrant] = []
 }
 
-/// The setup a setup ask proposes, as far as a card shows it. The phone
-/// keeps the account that stands or shows the yard command; it types
-/// no account and takes no candidate on the wire.
+/// The setup a setup ask proposes: its presets, sign-in choices and
+/// account names or candidates. Typed accounts travel only sealed.
 struct Setup: Equatable, Sendable {
     var pack: String = ""
     var label: String = ""
@@ -471,6 +470,7 @@ struct Setup: Equatable, Sendable {
     var back: String = ""
     var backBy: String = ""
     var presets: [SetupPreset] = []
+    var signIn: [String] = []
 }
 
 /// One open question addressed to the user, as the queue lists it.
@@ -1164,6 +1164,7 @@ extension SetupPreset: Codable {
 extension Setup: Codable {
     enum CodingKeys: String, CodingKey {
         case pack, label, account, given, missing, candidates, does, back, presets
+        case signIn = "sign_in"
         case accountFile = "account_file"
         case backBy = "back_by"
     }
@@ -1180,6 +1181,7 @@ extension Setup: Codable {
         back = box.string(.back)
         backBy = box.string(.backBy)
         presets = box.list(.presets, of: SetupPreset.self)
+        signIn = box.list(.signIn, of: String.self)
     }
 }
 
