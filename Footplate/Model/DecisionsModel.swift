@@ -215,23 +215,10 @@ func offersSecrets(_ secret: Secret?, sealed: Bool) -> Bool {
     return givesLoginCode(secret) || sealed
 }
 
-/// The names still needed for a setup account; a complete standing
-/// account is kept, even where the card lists candidates too.
-func accountNames(_ setup: Setup?) -> [String] {
-    guard let setup else { return [] }
-    if !setup.missing.isEmpty { return setup.missing }
-    return setup.given == true ? [] : setup.account
-}
-
-/// Typed setup accounts cross the edge only inside a sealed channel.
-func offersAccount(_ setup: Setup?, sealed: Bool) -> Bool {
-    sealed && !accountNames(setup).isEmpty
-}
-
 /// Whether the card is one the phone cannot answer: a secret ask is
 /// answered on the yard's machine alone, but for what `offersSecrets`
-/// offers on the phone. A run or setup ask is approved on the phone,
-/// behind the unlock.
+/// offers on the phone. A run ask is approved on the phone, behind the
+/// unlock.
 func answeredElsewhere(_ secret: Secret?, sealed: Bool) -> Bool {
     secret != nil && !offersSecrets(secret, sealed: sealed)
 }
@@ -254,24 +241,6 @@ func approveCommand(bead: String, ask: Int64, run: Run?) -> String {
     return command
 }
 
-/// The command that approves a setup card on the yard's machine with
-/// preset `option`: the account typed unseen, or a candidate the card
-/// lists taken by its source.
-func setupCommand(bead: String, ask: Int64, option: Int64, setup: Setup?, signIn: String? = nil, account: String? = nil) -> String {
-    var command = "yardr bead answer \(bead) \(ask) \(option)"
-    if setup?.given != true || setup?.missing.isEmpty == false {
-        if let account, !account.isEmpty {
-            command += " --account \(account)"
-        } else {
-            command += " --secret"
-        }
-    }
-    if let setup, !setup.signIn.isEmpty, let pick = signIn ?? setup.signIn.first {
-        command += " --sign-in \(pick)"
-    }
-    return command
-}
-
 /// The command that picks `option` on the yard's machine, with the
 /// words beside it where the person wrote any.
 func pickCommand(bead: String, ask: Int64, option: Int64) -> String {
@@ -280,13 +249,12 @@ func pickCommand(bead: String, ask: Int64, option: Int64) -> String {
 
 /// The command that answers a card on the yard's machine, in place of
 /// Pick, Approve or Give: a secret ask the phone does not offer, or one
-/// the yard refused — a run approval's, a setup approval's with its
-/// preset, a pick's with its option, or a secrets giving. Nil on a card
-/// the phone answers on. `sealed` is whether the yard is reached sealed:
-/// a sealed secret is given on the phone until the yard refuses it. The
-/// bare `yardr bead answer <bead> <ask>` is never shown: the CLI refuses
-/// it without a mode.
-func elsewhereCommand(bead: String, ask: BeadAsk, chosen: Int64, refused: Bool, sealed: Bool, signIn: String? = nil, account: String? = nil) -> String? {
+/// the yard refused — a run approval's, a pick's with its option, or a
+/// secrets giving. Nil on a card the phone answers on. `sealed` is whether
+/// the yard is reached sealed: a sealed secret is given on the phone until
+/// the yard refuses it. The bare `yardr bead answer <bead> <ask>` is never
+/// shown: the CLI refuses it without a mode.
+func elsewhereCommand(bead: String, ask: BeadAsk, chosen: Int64, refused: Bool, sealed: Bool) -> String? {
     if answeredElsewhere(ask.secret, sealed: sealed) {
         return secretCommand(bead: bead, ask: ask.ask)
     }
@@ -296,9 +264,6 @@ func elsewhereCommand(bead: String, ask: BeadAsk, chosen: Int64, refused: Bool, 
     }
     if ask.run != nil {
         return approveCommand(bead: bead, ask: ask.ask, run: ask.run)
-    }
-    if ask.setup != nil {
-        return setupCommand(bead: bead, ask: ask.ask, option: chosen, setup: ask.setup, signIn: signIn, account: account)
     }
     if chosen > 0 {
         return pickCommand(bead: bead, ask: ask.ask, option: chosen)

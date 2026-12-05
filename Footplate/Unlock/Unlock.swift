@@ -3,13 +3,13 @@ import Foundation
 // The phone's unlock in front of a weighty pick (design 3.4), as
 // footplate-android's unlock/Unlock.kt has it: one prompt per approval,
 // no reuse window, and the reasons as plain functions, tested without
-// the prompt. Over the edge a phone approves run and setup asks, always
-// behind the gate, and picks on mapping asks that write a user's
-// identity; any pick on a card whose weight is not empty, a class the
-// phone does not know among them, passes the gate too. So does giving
-// the secrets of a card the phone offers, always. Where the phone has
-// no screen lock the card asks the ask's
-// number typed back instead, and `weighed` goes on a match.
+// the prompt. Over the edge a phone approves run asks, always behind the
+// gate, and picks on mapping asks that write a user's identity; any pick
+// on a card whose weight is not empty, a class the phone does not know
+// among them, passes the gate too. So does giving the secrets of a card
+// the phone offers, always. Where the phone has no screen lock the card
+// asks the ask's number typed back instead, and `weighed` goes on a
+// match.
 
 /// How the gate stands in front of a weighty pick on this phone.
 enum UnlockGate: Equatable, Sendable {
@@ -39,7 +39,7 @@ func pickReason(option: String, yard: String) -> String {
 }
 
 /// What the prompt shows for an approval: what is approved (a run's
-/// command, a setup's pack), and in which yard. Never empty.
+/// command), and in which yard. Never empty.
 func approveReason(what: String, yard: String) -> String {
     switch (what.isEmpty, yard.isEmpty) {
     case (true, true): return "approve"

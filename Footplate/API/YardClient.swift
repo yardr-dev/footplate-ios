@@ -7,10 +7,8 @@ import Synchronization
 // edge session and yard name outside the envelope, with the token sealed
 // inside no call. Made by `Edge.yard` and `Edge.yardDirect`. The phone
 // sends no `run.ask` values; ordinary picks go through `answerAsk`.
-// Setup approvals carry the preset, offered sign-in and candidate picks,
-// or typed account values where the yard is reached sealed. `giveSecret`
-// carries the secrets a card offers: the login's code anywhere, any other
-// where the yard is reached sealed.
+// `giveSecret` carries the secrets a card offers: the login's code
+// anywhere, any other where the yard is reached sealed.
 
 final class YardClient: Sendable {
     private let edge: Edge
@@ -354,18 +352,6 @@ final class YardClient: Sendable {
     /// pairing an approval opened from the screen that showed its code.
     func devicePairCloseSelf(user: String) async throws {
         _ = try await call(method: "DevicePairCloseSelf", args: ["user": user])
-    }
-
-    /// Approves a setup ask with its preset and offered sign-in pick,
-    /// keeping the standing account or taking the chosen candidate or
-    /// sealed typed values. `weighed` as in `approveAsk`.
-    func approveSetup(bead: String, ask: Int64, option: Int64, actor: String, weighed: Bool = false, signIn: String? = nil, values: [String: String]? = nil, account: String? = nil) async throws {
-        var args: [String: Any] = ["bead": bead, "ask": ask, "option": option, "actor": actor]
-        if weighed { args["weighed"] = true }
-        if let signIn { args["sign_in"] = signIn }
-        if let values { args["values"] = values }
-        if let account { args["account"] = account }
-        _ = try await call(method: "ApproveSetup", args: args)
     }
 
     /// Gives a secret ask the values it asked for, each name of its

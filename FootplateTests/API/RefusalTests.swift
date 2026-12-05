@@ -93,7 +93,6 @@ final class RefusalTests: XCTestCase {
         let sentences: [(method: String, sentence: String)] = [
             ("AnswerAsk", #"argument "weighed": AnswerAsk has none of that name (it takes bead, ask, option, words, actor)"#),
             ("ApproveAsk", "an argument: ApproveAsk has none of that name (it takes bead, ask, actor)"),
-            ("ApproveSetup", "an argument: ApproveSetup has none of that name (it takes bead, ask, option, values, account, actor)"),
             ("GiveSecret", "an argument: GiveSecret has none of that name (it takes bead, ask, values, actor)"),
         ]
         for (method, sentence) in sentences {

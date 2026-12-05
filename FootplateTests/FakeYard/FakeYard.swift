@@ -416,8 +416,8 @@ final class FakeYard: HTTPTransport, @unchecked Sendable {
     }
 
     /// The calls yardr keeps in its `OperatorCalls`, those the phone makes:
-    /// a run or setup approval and a secret's giving.
-    private static let operatorCalls: Set<String> = ["ApproveAsk", "ApproveSetup", "GiveSecret"]
+    /// a run approval and a secret's giving.
+    private static let operatorCalls: Set<String> = ["ApproveAsk", "GiveSecret"]
 
     /// The yard named `yardName` takes only `names` in `method`, as a
     /// yard from before the others were added does; nil lifts it. A call

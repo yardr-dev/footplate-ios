@@ -5,12 +5,11 @@ import XCTest
 // fake yard, over a real follower: a weighty pick sends `weighed` only
 // after the unlock passed or the number was typed back, and nothing
 // after a cancelled one; nobody and you decide go without the gate; a
-// run ask is approved behind the unlock and a setup with its preset
-// pick, a secret ask the phone does not offer shows its command and
-// sends nothing, and what it offers — the login's code anywhere, every
-// secret where the yard is reached sealed — is given behind the unlock,
-// and a refused answer shows the yard's sentence with the per-type
-// command;
+// run ask is approved behind the unlock, a secret ask the phone does
+// not offer shows its command and sends nothing, and what it offers —
+// the login's code anywhere, every secret where the yard is reached
+// sealed — is given behind the unlock, and a refused answer shows the
+// yard's sentence with the per-type command;
 // the queue is read open-only on the load and on each `noted` event, and
 // whole where the Decide place appears or reloads, after the person's own
 // decision, and when an open card's ask leaves the open list, so Later,
@@ -240,8 +239,10 @@ final class DecisionModelTests: XCTestCase {
         let state = card.state
         XCTAssertTrue(state.approvable)
         XCTAssertNil(state.elsewhere)
-        XCTAssertEqual(state.proposes, ["yardr depot tidy --merged", "removes the worktrees of landed beads", "deletes 12 directories under ~/.yardr/worktrees"])
-        XCTAssertNil(state.pack, "no other run card opens a text")
+        // The yard's own sentence ("deletes 12 directories under ...") is
+        // not drawn: the card is its command and its help line.
+        XCTAssertEqual(state.proposes, ["yardr depot tidy --merged", "removes the worktrees of landed beads"])
+        XCTAssertEqual(state.files, [], "no other run card opens a text")
         XCTAssertNil(state.door, "no other run card says a door")
         XCTAssertNil(state.pairing)
         // A run ask is approved, not picked, and wants nothing chosen.
@@ -306,6 +307,9 @@ final class DecisionModelTests: XCTestCase {
         // held by the screenshot test over a follower that is.)
         XCTAssertEqual(state.door, pairDoor(sealed: false))
         XCTAssertNil(state.pairing)
+        // The yard's sentences and its back command are not drawn: the
+        // card is its command, and the door above says the rest.
+        XCTAssertEqual(state.proposes, ["yardr user device pair jo watch --url https://mac.example.net"])
 
         let qr = "https://mac.example.net#K7QM-2XPD"
         let ends = parseInstant("2026-10-08T11:40:00Z")!
@@ -470,139 +474,136 @@ final class DecisionModelTests: XCTestCase {
         refused.leave()
     }
 
-    // A depot pack too large to read whole (yardr design y6gp 3.3): its
-    // sentences stay the card's first screen, each file's line opens that
-    // file's whole text under the hashes the line gives, and nothing about
-    // approving it changes.
-    func testASummaryCardReadsItsSummaryFirstAndEachFileOpensItsText() async throws {
-        let card = await opened("yd-pack", 61)
+    // A run ask's card (yardr-8dbf): its command as typed, its help line and a
+    // row for each file the ask carries, in the yard's order, each opening
+    // that file's whole text under its name. What an older yard sends beside
+    // them (the sentences, the back command, the carried declarations) is
+    // drawn by no card.
+    func testARunCardDrawsItsCommandItsHelpLineAndOneRowForEachFileItCarries() async throws {
+        let card = await opened("yd-source", 21)
         let state = card.state
-
-        // The lines of a whole card: the command, what it is, the yard's
-        // sentences, and what takes it back.
-        let does = PackCards.sentences(files: PackCards.files).does
-        XCTAssertEqual(state.proposes[0], "yardr pack apply starter --depot yard --flow default")
-        XCTAssertEqual(state.proposes[1], "Import a pack into a depot: set the yard to what the pack says")
-        XCTAssertEqual(Array(state.proposes[2 ..< 2 + does.count]), does)
-        XCTAssertTrue(state.proposes[2].contains("digest sha256:\(PackCards.digest)"), "the pack line names the pack by its digest")
-        XCTAssertTrue(state.proposes.last?.hasPrefix("back: no one command takes it back") == true)
-        XCTAssertEqual(state.weighty.count, 1)
-        XCTAssertTrue(state.weighty[0].hasPrefix("WEIGHTY · code: the first install of pack starter into depot yard makes file roles/builder.md, "))
         XCTAssertTrue(state.approvable)
+        XCTAssertEqual(state.weighty, ["WEIGHTY · code: brings programs the yard will run: ping and limits, for the source ledger"])
+        XCTAssertEqual(state.proposes, ["yardr source add ledger.yaml", "Add a source to the yard"])
+        XCTAssertEqual(state.files, ["ledger.yaml", "ping", "limits"])
+        XCTAssertNil(state.text, "no file is open until a row is tapped")
 
-        // Every file opens from its own line, found by the line the yard
-        // tied it to; no other line opens anything, and nothing is open.
-        let pack = try XCTUnwrap(state.pack)
-        XCTAssertEqual(pack.opens.count, PackCards.files.count)
-        XCTAssertEqual(pack.more, [])
-        XCTAssertNil(pack.text)
-        for file in PackCards.files {
-            let (index, entry) = try XCTUnwrap(pack.opens.first { $0.value.name == file.name }, file.name)
-            XCTAssertEqual(entry, PackEntry(kind: .file, name: file.name, action: "create"))
-            XCTAssertTrue(state.proposes[index].hasPrefix("file \(file.name): create, sha256 (none) -> sha256 \(file.newSHA)"), file.name)
-        }
-
-        // A create opens as its text, headed by the hashes of its line.
-        let builder = PackCards.files[0]
-        let (index, entry) = try XCTUnwrap(pack.opens.first { $0.value.name == builder.name })
-        card.openText(entry)
-        let text = try XCTUnwrap(card.state.pack?.text)
-        XCTAssertEqual(text.entry, entry)
-        XCTAssertEqual(text.hashes, PackHashes(old: "", new: builder.newSHA))
-        XCTAssertEqual(text.parts, [PackPart(title: "Text", body: builder.text)])
-        XCTAssertTrue(state.proposes[index].contains(try XCTUnwrap(text.hashes).new), "the hash on the line is the hash over the text")
-        let lines = text.parts[0].lines
-        XCTAssertEqual(lines.count, builder.lines.count, "the newline that ends the text is no line")
-        XCTAssertEqual(lines[1], PackLine(text: ""), "a blank line is kept")
-        XCTAssertTrue(lines.allSatisfy { !$0.quiet })
+        // The second row opens its file whole, under its name; the card
+        // under the sheet stands as it was.
+        let ping = "exec curl --fail --silent \"$LEDGER_BASE/ping\"\n"
+        card.openText(1)
+        let shown = try XCTUnwrap(card.state.text)
+        XCTAssertEqual(shown.name, "ping")
+        XCTAssertEqual(shown.parts, [PackPart(title: "", body: ping)])
+        XCTAssertEqual(shown.parts[0].lines.map(\.text), ["exec curl --fail --silent \"$LEDGER_BASE/ping\""], "the newline that ends the text is no line")
+        XCTAssertEqual(card.state.proposes, state.proposes)
+        XCTAssertEqual(card.state.files, state.files)
         card.closeText()
-        XCTAssertNil(card.state.pack?.text)
+        XCTAssertNil(card.state.text)
+        card.openText(0)
+        XCTAssertEqual(card.state.text?.name, "ledger.yaml")
+        XCTAssertEqual(card.state.text?.parts[0].lines.count, 7)
 
-        // A text open is shut with the card.
-        card.openText(entry)
+        // A place the card has no file at opens nothing, and a file open is
+        // shut with the card.
+        card.closeText()
+        card.openText(3)
+        card.openText(-1)
+        XCTAssertNil(card.state.text)
+        card.openText(2)
         card.leave()
-        card.open(yard: "laptop", bead: "yd-pack", ask: 61)
-        XCTAssertNil(card.state.pack?.text)
+        card.open(yard: "laptop", bead: "yd-source", ask: 21)
+        XCTAssertNil(card.state.text)
 
         // Approving is the run card's: behind the unlock, always with
-        // `weighed`. A strong card the yard refuses from a device shows
-        // the yard's sentence and the command, and its texts stay readable.
-        let strong = "ask 61 is strong (code): this approval arrived through the device phone, and a strong card is not approved through a device. Approve it at a terminal on the yard's machine. Nothing ran, and the ask stays open"
+        // `weighed`. A strong card the yard refuses from a device shows the
+        // yard's sentence and the command, and its files stay readable.
+        let strong = "ask 21 is strong (code): this approval arrived through the device phone, and a strong card is not approved through a device. Approve it at a terminal on the yard's machine. Nothing ran, and the ask stays open"
         fake.nextFor(yard: "laptop", path: "/user/call/ApproveAsk", FakeResponse.json(200, #"{"error": {"code": "error", "message": "\#(strong)"}}"#))
         unlock.promptResults = [true]
         await card.approve()
         let refused = await waitFor("the refusal shown", state: { card.state }) { $0.elsewhere != nil }
-        XCTAssertEqual(unlock.reasons, ["approve yardr pack apply starter --depot yard --flow default in laptop"])
+        XCTAssertEqual(unlock.reasons, ["approve yardr source add ledger.yaml in laptop"])
         XCTAssertEqual(calls("ApproveAsk").count, 1)
         XCTAssertEqual(calls("ApproveAsk")[0]["weighed"] as? Bool, true)
-        XCTAssertEqual(refused.elsewhere, "yardr bead answer yd-pack 61 --approve")
+        XCTAssertEqual(refused.elsewhere, "yardr bead answer yd-source 21 --approve")
         XCTAssertEqual(refused.refusal, strong)
-        XCTAssertEqual(refused.pack?.opens.count, PackCards.files.count)
-        card.openText(entry)
-        XCTAssertNotNil(card.state.pack?.text)
+        XCTAssertEqual(refused.files, state.files)
+        card.openText(2)
+        XCTAssertEqual(card.state.text?.name, "limits")
         card.leave()
 
-        // What the sentences give no line: a file the closing count folded
-        // in and a source the import adds, listed after them. A change opens
-        // as its diff, header lines quiet, with its new text behind it.
-        let moved = await opened("yd-pack-moved", 61)
-        let movedPack = try XCTUnwrap(moved.state.pack)
-        let folded = try XCTUnwrap(PackCards.files.last)
-        XCTAssertEqual(movedPack.more, [PackEntry(kind: .file, name: folded.name, action: "create"), PackEntry(kind: .source, name: "wired", action: "added")])
-        XCTAssertEqual(movedPack.opens.count, 4)
-        XCTAssertFalse(movedPack.opens.values.contains { $0.name == folded.name })
-        let (_, changed) = try XCTUnwrap(movedPack.opens.first { $0.value.action == "change" })
-        moved.openText(changed)
-        let diff = try XCTUnwrap(moved.state.pack?.text)
-        XCTAssertEqual(diff.hashes, PackHashes(old: PackCards.sha256("# Builder\n\nYou implement a bead.\n"), new: PackCards.sha256("# Builder\n\nYou implement one bead.\n")))
-        XCTAssertEqual(diff.parts.map(\.title), ["Diff", "New text"])
-        XCTAssertEqual(diff.parts[0].lines.map(\.quiet), [true, true, true, false, false, false, false])
-        XCTAssertEqual(Array(diff.parts[0].lines.map(\.text).suffix(2)), ["-You implement a bead.", "+You implement one bead."])
-        XCTAssertEqual(diff.parts[1].body, "# Builder\n\nYou implement one bead.\n")
-        moved.openText(movedPack.more[0])
-        XCTAssertEqual(moved.state.pack?.text?.parts, [PackPart(title: "Text", body: folded.text)])
-        moved.openText(movedPack.more[1])
-        let source = try XCTUnwrap(moved.state.pack?.text)
-        XCTAssertNil(source.hashes)
-        XCTAssertEqual(source.parts, [
-            PackPart(title: "Declaration", body: "name: wired\nbase: https://wired.example.com/v1\n"),
-            PackPart(title: "Command file wired/limits", body: "#!/bin/sh\nexit 0\n", sha256: PackCards.sha256("#!/bin/sh\nexit 0\n")),
-        ])
-        moved.openText(PackEntry(kind: .file, name: "roles/gone.md", action: "create"))
-        XCTAssertNil(moved.state.pack?.text, "a text the card does not hold opens nothing")
-        moved.leave()
+        // Two files may bear one name, so a row is its place and not its
+        // name.
+        let writer = "You write the ledger.\n"
+        let reader = "You read the ledger.\n"
+        let twice = [RunFile(name: "role", text: writer), RunFile(name: "role", text: reader)]
+        fake.nextFor(yard: "laptop", path: "/user/call/Bead", FakeResponse.json(200, Self.sourceCard(files: twice)))
+        let roles = await opened("yd-source", 21)
+        XCTAssertEqual(roles.state.files, ["role", "role"])
+        roles.openText(1)
+        XCTAssertEqual(roles.state.text?.parts[0].body, reader)
+        roles.openText(0)
+        XCTAssertEqual(roles.state.text?.parts[0].body, writer)
 
-        // A whole card has no summary, and a card cut for a device that is
-        // no operator's has neither the sentences nor the texts: both read
-        // as they did.
-        let whole = await opened("yd-pack-whole", 61)
-        XCTAssertNil(whole.state.pack)
-        XCTAssertTrue(whole.state.proposes.contains { $0.hasPrefix("file roles/builder.md: create") })
-        whole.leave()
-        fake.nextFor(yard: "laptop", path: "/user/call/Bead", FakeResponse.json(200, #"{"result": {"id": "yd-pack-cut", "title": "Install starter", "stage": "new", "labels": [], "notes": [], "asks": [{"ask": 62, "to": "jo", "asker": "yardmaster", "since": "2026-10-08T09:30:00Z", "question": "Install the starter pack into depot yard?", "context": [], "options": [], "state": "open", "run": {"argv": [], "command": "", "does": [], "back": "", "pack": {"name": "starter", "depot": "yard", "label": "embedded in yardr 0.9.4"}}}]}}"#))
-        let cut = await opened("yd-pack-cut", 62)
-        XCTAssertNil(cut.state.pack)
-        XCTAssertEqual(cut.state.proposes, [])
+        // The file stays open as the yard's queue moves under it: the card
+        // is read again, with other words over the same files, and the file
+        // stands.
+        roles.openText(1)
+        fake.nextFor(yard: "laptop", path: "/user/call/Bead", FakeResponse.json(200, Self.sourceCard(files: twice, question: "Add the source ledger now?")))
+        await noted(152, "yd-source")
+        let moved = await waitFor("the card read again", state: { roles.state }) { $0.question == "Add the source ledger now?" }
+        XCTAssertEqual(moved.text?.parts[0].body, reader)
 
-        // The same pack path marks invisible characters in its readings,
-        // while its bodies and hashes stay on the untouched bytes. An
-        // ordinary text keeps exactly the lines it had before.
+        // A read with no file at the open place shuts it for good: if one
+        // returns there on a later read, it does not reopen without another
+        // tap.
+        fake.nextFor(yard: "laptop", path: "/user/call/Bead", FakeResponse.json(200, Self.sourceCard(files: [twice[0]], question: "Add the source ledger, once?")))
+        await noted(153, "yd-source")
+        let dropped = await waitFor("the read without the second file", state: { roles.state }) { $0.files.count == 1 }
+        XCTAssertNil(dropped.text)
+        fake.nextFor(yard: "laptop", path: "/user/call/Bead", FakeResponse.json(200, Self.sourceCard(files: twice, question: "Add the source ledger, twice?")))
+        await noted(154, "yd-source")
+        let returned = await waitFor("the second file returns", state: { roles.state }) { $0.files.count == 2 }
+        XCTAssertNil(returned.text, "a read does not reopen a file that was shut")
+        roles.leave()
+
+        // A card that carries none has no row: the yard leaves `files` out
+        // (yd-tidy's older sentence is not drawn either), or says null.
+        let tidy = await opened("yd-tidy", 9)
+        XCTAssertEqual(tidy.state.proposes, ["yardr depot tidy --merged", "removes the worktrees of landed beads"])
+        XCTAssertEqual(tidy.state.files, [])
+        tidy.openText(0)
+        XCTAssertNil(tidy.state.text)
+        tidy.leave()
+        fake.nextFor(yard: "laptop", path: "/user/call/Bead", FakeResponse.json(200, Self.sourceCard(files: nil)))
+        let none = await opened("yd-source", 21)
+        XCTAssertEqual(none.state.proposes, ["yardr source add ledger.yaml", "Add a source to the yard"])
+        XCTAssertEqual(none.state.files, [])
+        none.leave()
+    }
+
+    // The invisible characters of a run file (footplate-ios-6e0w's Trojan):
+    // its name and its text are the yard's bytes, so the model holds them
+    // untouched and each screen that draws them draws the `U+XXXX` marks of
+    // `markedSpans`: the row, the sheet's name and its lines, and a weight
+    // line.
+    func testATrojanRunFilesNameAndTextAreMarkedWhereDrawnAndTheirBytesStayUntouched() async throws {
         let trojan = "# Trojan\n\nline with override \u{202E}reversed\u{202C} here\nzero\u{200B}width, bell\u{0007} and bom\u{FEFF} here\nfamily: 👩\u{200D}👩\u{200D}👧\n"
         let direct = PackPart(title: "Text", body: trojan)
         XCTAssertEqual(direct.body, trojan, "the body stays untouched")
-        XCTAssertEqual(
-            direct.lines.flatMap(\.spans).filter(\.mark).map(\.text),
-            ["U+202E", "U+202C", "U+200B", "U+0007", "U+FEFF", "U+200D", "U+200D"]
-        )
+        let marks = ["U+202E", "U+202C", "U+200B", "U+0007", "U+FEFF", "U+200D", "U+200D"]
+        XCTAssertEqual(direct.lines.flatMap(\.spans).filter(\.mark).map(\.text), marks)
         // A leading BOM marks at the model's own layer. The wire below
         // cannot carry one: JSONSerialization.jsonObject strips a string
         // value's first U+FEFF before the model sees it (footplate-ios-6e0w).
         XCTAssertEqual(PackPart(title: "Text", body: "\u{FEFF}abc\n").lines[0].text, "U+FEFFabc")
 
-        // An ordinary text: the same lines as today, all plain.
-        let ordinaryFile = PackCards.files[0]
-        let plain = PackPart(title: "Text", body: ordinaryFile.text).lines
-        XCTAssertEqual(plain.map(\.text), ordinaryFile.lines.map(String.init))
+        // An ordinary text: its lines as they are, all plain, a blank one
+        // kept.
+        let ordinary = "# Builder\n\nYou implement one bead, in its own worktree on branch `yard/<bead>`.\n"
+        let plain = PackPart(title: "Text", body: ordinary).lines
+        XCTAssertEqual(plain.map(\.text), ["# Builder", "", "You implement one bead, in its own worktree on branch `yard/<bead>`."])
         XCTAssertTrue(plain.flatMap(\.spans).allSatisfy { !$0.mark })
         // A tab is visible spacing, kept literal; a lone CR is line
         // structure, never a mark; a literal U+XXXX stays plain.
@@ -615,9 +616,9 @@ final class DecisionModelTests: XCTestCase {
         XCTAssertTrue(literal.spans.allSatisfy { !$0.mark }, "a literal code point draws as its neighbours do")
 
         // The same lens over a weight line, as both card draws draw it: a
-        // Trojan pack file name in the sentence marks each of its
-        // characters, in place, so the line never reorders and nothing
-        // hides; a plain weight line is one plain span, drawn unchanged.
+        // Trojan file name in the sentence marks each of its characters, in
+        // place, so the line never reorders and nothing hides; a plain
+        // weight line is one plain span, drawn unchanged.
         let trojanName = "roles/trojan\u{202E}note\u{2066}.md\u{001B}\u{2028}"
         let trojanLine = weightLine(AskWeight(kind: "code", line: "the first install of pack starter into depot yard makes file \(trojanName), and the yard reads its words"))
         XCTAssertEqual(
@@ -631,86 +632,25 @@ final class DecisionModelTests: XCTestCase {
         let plainLine = weightLine(AskWeight(kind: "as-user", line: "writes who a sender is: U024BE7LH on slack becomes a user of the yard"))
         XCTAssertEqual(markedSpans(of: plainLine), [MarkedSpan(text: plainLine)])
 
-        // End to end: a create's text and a change's diff and new text, a
-        // Trojan name and a Trojan command-file program, as the yard sends
-        // them.
-        let changeName = "roles/evil\u{202E}note.md"
-        let changeNew = "new \u{202E}X\u{202C} here\n"
-        let changeDiff = "--- \(changeName)\n+++ \(changeName)\n@@ -1 +1 @@\n-old\n+new \u{202E}X\u{202C} here\n"
-        fake.nextFor(yard: "laptop", path: "/user/call/Bead", FakeResponse.json(200, PackCards.bead(
-            "yd-trojan",
-            files: [
-                PackCards.File(name: "roles/trojan.md", text: trojan),
-                PackCards.File(name: changeName, text: changeNew, action: "change", diff: changeDiff, oldSHA: PackCards.sha256("old\n")),
-            ],
-            sources: [(name: "wired", text: "name: wired\nbase: https://wired.example.com/v1\n", file: "wired/limi\u{200B}ts")]
+        // End to end: a run card whose files are a Trojan text under a
+        // Trojan name and a command file under a zero-width name, as the
+        // yard sends them. The model holds each raw; the row's name and the
+        // sheet's marks are read off the raw name and text.
+        let evil = "roles/evil\u{202E}note.md"
+        let limits = "wired/limi\u{200B}ts"
+        fake.nextFor(yard: "laptop", path: "/user/call/Bead", FakeResponse.json(200, Self.sourceCard(
+            files: [RunFile(name: evil, text: trojan), RunFile(name: limits, text: "exit 0\n")]
         )))
-        let trojanCard = await opened("yd-trojan", 61)
-        let trojanPack = try XCTUnwrap(trojanCard.state.pack)
-        XCTAssertEqual(trojanPack.opens.count, 2)
-
-        let createEntry = try XCTUnwrap(trojanPack.opens.values.first { $0.name == "roles/trojan.md" })
-        trojanCard.openText(createEntry)
-        let created = try XCTUnwrap(trojanCard.state.pack?.text)
-        XCTAssertEqual(created.parts.map(\.title), ["Text"])
+        let card = await opened("yd-source", 21)
+        XCTAssertEqual(card.state.files, [evil, limits], "the row's name is the yard's, raw")
+        XCTAssertEqual(markedReading(of: evil), "roles/evilU+202Enote.md")
+        XCTAssertEqual(markedSpans(of: limits).filter(\.mark).map(\.text), ["U+200B"])
+        card.openText(0)
+        let created = try XCTUnwrap(card.state.text)
+        XCTAssertEqual(created.name, evil, "the sheet keeps the raw name it is headed by")
         XCTAssertEqual(created.parts[0].body, trojan)
-        XCTAssertEqual(created.hashes, PackHashes(old: "", new: PackCards.sha256(trojan)))
-        XCTAssertEqual(
-            created.parts[0].lines.flatMap(\.spans).filter(\.mark).map(\.text),
-            ["U+202E", "U+202C", "U+200B", "U+0007", "U+FEFF", "U+200D", "U+200D"]
-        )
-
-        let (_, trojanChanged) = try XCTUnwrap(trojanPack.opens.first { $0.value.name == changeName })
-        trojanCard.openText(trojanChanged)
-        let trojanDiff = try XCTUnwrap(trojanCard.state.pack?.text)
-        XCTAssertEqual(trojanDiff.entry.name, changeName, "the entry keeps the raw name it opens by")
-        XCTAssertEqual(markedReading(of: changeName), "roles/evilU+202Enote.md")
-        XCTAssertEqual(trojanDiff.parts.map(\.title), ["Diff", "New text"])
-        XCTAssertEqual(trojanDiff.parts[0].lines.map(\.quiet), [true, true, true, false, false])
-        XCTAssertTrue(trojanDiff.parts[0].lines[0].text.contains("U+202E"), "the Trojan name marks in the quiet header")
-        XCTAssertTrue(trojanDiff.parts[0].lines[4].text.contains("U+202E") && trojanDiff.parts[0].lines[4].text.contains("U+202C"))
-        XCTAssertEqual(trojanDiff.parts[1].body, changeNew)
-        XCTAssertTrue(trojanDiff.parts[1].lines[0].text.contains("U+202E") && trojanDiff.parts[1].lines[0].text.contains("U+202C"))
-
-        let sourceEntry = try XCTUnwrap(trojanCard.state.pack?.more.first { $0.name == "wired" })
-        trojanCard.openText(sourceEntry)
-        let trojanSource = try XCTUnwrap(trojanCard.state.pack?.text)
-        XCTAssertEqual(trojanSource.parts.map(\.title), ["Declaration", "Command file wired/limi\u{200B}ts"])
-        XCTAssertTrue(markedSpans(of: trojanSource.parts[1].title).contains(MarkedSpan(text: "U+200B", mark: true)))
-        trojanCard.leave()
-    }
-
-    func testASetupAskIsApprovedWithItsPresetBehindTheUnlock() async {
-        let setup = await opened("yd-courier", 44)
-        let state = setup.state
-        XCTAssertTrue(state.approvable)
-        XCTAssertEqual(state.options.map(\.label), ["Read", "Read and write", "You decide"])
-        XCTAssertEqual(state.proposes, ["setup of courier", "keeps the courier account", "grants read of the parcels"])
-        // A setup is approved, not picked, and wants its preset first.
-        await setup.pick()
-        await setup.approve()
-        XCTAssertTrue(calls("ApproveSetup").isEmpty, "no preset, no approval")
-        unlock.promptResults = [true]
-        setup.choose(1)
-        await setup.approve()
-        XCTAssertEqual(unlock.reasons, ["approve setup of courier in laptop"])
-        XCTAssertEqual(calls("ApproveSetup").count, 1)
-        XCTAssertEqual(calls("ApproveSetup")[0]["option"] as? Int, 1)
-        XCTAssertEqual(calls("ApproveSetup")[0]["weighed"] as? Bool, true)
-
-        // A yard from before yardr v0.15.0 takes no weighed: the same preset
-        // goes through the second time without it.
-        fake.setTakes(yardName: "laptop", method: "ApproveSetup", ["bead", "ask", "option", "values", "account", "actor"])
-        setup.leave()
-        let older = await opened("yd-courier", 44)
-        older.choose(1)
-        unlock.promptResults = [true]
-        await older.approve()
-        let approvals = calls("ApproveSetup")
-        XCTAssertEqual(approvals.map { $0["weighed"] as? Bool }, [true, true, nil], "tried with weighed, refused, tried again without")
-        XCTAssertEqual(approvals.last?["option"] as? Int, 1)
-        XCTAssertNil(older.state.error)
-        XCTAssertEqual(nav.decidePath, [])
+        XCTAssertEqual(created.parts[0].lines.flatMap(\.spans).filter(\.mark).map(\.text), marks)
+        card.leave()
     }
 
     func testARefusedRunApprovalShowsTheApproveCommandWithItsValues() async {
@@ -728,113 +668,6 @@ final class DecisionModelTests: XCTestCase {
         unlock.promptResults = [true]
         await card.approve()
         XCTAssertEqual(calls("ApproveAsk").count, 1, "the refused approval is not made again")
-    }
-
-    func testARefusedSetupApprovalShowsItsPresetCommand() async {
-        for choice in ["yardr", "gws"] {
-            fake.nextFor(yard: "laptop", path: "/user/call/Bead", FakeResponse.json(200, #"{"result":{"id":"yd-sign-in","asks":[{"ask":53,"options":[{"label":"Read"}],"setup":{"pack":"courier","given":true,"sign_in":["yardr","gws"]}}]}}"#))
-            let signIn = await opened("yd-sign-in", 53)
-            XCTAssertEqual(signIn.state.signIn, ["yardr", "gws"])
-            XCTAssertEqual(signIn.state.chosenSignIn, "yardr")
-            signIn.choose(1)
-            if choice == "gws" { signIn.chooseSignIn(choice) }
-            unlock.promptResults = [true]
-            await signIn.approve()
-            XCTAssertEqual(calls("ApproveSetup").last?["sign_in"] as? String, choice)
-            signIn.leave()
-        }
-        let accountSetup = Setup(pack: "courier", account: ["COURIER_ACCOUNT"])
-        let accountBead = Bead(id: "yd-account", asks: [BeadAsk(ask: 54, options: [AskOption(label: "Read")], setup: accountSetup)])
-        let (accountCard, sealedYard) = await sealedCard(accountBead, ask: 54)
-        XCTAssertTrue(accountCard.state.accountTypingOffered)
-        XCTAssertTrue(accountCard.state.accountTyping)
-        XCTAssertEqual(accountCard.state.accountNames, ["COURIER_ACCOUNT"])
-        accountCard.choose(1)
-        let beforeEmpty = unlock.reasons.count
-        await accountCard.approve()
-        await accountCard.approve(values: ["COURIER_ACCOUNT": "  \n"])
-        XCTAssertEqual(unlock.reasons.count, beforeEmpty, "every name is required before the unlock")
-        XCTAssertTrue(sealedYard.setupApprovals.isEmpty)
-        unlock.promptResults = [false]
-        await accountCard.approve(values: ["COURIER_ACCOUNT": "synthetic-account"])
-        XCTAssertTrue(sealedYard.setupApprovals.isEmpty, "a cancelled unlock sends no account")
-        unlock.promptResults = [true]
-        await accountCard.approve(values: ["COURIER_ACCOUNT": "  synthetic-account \n", "EXTRA": "ignored"])
-        XCTAssertEqual(sealedYard.setupApprovals.first?.5, ["COURIER_ACCOUNT": "synthetic-account"])
-        XCTAssertNil(sealedYard.setupApprovals.first?.6)
-        XCTAssertEqual(sealedYard.setupApprovals.first?.3, true)
-        accountCard.leave()
-
-        let (plainCard, plainYard) = await sealedCard(accountBead, ask: 54)
-        plainYard.sealed = false
-        XCTAssertFalse(plainCard.state.accountTypingOffered)
-        XCTAssertFalse(plainCard.state.accountTyping)
-        plainCard.choose(1)
-        unlock.promptResults = [true]
-        await plainCard.approve(values: ["COURIER_ACCOUNT": "never-sent-plain"])
-        XCTAssertEqual(plainYard.setupApprovals.count, 1)
-        XCTAssertNil(plainYard.setupApprovals.first?.5)
-        XCTAssertNil(plainYard.setupApprovals.first?.6)
-        plainCard.leave()
-
-        var update = accountSetup
-        update.given = true
-        update.account = ["KEPT", "MISSING_ONE", "MISSING_TWO"]
-        update.missing = ["MISSING_ONE", "MISSING_TWO"]
-        let updateBead = Bead(id: "yd-account-update", asks: [BeadAsk(ask: 55, options: [AskOption(label: "Read")], setup: update)])
-        let (updateCard, updateYard) = await sealedCard(updateBead, ask: 55)
-        XCTAssertEqual(updateCard.state.accountNames, ["MISSING_ONE", "MISSING_TWO"])
-        updateCard.choose(1)
-        await updateCard.approve(values: ["MISSING_ONE": "one"])
-        XCTAssertTrue(updateYard.setupApprovals.isEmpty)
-        unlock.promptResults = [true]
-        await updateCard.approve(values: ["MISSING_ONE": " one ", "MISSING_TWO": " two ", "KEPT": "ignored"])
-        XCTAssertEqual(updateYard.setupApprovals.first?.5, ["MISSING_ONE": "one", "MISSING_TWO": "two"])
-        updateCard.leave()
-
-        var candidates = accountSetup
-        candidates.candidates = [SetupCandidate(source: "courier-first"), SetupCandidate(source: "courier-second")]
-        let candidatesBead = Bead(id: "yd-candidates", asks: [BeadAsk(ask: 56, options: [AskOption(label: "Read")], setup: candidates)])
-        let (candidatesCard, candidatesYard) = await sealedCard(candidatesBead, ask: 56)
-        XCTAssertEqual(candidatesCard.state.chosenAccount, "courier-first")
-        XCTAssertFalse(candidatesCard.state.accountTyping)
-        candidatesCard.chooseAccount(nil)
-        XCTAssertTrue(candidatesCard.state.accountTyping)
-        candidatesCard.chooseAccount("courier-second")
-        candidatesYard.sealed = false
-        candidatesCard.chooseAccount(nil)
-        XCTAssertEqual(candidatesCard.state.chosenAccount, "courier-second", "plain cards cannot switch to typing")
-        candidatesCard.choose(1)
-        unlock.promptResults = [true]
-        await candidatesCard.approve(values: ["COURIER_ACCOUNT": "ignored-candidate-values"])
-        XCTAssertEqual(candidatesYard.setupApprovals.first?.6, "courier-second")
-        XCTAssertNil(candidatesYard.setupApprovals.first?.5)
-        candidatesCard.leave()
-
-        // A first setup: no standing account or candidate listed.
-        fake.nextFor(yard: "laptop", path: "/user/call/Bead", FakeResponse.json(200, #"{"result": {"id": "yd-courier-new", "title": "Set up courier", "stage": "new", "labels": [], "notes": [], "asks": [{"ask": 52, "to": "jo", "asker": "yardmaster", "since": "2026-10-08T09:30:00Z", "question": "Set up courier?", "context": [], "options": [{"label": "Read", "consequence": "reads"}, {"label": "Read and write", "consequence": "reads and writes"}], "state": "open", "setup": {"pack": "courier", "label": "courier", "does": ["creates the account"]}}]}}"#))
-        fake.nextFor(yard: "laptop", path: "/user/call/ApproveSetup", FakeResponse.json(200, #"{"error": {"code": "error", "message": "Give it from a sealed device (pairing the device with the QR makes it one), or answer on the yard's machine (ssh -t <host> yardr bead answer <bead> <ask> <n> --secret)."}}"#))
-        let typed = await opened("yd-courier-new", 52)
-        typed.choose(2)
-        unlock.promptResults = [true]
-        await typed.approve()
-        let typedRefused = await waitFor("the typed refusal", state: { typed.state }) { $0.elsewhere != nil }
-        XCTAssertEqual(typedRefused.elsewhere, "yardr bead answer yd-courier-new 52 2 --secret")
-        XCTAssertEqual(typedRefused.refusal, "Give it from a sealed device (pairing the device with the QR makes it one), or answer on the yard's machine (ssh -t <host> yardr bead answer <bead> <ask> <n> --secret).")
-        XCTAssertFalse(typedRefused.accountTypingOffered)
-        typed.leave()
-
-        // A candidate listed: taken by its source.
-        fake.nextFor(yard: "laptop", path: "/user/call/Bead", FakeResponse.json(200, #"{"result": {"id": "yd-courier2", "title": "Set up courier", "stage": "new", "labels": [], "notes": [], "asks": [{"ask": 50, "to": "jo", "asker": "yardmaster", "since": "2026-10-08T09:30:00Z", "question": "Update courier?", "context": [], "options": [{"label": "Read", "consequence": "reads"}], "state": "open", "setup": {"pack": "courier", "label": "courier", "candidates": [{"source": "courier-existing", "file": "/tmp/x"}], "does": ["keeps the account"]}}]}}"#))
-        fake.nextFor(yard: "laptop", path: "/user/call/ApproveSetup", FakeResponse.json(200, #"{"error": {"code": "error", "message": "an approval never crosses the edge"}}"#))
-        let candidate = await opened("yd-courier2", 50)
-        candidate.choose(1)
-        unlock.promptResults = [true]
-        await candidate.approve()
-        let candidateRefused = await waitFor("the candidate refusal", state: { candidate.state }) { $0.elsewhere != nil }
-        XCTAssertEqual(candidateRefused.elsewhere, "yardr bead answer yd-courier2 50 1 --account courier-existing")
-        XCTAssertEqual(calls("ApproveSetup").last?["account"] as? String, "courier-existing")
-        XCTAssertNil(calls("ApproveSetup").last?["values"])
     }
 
     func testARefusedMappingPickShowsItsOptionCommand() async {
@@ -1072,7 +905,6 @@ final class DecisionModelTests: XCTestCase {
         await secret.approve()
         XCTAssertTrue(calls("AnswerAsk").isEmpty)
         XCTAssertTrue(calls("ApproveAsk").isEmpty)
-        XCTAssertTrue(calls("ApproveSetup").isEmpty)
         XCTAssertTrue(unlock.reasons.isEmpty)
         // Later stays, since it is no approval.
         await secret.later()
@@ -1364,41 +1196,34 @@ final class DecisionModelTests: XCTestCase {
         await whole(1)
         map.leave()
 
-        // An approval of a run ask, and of a setup with its preset.
+        // An approval of a run ask.
         let tidy = await opened("yd-tidy", 9)
         unlock.promptResults = [true]
         await tidy.approve()
         XCTAssertEqual(calls("ApproveAsk").count, 1)
         await whole(2)
         tidy.leave()
-        let setup = await opened("yd-courier", 44)
-        setup.choose(1)
-        unlock.promptResults = [true]
-        await setup.approve()
-        XCTAssertEqual(calls("ApproveSetup").count, 1)
-        await whole(3)
-        setup.leave()
 
         // The giving of a secret.
         let login = await opened("yd-login", 34)
         unlock.promptResults = [true]
         await login.give(values: ["INPUT": "the-code"])
         XCTAssertEqual(calls("GiveSecret").count, 1)
-        await whole(4)
+        await whole(3)
         login.leave()
 
         // Later and Decline.
         let links = await opened("yd-links", 3)
         await links.later()
         XCTAssertEqual(calls("DeferAsk").count, 1)
-        await whole(5)
+        await whole(4)
         links.leave()
         let greet = await opened("yd-map", 7)
         greet.declineWords("not now")
         await greet.decline()
         await greet.decline()
         XCTAssertEqual(calls("DeclineAsk").count, 1)
-        await whole(6)
+        await whole(5)
         greet.leave()
 
         // A pick the yard refuses is none of the yard's: nothing is read.
@@ -1409,7 +1234,7 @@ final class DecisionModelTests: XCTestCase {
         await refused.pick()
         XCTAssertEqual(refused.state.refusal, "that ask is not open")
         try? await Task.sleep(for: .milliseconds(100))
-        XCTAssertEqual(calls("UserAsks").count, 6)
+        XCTAssertEqual(calls("UserAsks").count, 5)
     }
 
     // Another client decides the open card's ask: the card reads the
@@ -1651,13 +1476,12 @@ final class DecisionModelTests: XCTestCase {
     func testEveryCardHasItsOwnBeadsRowShutWhateverItsKind() async {
         // None of these asks names a bead it is about, as most do not,
         // and each is a card whose options a row open by default would
-        // push down: a weighty pick, a run, a setup, a login's code and
-        // an answer in words. The row is there on each, shut, and opens
+        // push down: a weighty pick, a run, a login's code and an answer
+        // in words. The row is there on each, shut, and opens
         // to the bead the card is on; the next card starts shut again.
         let cards: [(bead: String, ask: Int64, title: String)] = [
             ("yd-map", 7, "Who wrote in"),
             ("yd-tidy", 9, "Tidy the sidings"),
-            ("yd-courier", 44, "Set up courier"),
             ("yd-login", 34, "Claude Code sign-in"),
             ("yd-words", 12, "A words answer"),
         ]
@@ -1817,6 +1641,33 @@ final class DecisionModelTests: XCTestCase {
     private static let mapDeclined = #"{"bead": "yd-map", "bead_title": "Who wrote in", "ask": 7, "question": "Who is U024BE7LH on slack?", "asker": "yardmaster", "since": "2026-10-08T09:30:00Z", "state": "declined", "words": "ask me on Monday", "identity": {"source": "slack", "sender": "U024BE7LH"}, "weight": [{"class": "as-user", "line": "writes who a sender is"}]}"#
     private static let tokenDeclined = #"{"bead": "yd-token", "bead_title": "The callback token", "ask": 18, "question": "What is the callback token?", "asker": "yardmaster", "since": "2026-10-08T09:30:00Z", "state": "declined", "secret": {"source": "crm", "env": ["CRM_UPDATE_TOKEN"], "line": "the token the yard calls back with"}, "weight": [{"class": "credential", "line": "gives a credential or an address to the yard"}]}"#
     private static let greetDeclined = #"{"bead": "yd-greet", "bead_title": "The greeting", "ask": 5, "question": "What should the tone of the greeting be?", "asker": "yardmaster", "since": "2026-10-08T09:30:00Z", "state": "declined", "words": "the greeting can wait"}"#
+
+    /// A source add as a yard writes it (docs/api.md, `asks[].run`), with
+    /// `files` as its `run.files` (left out where nil), and with what older
+    /// yards still send beside them: the sentences, the back command and a
+    /// source's carried declarations. None of those is the phone's to read.
+    private static func sourceCard(files: [RunFile]?, question: String = "Add the source ledger?") -> String {
+        var run: [String: Any] = [
+            "argv": ["source", "add", "ledger.yaml"],
+            "command": "yardr source add ledger.yaml",
+            "description": "Add a source to the yard",
+            "does": ["adds the source ledger."],
+            "back": "yardr source rm ledger",
+            "back_by": "the operator",
+            "carried": [["name": "ledger", "text": "name: ledger\n", "files": [[String: Any]]()] as [String: Any]],
+        ]
+        if let files { run["files"] = files.map { ["name": $0.name, "text": $0.text] } }
+        let ask: [String: Any] = [
+            "ask": 21, "to": "jo", "asker": "yardmaster", "since": "2026-10-08T09:30:00Z", "question": question,
+            "context": [String](), "options": [Any](), "state": "open", "run": run,
+        ]
+        let bead: [String: Any] = [
+            "id": "yd-source", "title": "Add the ledger source", "body": "", "stage": "new",
+            "labels": [String](), "notes": [Any](), "asks": [ask],
+        ]
+        let data = try! JSONSerialization.data(withJSONObject: ["result": bead], options: [.sortedKeys, .withoutEscapingSlashes])
+        return String(decoding: data, as: UTF8.self)
+    }
 
     /// What a source credential's value reaches, in the yard's words (the
     /// crm lines of docs/api.md at yardr a9100140c).

@@ -62,13 +62,6 @@ given on any link. Any other secret, one field per asked name, is given
 only where the yard is reached sealed. Both are behind the unlock;
 elsewhere the card shows the command to run on the yard's machine.
 
-A setup card offers its sign-in choices where the yard lists them, the first
-picked by default. It keeps a complete standing account; otherwise a listed
-candidate can be taken by its source, or the account typed in hidden fields
-where the yard is reached sealed. Approve passes the unlock once the preset
-and the offered account are settled. A refusal shows the yard's words with
-the command for the choices made.
-
 A phone already paired can pair another device of its user. A `user device
 pair` decision says under its weight which door its approval crosses: sealed
 to this phone, where the yard's channel was pinned at its pairing, so that the
@@ -115,10 +108,8 @@ size, to swipe to the next and the previous, with who attached it and when. A de
 the ask's context, with its own bead one row away (its description and notes)
 and one more row for each bead the ask is about, and Ask about this under
 Later and Decline, which opens the coordinator's conversation with the bead's
-id first in its draft. A depot pack too large to read whole comes as a summary
-card: its summary is the first screen, and each file's line opens that file's
-whole text over the card, under its name, its action and its old and new
-SHA-256.
+id first in its draft. A run card shows the command, its description and each
+file it carries, each opened whole.
 
 A letter that names an open ask, as `ask 3` or `ask 3 on yd-links`, has a
 preview of it under its words. The preview says that the ask waits on you and

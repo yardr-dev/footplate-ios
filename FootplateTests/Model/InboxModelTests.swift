@@ -1423,7 +1423,6 @@ final class FakeFollowed: Followed {
     /// How many times End was sent, and what refuses it.
     var endings = 0
     var endRefuse: ApiError? = nil
-    var setupApprovals: [(String, Int64, Int64, Bool, String?, [String: String]?, String?)] = []
     var gives: [(String, Int64, [String: String], Bool)] = []
     var defers: [(String, Int64)] = []
     var declines: [(String, Int64, String)] = []
@@ -1672,11 +1671,6 @@ final class FakeFollowed: Followed {
     func endPairing() async throws {
         endings += 1
         if let endRefuse { throw endRefuse }
-    }
-
-    func approveSetup(bead: String, ask: Int64, option: Int64, weighed: Bool, signIn: String? = nil, values: [String: String]? = nil, account: String? = nil) async throws {
-        if let answerRefuse { throw answerRefuse }
-        setupApprovals.append((bead, ask, option, weighed, signIn, values, account))
     }
 
     func give(bead: String, ask: Int64, values: [String: String], weighed: Bool) async throws {

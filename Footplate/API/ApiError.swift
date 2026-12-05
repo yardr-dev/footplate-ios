@@ -133,11 +133,11 @@ let noYardWhy = "the account holds no yard of that name"
 ///     an argument: ApproveAsk has none of that name (it takes bead, ask, actor)
 ///
 /// The second is how it words the calls that run a command or carry a
-/// secret (ApproveAsk, ApproveSetup, GiveSecret): it never says the name,
-/// in case a client put a secret's value where a name goes. So it counts
-/// only where the names it lists leave `weighed` out; a yard that takes
-/// `weighed` is refusing something else. The first form's list is not
-/// read, and both are matched for the called method alone.
+/// secret (ApproveAsk, GiveSecret): it never says the name, in case a
+/// client put a secret's value where a name goes. So it counts only where
+/// the names it lists leave `weighed` out; a yard that takes `weighed` is
+/// refusing something else. The first form's list is not read, and both
+/// are matched for the called method alone.
 func refusesWeighed(_ message: String, method: String) -> Bool {
     if message.hasPrefix("argument \"weighed\": \(method) has none of that name (it takes ") {
         return true

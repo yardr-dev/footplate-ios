@@ -356,121 +356,34 @@ struct Secret: Equatable, Sendable {
     var `as`: String = ""
 }
 
-/// A command file of a source a card adds: the program as the
-/// declaration names it, its whole text and the SHA-256 of that text.
-struct CarriedFile: Equatable, Sendable {
-    var program: String = ""
-    var text: String = ""
-    var sha256: String = ""
-}
-
-/// A source a card adds, as the ask carries it: the declaration's whole
-/// text and each command file it names.
-struct CarriedSource: Equatable, Sendable {
+/// One text a run ask carries: `name` is `<source>.yaml`, a program's
+/// name, `role`, `flow`, `test`, `hook table` or `address`, so it names no
+/// file alone (two may be `role`), and `text` is the whole of it. Both are
+/// the yard's bytes: a card shows them with their invisible characters
+/// marked.
+struct RunFile: Equatable, Sendable {
     var name: String = ""
     var text: String = ""
-    var files: [CarriedFile] = []
-}
-
-/// One object of a depot pack's plan, as far as a text is read from it.
-/// Of a file: the SHA-256 of the copy that stands and of the one the
-/// import writes, whole, then the new text and the unified diff old
-/// against new.
-struct PlanObject: Equatable, Sendable {
-    var kind: String = ""
-    var name: String = ""
-    /// `create`, `change`, `unchanged` or `dropped` among others.
-    var action: String = ""
-    var oldSHA256: String = ""
-    var newSHA256: String = ""
-    var text: String = ""
-    var diff: String = ""
-}
-
-struct PackPlan: Equatable, Sendable {
-    var objects: [PlanObject] = []
-}
-
-/// A file of a summary card tied to its line, so a client opens the text
-/// from the line and never parses the sentences: `name` is the plan
-/// object of kind file that holds the text and the hashes, `line` the
-/// index of the file's line in the run's `does`, or -1 for a file the
-/// closing count folded in.
-struct PackFile: Equatable, Sendable {
-    var name: String = ""
-    var line: Int = -1
-}
-
-/// The pack a pack apply card names. A whole card has no `summary` and
-/// no `files`; a summary card is one too large to read whole, whose
-/// `does` names the pack by its digest and each file by its hash, with
-/// the texts behind it in `plan` and in the run's `carried`. Both are an
-/// operator's alone: a device that is no operator's is told the name,
-/// the depot and the label.
-struct RunPack: Equatable, Sendable {
-    var name: String = ""
-    var kind: String = ""
-    var depot: String = ""
-    var label: String = ""
-    var digest: String = ""
-    var summary: Bool = false
-    var files: [PackFile] = []
-    var plan: PackPlan? = nil
 }
 
 /// The command a run ask proposes: what a card says of it. The phone
 /// sends no `ask` values; an approval the yard refuses for them shows
-/// the yard command instead (design 3.5).
+/// the yard command instead (design 3.5). A yard still sends the
+/// sentences it used to tell the card by (`does`, `back`, `back_by`), a
+/// source's `carried` declarations and a depot pack's plan: they are left
+/// unread, and no card draws them.
 struct Run: Equatable, Sendable {
     var argv: [String] = []
     /// The command whole, as it is typed in a terminal: never cut.
     var command: String = ""
     var description: String = ""
-    var does: [String] = []
-    var back: String = ""
-    var backBy: String = ""
     /// The names the approval gives values for in the clear.
     var ask: [String] = []
-    /// The declarations and command files a card that adds a source
-    /// brings, for the texts behind the sentences.
-    var carried: [CarriedSource] = []
-    /// The pack a pack apply card names; nil on any other command.
-    var pack: RunPack? = nil
-}
-
-/// A yard source whose account a setup card offers to reuse.
-struct SetupCandidate: Equatable, Sendable {
-    var source: String = ""
-    var file: String = ""
-    var values: [String: String] = [:]
-}
-
-struct SetupGrant: Equatable, Sendable {
-    var source: String = ""
-    var calls: [String] = []
-}
-
-struct SetupPreset: Equatable, Sendable {
-    var name: String = ""
-    var grants: [SetupGrant] = []
-}
-
-/// The setup a setup ask proposes: its presets, sign-in choices and
-/// account names or candidates. Typed accounts travel only sealed.
-struct Setup: Equatable, Sendable {
-    var pack: String = ""
-    var label: String = ""
-    var account: [String] = []
-    var accountFile: String = ""
-    /// On an update whose file holds every name: true. Absent otherwise.
-    var given: Bool? = nil
-    var missing: [String] = []
-    var candidates: [SetupCandidate] = []
-    var does: [String] = []
-    var back: String = ""
-    var backBy: String = ""
-    var presets: [SetupPreset] = []
-    var signIn: [String] = []
+    /// Every text the ask carries beside its command, in the yard's order:
+    /// a source's declaration and its command files, a role, a flow, a
+    /// test command, a hook table, an address. Absent where it carries
+    /// none, and to a device that is no operator's.
+    var files: [RunFile] = []
 }
 
 /// One open question addressed to the user, as the queue lists it.
@@ -485,7 +398,6 @@ struct OpenAsk: Equatable, Sendable {
     var since: String = ""
     var secret: Secret? = nil
     var run: Run? = nil
-    var setup: Setup? = nil
     var identity: Identity? = nil
     /// One entry a class; empty on a routine card.
     var weight: [AskWeight] = []
@@ -509,7 +421,6 @@ struct DecidedAsk: Equatable, Sendable {
     var returnAt: String = ""
     var secret: Secret? = nil
     var run: Run? = nil
-    var setup: Setup? = nil
     var identity: Identity? = nil
     var weight: [AskWeight] = []
 }
@@ -563,7 +474,6 @@ struct BeadAsk: Equatable, Sendable {
     var words: String = ""
     var secret: Secret? = nil
     var run: Run? = nil
-    var setup: Setup? = nil
     var identity: Identity? = nil
     var weight: [AskWeight] = []
 }
@@ -1042,152 +952,30 @@ extension Secret: Codable {
     }
 }
 
-extension CarriedFile: Codable {
-    enum CodingKeys: String, CodingKey { case program, text, sha256 }
-    init(from decoder: Decoder) throws {
-        let box = try decoder.container(keyedBy: CodingKeys.self)
-        program = box.string(.program)
-        text = box.string(.text)
-        sha256 = box.string(.sha256)
-    }
-}
-
-extension CarriedSource: Codable {
-    enum CodingKeys: String, CodingKey { case name, text, files }
+extension RunFile: Codable {
+    enum CodingKeys: String, CodingKey { case name, text }
     init(from decoder: Decoder) throws {
         let box = try decoder.container(keyedBy: CodingKeys.self)
         name = box.string(.name)
         text = box.string(.text)
-        files = box.list(.files, of: CarriedFile.self)
-    }
-}
-
-extension PlanObject: Codable {
-    enum CodingKeys: String, CodingKey {
-        case kind, name, action, text, diff
-        case oldSHA256 = "file_old_sha256"
-        case newSHA256 = "file_new_sha256"
-    }
-    init(from decoder: Decoder) throws {
-        let box = try decoder.container(keyedBy: CodingKeys.self)
-        kind = box.string(.kind)
-        name = box.string(.name)
-        action = box.string(.action)
-        oldSHA256 = box.string(.oldSHA256)
-        newSHA256 = box.string(.newSHA256)
-        text = box.string(.text)
-        diff = box.string(.diff)
-    }
-}
-
-extension PackPlan: Codable {
-    enum CodingKeys: String, CodingKey { case objects }
-    init(from decoder: Decoder) throws {
-        let box = try decoder.container(keyedBy: CodingKeys.self)
-        objects = box.list(.objects, of: PlanObject.self)
-    }
-}
-
-extension PackFile: Codable {
-    enum CodingKeys: String, CodingKey { case name, line }
-    init(from decoder: Decoder) throws {
-        let box = try decoder.container(keyedBy: CodingKeys.self)
-        name = box.string(.name)
-        // A line the yard left out is no line: 0 would tie the file to the
-        // card's first sentence.
-        line = Int(box.int64(.line, -1))
-    }
-}
-
-extension RunPack: Codable {
-    enum CodingKeys: String, CodingKey { case name, kind, depot, label, digest, summary, files, plan }
-    init(from decoder: Decoder) throws {
-        let box = try decoder.container(keyedBy: CodingKeys.self)
-        name = box.string(.name)
-        kind = box.string(.kind)
-        depot = box.string(.depot)
-        label = box.string(.label)
-        digest = box.string(.digest)
-        summary = box.bool(.summary)
-        files = box.list(.files, of: PackFile.self)
-        plan = box.optional(.plan, of: PackPlan.self)
     }
 }
 
 extension Run: Codable {
-    enum CodingKeys: String, CodingKey {
-        case argv, command, description, does, back, ask, carried, pack
-        case backBy = "back_by"
-    }
+    enum CodingKeys: String, CodingKey { case argv, command, description, ask, files }
     init(from decoder: Decoder) throws {
         let box = try decoder.container(keyedBy: CodingKeys.self)
         argv = box.list(.argv, of: String.self)
         command = box.string(.command)
         description = box.string(.description)
-        does = box.list(.does, of: String.self)
-        back = box.string(.back)
-        backBy = box.string(.backBy)
         ask = box.list(.ask, of: String.self)
-        carried = box.list(.carried, of: CarriedSource.self)
-        pack = box.optional(.pack, of: RunPack.self)
-    }
-}
-
-extension SetupCandidate: Codable {
-    enum CodingKeys: String, CodingKey { case source, file, values }
-    init(from decoder: Decoder) throws {
-        let box = try decoder.container(keyedBy: CodingKeys.self)
-        source = box.string(.source)
-        file = box.string(.file)
-        values = box.optional(.values, of: [String: String].self) ?? [:]
-    }
-}
-
-extension SetupGrant: Codable {
-    enum CodingKeys: String, CodingKey { case source, calls }
-    init(from decoder: Decoder) throws {
-        let box = try decoder.container(keyedBy: CodingKeys.self)
-        source = box.string(.source)
-        calls = box.list(.calls, of: String.self)
-    }
-}
-
-extension SetupPreset: Codable {
-    enum CodingKeys: String, CodingKey { case name, grants }
-    init(from decoder: Decoder) throws {
-        let box = try decoder.container(keyedBy: CodingKeys.self)
-        name = box.string(.name)
-        grants = box.list(.grants, of: SetupGrant.self)
-    }
-}
-
-extension Setup: Codable {
-    enum CodingKeys: String, CodingKey {
-        case pack, label, account, given, missing, candidates, does, back, presets
-        case signIn = "sign_in"
-        case accountFile = "account_file"
-        case backBy = "back_by"
-    }
-    init(from decoder: Decoder) throws {
-        let box = try decoder.container(keyedBy: CodingKeys.self)
-        pack = box.string(.pack)
-        label = box.string(.label)
-        account = box.list(.account, of: String.self)
-        accountFile = box.string(.accountFile)
-        given = box.optional(.given, of: Bool.self)
-        missing = box.list(.missing, of: String.self)
-        candidates = box.list(.candidates, of: SetupCandidate.self)
-        does = box.list(.does, of: String.self)
-        back = box.string(.back)
-        backBy = box.string(.backBy)
-        presets = box.list(.presets, of: SetupPreset.self)
-        signIn = box.list(.signIn, of: String.self)
+        files = box.list(.files, of: RunFile.self)
     }
 }
 
 extension OpenAsk: Codable {
     enum CodingKeys: String, CodingKey {
-        case bead, topic, ask, question, asker, since, secret, run, setup, identity, weight
+        case bead, topic, ask, question, asker, since, secret, run, identity, weight
         case beadTitle = "bead_title"
     }
     init(from decoder: Decoder) throws {
@@ -1201,7 +989,6 @@ extension OpenAsk: Codable {
         since = box.string(.since)
         secret = box.optional(.secret, of: Secret.self)
         run = box.optional(.run, of: Run.self)
-        setup = box.optional(.setup, of: Setup.self)
         identity = box.optional(.identity, of: Identity.self)
         weight = box.list(.weight, of: AskWeight.self)
     }
@@ -1209,7 +996,7 @@ extension OpenAsk: Codable {
 
 extension DecidedAsk: Codable {
     enum CodingKeys: String, CodingKey {
-        case bead, topic, ask, question, asker, since, state, option, words, by, secret, run, setup, identity, weight
+        case bead, topic, ask, question, asker, since, state, option, words, by, secret, run, identity, weight
         case beadTitle = "bead_title"
         case optionLabel = "option_label"
         case returnAt = "return_at"
@@ -1231,7 +1018,6 @@ extension DecidedAsk: Codable {
         returnAt = box.string(.returnAt)
         secret = box.optional(.secret, of: Secret.self)
         run = box.optional(.run, of: Run.self)
-        setup = box.optional(.setup, of: Setup.self)
         identity = box.optional(.identity, of: Identity.self)
         weight = box.list(.weight, of: AskWeight.self)
     }
@@ -1267,7 +1053,7 @@ extension AboutBead: Codable {
 
 extension BeadAsk: Codable {
     enum CodingKeys: String, CodingKey {
-        case ask, to, asker, since, question, context, options, recommend, why, about, state, option, words, secret, run, setup, identity, weight
+        case ask, to, asker, since, question, context, options, recommend, why, about, state, option, words, secret, run, identity, weight
     }
     init(from decoder: Decoder) throws {
         let box = try decoder.container(keyedBy: CodingKeys.self)
@@ -1286,7 +1072,6 @@ extension BeadAsk: Codable {
         words = box.string(.words)
         secret = box.optional(.secret, of: Secret.self)
         run = box.optional(.run, of: Run.self)
-        setup = box.optional(.setup, of: Setup.self)
         identity = box.optional(.identity, of: Identity.self)
         weight = box.list(.weight, of: AskWeight.self)
     }

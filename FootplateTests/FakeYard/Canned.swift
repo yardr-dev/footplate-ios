@@ -26,7 +26,6 @@ enum Canned {
         "AnswerAsk": "{}",
         "ApproveAsk": "{}",
         "DevicePairCloseSelf": #"{"result": {"user": "jo", "device": "phone2", "state": "ended", "expires": "2026-10-08T09:30:00Z"}}"#,
-        "ApproveSetup": "{}",
         "GiveSecret": #"{"result": {"given": ["INPUT"], "file": "", "login": "claude-ab12"}}"#,
         "DeferAsk": "{}",
         "DeclineAsk": "{}",
@@ -66,11 +65,12 @@ enum Canned {
         // note with none has no `files`; another carries a picture, a page
         // and a file with no name.
         "yd-shots": shots,
-        // A depot pack's card, as a summary and as a whole, and a summary
-        // that holds what starter's does not (PackCards).
-        "yd-pack": PackCards.starter,
-        "yd-pack-whole": PackCards.whole,
-        "yd-pack-moved": PackCards.moved,
+        // A source add as the yard writes it: its command and help line, and
+        // the three texts it carries beside them (`run.files`), in the
+        // yard's order. The sentences, the back command and the declarations
+        // an older yard sends with them stay in, for a card that reads none
+        // of them.
+        "yd-source": #"{"result": {"id": "yd-source", "title": "Add the ledger source", "body": "", "stage": "new", "labels": [], "notes": [], "asks": [{"ask": 21, "to": "jo", "asker": "yardmaster", "since": "2026-10-08T09:30:00Z", "question": "Add the source ledger?", "context": ["ledger.yaml declares one read call."], "options": [], "state": "open", "run": {"argv": ["source", "add", "ledger.yaml"], "command": "yardr source add ledger.yaml", "description": "Add a source to the yard", "does": ["adds the source ledger, whose calls run the programs ping and limits.", "ping and limits run as the yard, with the source's credential."], "back": "yardr source rm ledger", "back_by": "the operator", "carried": [{"name": "ledger", "text": "name: ledger\nabout: The ledger service\ncalls:\n  read:\n    about: Read an entry\n    in: {}\n    out: {}\n", "files": [{"program": "ping", "text": "exec curl --fail --silent \"$LEDGER_BASE/ping\"\n", "sha256": "abababababababababababababababababababababababababababababababab"}]}], "files": [{"name": "ledger.yaml", "text": "name: ledger\nabout: The ledger service\ncalls:\n  read:\n    about: Read an entry\n    in: {}\n    out: {}\n"}, {"name": "ping", "text": "exec curl --fail --silent \"$LEDGER_BASE/ping\"\n"}, {"name": "limits", "text": "exec curl --fail --silent \"$LEDGER_BASE/limits\"\n"}]}, "weight": [{"class": "code", "line": "brings programs the yard will run: ping and limits, for the source ledger"}]}]}}"#,
         // A user device pair card, as docs/api.md's UserAsks example has
         // it, with the trust weight the yard gives a new device.
         "yd-pair": pairCard(bead: "yd-pair", user: "jo", device: "watch"),
@@ -78,7 +78,6 @@ enum Canned {
         // for a member, whose pairing the operator's phone cannot end.
         "yd-pair-hal": pairCard(bead: "yd-pair-hal", user: "hal", device: "phone2"),
         "yd-words": #"{"result": {"id": "yd-words", "title": "A words answer", "body": "", "stage": "new", "labels": [], "notes": [], "asks": [{"ask": 12, "to": "jo", "asker": "yardmaster", "since": "2026-10-08T09:30:00Z", "question": "When can we talk?", "context": ["The asker needs a time."], "options": [], "state": "open"}]}}"#,
-        "yd-courier": #"{"result": {"id": "yd-courier", "title": "Set up courier", "body": "", "stage": "new", "labels": [], "notes": [], "asks": [{"ask": 44, "to": "jo", "asker": "yardmaster", "since": "2026-10-08T09:30:00Z", "question": "Update courier for the yard?", "context": ["A courier account already stands on the yard."], "options": [{"label": "Read", "consequence": "the yard reads the parcels"}, {"label": "Read and write", "consequence": "the yard reads and writes the parcels"}, {"label": "You decide", "consequence": "leave it to yardmaster"}], "recommend": 1, "why": "reading is enough for now", "about": [], "state": "open", "setup": {"pack": "courier", "label": "courier", "given": true, "does": ["keeps the courier account", "grants read of the parcels"]}, "weight": [{"class": "credential", "line": "gives a credential or an address to the yard"}]}]}}"#,
         "yd-token": #"{"result": {"id": "yd-token", "title": "The callback token", "body": "", "stage": "new", "labels": [], "notes": [], "asks": [{"ask": 18, "to": "jo", "asker": "yardmaster", "since": "2026-10-08T09:30:00Z", "question": "What is the callback token?", "context": ["The hook cannot register without it."], "options": [], "state": "open", "secret": {"source": "crm", "env": ["CRM_UPDATE_TOKEN"], "line": "the token the yard calls back with"}, "weight": [{"class": "credential", "line": "gives a credential or an address to the yard"}]}]}}"#,
         // A harness's sign-in, as the yard writes its secret asks: the
         // daemon's ask for the one-time code the page gave, the ask for an

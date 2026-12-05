@@ -4,7 +4,7 @@ import XCTest
 // The unlock's plain functions (design 3.4, after Android's
 // UnlockTest.kt): which picks pass the gate, what the prompt says,
 // which gate a phone offers, and the number typed back where it has
-// no screen lock. Run and setup approvals are always behind the gate:
+// no screen lock. Run approvals are always behind the gate:
 // the model tests pin that, since it is the model's rule, not a plain
 // function's.
 final class UnlockTests: XCTestCase {
@@ -55,9 +55,9 @@ final class UnlockTests: XCTestCase {
         XCTAssertEqual(pickReason(option: "jo", yard: ""), "pick jo")
         XCTAssertEqual(pickReason(option: "", yard: ""), "pick")
         XCTAssertEqual(approveReason(what: "yardr depot tidy --merged", yard: "laptop"), "approve yardr depot tidy --merged in laptop")
-        XCTAssertEqual(approveReason(what: "setup of courier", yard: "south"), "approve setup of courier in south")
+        XCTAssertEqual(approveReason(what: "yardr hook add bot", yard: "south"), "approve yardr hook add bot in south")
         XCTAssertEqual(approveReason(what: "", yard: "laptop"), "approve in laptop")
-        XCTAssertEqual(approveReason(what: "setup of courier", yard: ""), "approve setup of courier")
+        XCTAssertEqual(approveReason(what: "yardr hook add bot", yard: ""), "approve yardr hook add bot")
         XCTAssertEqual(approveReason(what: "", yard: ""), "approve")
         XCTAssertEqual(giveReason("the sign-in code", yard: "laptop"), "give the sign-in code in laptop")
         XCTAssertEqual(giveReason("the sign-in code", yard: ""), "give the sign-in code")
@@ -146,27 +146,6 @@ final class UnlockTests: XCTestCase {
             approveCommand(bead: bead, ask: 9, run: valuedRun),
             "yardr bead answer yd-x 9 --approve --value url=<value> --value token=<value>"
         )
-        let typedSetup = Setup(pack: "courier", candidates: [])
-        XCTAssertEqual(setupCommand(bead: bead, ask: 44, option: 2, setup: typedSetup), "yardr bead answer yd-x 44 2 --secret")
-        let candidateSetup = Setup(pack: "courier", candidates: [SetupCandidate(source: "courier-existing")])
-        XCTAssertEqual(setupCommand(bead: bead, ask: 44, option: 2, setup: candidateSetup, account: "courier-existing"), "yardr bead answer yd-x 44 2 --account courier-existing")
-        let secondCandidate = Setup(pack: "courier", candidates: [SetupCandidate(source: "first"), SetupCandidate(source: "second")])
-        XCTAssertEqual(setupCommand(bead: bead, ask: 44, option: 2, setup: secondCandidate, account: "second"), "yardr bead answer yd-x 44 2 --account second")
-        XCTAssertEqual(setupCommand(bead: bead, ask: 44, option: 2, setup: secondCandidate), "yardr bead answer yd-x 44 2 --secret")
-        let neededAccount = Setup(account: ["ONE", "TWO"])
-        XCTAssertEqual(accountNames(neededAccount), ["ONE", "TWO"])
-        XCTAssertTrue(offersAccount(neededAccount, sealed: true))
-        XCTAssertFalse(offersAccount(neededAccount, sealed: false))
-        XCTAssertFalse(offersAccount(Setup(account: ["ONE"], given: true), sealed: true))
-        XCTAssertEqual(accountNames(Setup(account: ["ONE", "TWO"], given: true, missing: ["TWO"])), ["TWO"])
-        let existingAccount = Setup(
-            pack: "courier", given: true,
-            candidates: [SetupCandidate(source: "courier-existing")]
-        )
-        XCTAssertEqual(setupCommand(bead: bead, ask: 44, option: 2, setup: existingAccount), "yardr bead answer yd-x 44 2")
-        let signInSetup = Setup(pack: "courier", given: true, signIn: ["yardr", "gws"])
-        XCTAssertEqual(setupCommand(bead: bead, ask: 44, option: 2, setup: signInSetup, signIn: "gws"), "yardr bead answer yd-x 44 2 --sign-in gws")
-        XCTAssertEqual(setupCommand(bead: bead, ask: 44, option: 2, setup: signInSetup), "yardr bead answer yd-x 44 2 --sign-in yardr")
         XCTAssertEqual(pickCommand(bead: bead, ask: 7, option: 1), "yardr bead answer yd-x 7 1 [words]")
     }
 }

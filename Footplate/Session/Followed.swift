@@ -81,10 +81,6 @@ protocol Followed: AnyObject {
     /// that shows an approved pairing's code ends it.
     func endPairing() async throws
 
-    /// Approves a setup ask with its preset, offered sign-in and candidate
-    /// pick or sealed typed values, with `weighed` after a passed gate.
-    func approveSetup(bead: String, ask: Int64, option: Int64, weighed: Bool, signIn: String?, values: [String: String]?, account: String?) async throws
-
     /// Gives the secrets of a card the phone offers, each name of the
     /// ask's `secret.env` to what was typed, with `weighed` after a
     /// passed gate: the login's code anywhere, any other where the yard

@@ -179,8 +179,8 @@ final class DemoTransport: HTTPTransport, @unchecked Sendable {
             }
             return result(withYard { $0.putBlob(bytes) })
         default:
-            // The cards that ask for a secret, a command or a setup are
-            // not in this yard, so these are never asked.
+            // The cards that ask for a secret or a command are not in
+            // this yard, so these are never asked.
             return refused("not_in_demo", "The demo yard does not take that call.")
         }
     }

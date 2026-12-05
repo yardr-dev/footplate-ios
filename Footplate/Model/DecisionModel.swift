@@ -16,9 +16,9 @@ private func refusalWords(_ error: ApiError) -> String { words(error) }
 // passed, or the ask's number typed back where the phone has no screen
 // lock; a cancelled unlock sends nothing and keeps the choice. A card
 // the edge cannot approve shows the command that answers it instead of
-// Pick. A run or setup ask is approved with Approve, always behind the
-// gate, with `weighed`; an approval the yard refuses shows the yard's
-// sentence with the per-type command instead, and is not made again.
+// Pick. A run ask is approved with Approve, always behind the gate, with
+// `weighed`; an approval the yard refuses shows the yard's sentence with
+// the per-type command instead, and is not made again.
 // A secret card the phone offers shows one field per asked name that
 // does not echo and Give instead: the login's code anywhere, any other
 // secret where the yard is reached sealed, always behind the gate, with
@@ -28,11 +28,12 @@ private func refusalWords(_ error: ApiError) -> String { words(error) }
 // press; on a secret card it sends at the first, with no words and no
 // field, since the yard takes none there. What was sent leaves the card;
 // the list moves it to Decided when the yard's `noted` event comes.
-// A depot pack too large to read whole is a summary card (yardr design
-// y6gp 3.3): its sentences, which are `run.does`, are the first screen,
-// and each file's line opens that file's whole text over the card, read
-// from the ask the yard already sent. Approving it is the run card's,
-// and a strong one is refused from a device by the yard, not here.
+// A run card is its command as typed, its help line and a row for each
+// file the ask carries (`run.files`), in the yard's order; a row opens
+// that file's whole text over the card, read from the ask the yard
+// already sent. The sentences an older yard still sends (`does`, `back`)
+// and a depot pack's plan are read by no card. Approving it is the run
+// card's, and a strong one is refused from a device by the yard, not here.
 // A `user device pair` card says the door its approval crosses under its
 // weight, sealed or plain, before the approval is sent; approving it
 // answers the pairing it opened, once, and the card gives way to its QR
@@ -76,26 +77,9 @@ struct AboutDetail: Equatable, Sendable {
     var error: String? = nil
 }
 
-/// A text behind a summary card's sentences: a file of the plan the
-/// import writes, or a source it adds.
-struct PackEntry: Equatable, Hashable, Sendable {
-    enum Kind: Hashable, Sendable { case file, source }
-    var kind: Kind
-    var name: String
-    /// What the import does with it, in the yard's word: `create` or
-    /// `change` of a file, `added` of a source.
-    var action: String
-}
-
-/// A file's SHA-256 as the copy that stands has it and as the import
-/// writes it, whole. The old is empty on a create.
-struct PackHashes: Equatable, Sendable {
-    var old: String
-    var new: String
-}
-
-/// One part of an opened text: a diff or a text, with the SHA-256 the
-/// yard gave it where it gave one (a command file's).
+/// One part of an opened text: a diff or a text, headed by its title and
+/// the SHA-256 under it where it has them. A run file's is its text
+/// alone.
 struct PackPart: Equatable, Sendable {
     var title: String
     var body: String
@@ -112,8 +96,8 @@ struct MarkedSpan: Equatable, Sendable {
     var mark: Bool = false
 }
 
-/// Whether the scalar shows as a `U+XXXX` mark in a summary card's file
-/// texts: Go's Bidi_Control, every Cc but the tab, the line and paragraph
+/// Whether the scalar shows as a `U+XXXX` mark in a run file's name and
+/// text: Go's Bidi_Control, every Cc but the tab, the line and paragraph
 /// separators, and the zero-width characters. The tab stays literal: it is
 /// visible spacing, as the yard's Letters keeps it. The split swallows
 /// 000A/000B/000C/000D/0085 and 2028/2029 before they reach a line, so in a
@@ -200,27 +184,20 @@ extension PackPart {
     }
 }
 
-/// A text opened over a summary card, headed by its name, its action and
-/// its hashes as the card's line gives them.
+/// A file a run card carries, opened whole over the card: its name and
+/// its text, both the yard's bytes. The text is one part with no title.
 struct PackText: Equatable, Identifiable, Sendable {
-    var entry: PackEntry
-    /// A file's hashes; nil of a source, whose command files carry theirs.
-    var hashes: PackHashes? = nil
+    var name: String
     var parts: [PackPart]
 
-    var id: String { "\(entry.kind)/\(entry.name)" }
-}
+    /// Two files of an ask may bear one name, but the card opens one at a
+    /// time.
+    var id: String { name }
 
-/// What a summary card opens behind its sentences.
-struct PackSummary: Equatable, Sendable {
-    /// The lines of `proposes` that open a file, by their index there.
-    var opens: [Int: PackEntry] = [:]
-    /// What the sentences give no line of its own: the files the closing
-    /// count folded in, then the sources the import adds. None of it hides
-    /// behind a count.
-    var more: [PackEntry] = []
-    /// The text open over the card; nil while none is.
-    var text: PackText? = nil
+    init(_ file: RunFile) {
+        name = file.name
+        parts = [PackPart(title: "", body: file.text)]
+    }
 }
 
 struct DecisionState: Equatable, Sendable {
@@ -249,21 +226,18 @@ struct DecisionState: Equatable, Sendable {
     var why: String = ""
     /// The option chosen, 0 while none is: Pick is enabled once one is.
     var chosen: Int64 = 0
-    var signIn: [String] = []
-    var chosenSignIn: String? = nil
-    var accountCandidates: [SetupCandidate] = []
-    var chosenAccount: String? = nil
-    var accountTypingOffered: Bool = false
-    var accountTyping: Bool = false
-    var accountNames: [String] = []
     var words: String = ""
-    /// What a card the edge cannot approve proposes, line by line.
+    /// What a card the edge cannot approve proposes, line by line: a run's
+    /// command whole and its help line.
     var proposes: [String] = []
-    /// What a summary card opens behind those lines; nil on every other
-    /// card, a whole pack card among them.
-    var pack: PackSummary? = nil
+    /// The name of each file the ask carries (`run.files`), in the yard's
+    /// order: a row of the card each, which a tap opens by its place here.
+    /// A name may stand twice; empty on a card that carries none.
+    var files: [String] = []
+    /// The file open over the card, whole; nil while none is.
+    var text: PackText? = nil
     /// The card is approved with Approve behind the gate, not picked: a
-    /// run or setup ask the yard has not refused.
+    /// run ask the yard has not refused.
     var approvable: Bool = false
     /// The command that answers it on the yard's machine, in place of
     /// Pick, Approve or Give: a secret ask, or an answer the yard
@@ -319,8 +293,6 @@ final class DecisionModel {
     /// `expandedDetails`, as for the others, and it starts shut.
     private var readOwn: AboutDetail? = nil
     private var chosen: Int64 = 0
-    private var chosenSignIn: String? = nil
-    private var chosenAccount: String? = nil
     private var wordsText: String = ""
     private var typedText: String = ""
     private var unlocking: String? = nil
@@ -332,9 +304,10 @@ final class DecisionModel {
     /// its notes are kept while the card is open; a failed row's error
     /// is forgotten when the row shuts, so opening it again reads anew.
     private var expandedDetails: Set<String> = []
-    /// The text of a summary card open over it. Per ask and kept nowhere,
-    /// like the rows above.
-    private var shownText: PackEntry? = nil
+    /// The place in `run.files` of the file open over the card. A place,
+    /// not a name: two files of an ask may bear one. Per ask and kept
+    /// nowhere, like the rows above.
+    private var shownText: Int? = nil
     private var detailBodies: [String: String] = [:]
     /// Read with the body, so a bead with a body has its notes.
     private var detailNotes: [String: [CardNote]] = [:]
@@ -426,15 +399,14 @@ final class DecisionModel {
         let approvable = approvable(ask)
         let sealed = isSealed(yard)
         let givable = givable(ask, sealed: sealed)
-        let takesAccount = ask.setup.map { $0.given != true || !$0.missing.isEmpty } ?? false
-        let typingOffered = approvable && offersAccount(ask.setup, sealed: sealed)
         // An approval always passes the gate: a run wants nothing
-        // picked, a setup its preset. So does the giving of secrets.
+        // picked. So does the giving of secrets.
         let gated = approvable
-            ? ask.run != nil || chosen > 0
-            : givable || (chosen > 0 && needsGate(weight: weight, identity: ask.identity, options: ask.options, option: chosen))
+            || givable
+            || (chosen > 0 && needsGate(weight: weight, identity: ask.identity, options: ask.options, option: chosen))
         let details = detailRows(of: ask, bead: bead)
         let pairs = ask.run.map(isDevicePairRun) ?? false
+        let files = ask.run?.files ?? []
         return DecisionState(
             read: true,
             ask: openedAsk,
@@ -450,18 +422,12 @@ final class DecisionModel {
             },
             why: ask.recommend > 0 ? ask.why : "",
             chosen: chosen,
-            signIn: ask.setup?.signIn ?? [],
-            chosenSignIn: chosenSignIn,
-            accountCandidates: takesAccount ? ask.setup?.candidates ?? [] : [],
-            chosenAccount: chosenAccount,
-            accountTypingOffered: typingOffered,
-            accountTyping: typingOffered && chosenAccount == nil,
-            accountNames: typingOffered ? accountNames(ask.setup) : [],
             words: wordsText,
             proposes: proposes(ask),
-            pack: packSummary(ask, shown: shownText),
+            files: files.map(\.name),
+            text: shownText.flatMap { files.indices.contains($0) ? PackText(files[$0]) : nil },
             approvable: approvable,
-            elsewhere: elsewhereCommand(bead: bead, ask: ask, chosen: chosen, refused: refused, sealed: sealed, signIn: chosenSignIn, account: chosenAccount),
+            elsewhere: elsewhereCommand(bead: bead, ask: ask, chosen: chosen, refused: refused, sealed: sealed),
             refusal: refusal,
             secret: ask.secret != nil,
             secretElsewhere: answeredElsewhere(ask.secret, sealed: sealed),
@@ -494,8 +460,6 @@ final class DecisionModel {
             readAsk = nil
             readOwn = nil
             chosen = 0
-            chosenSignIn = nil
-            chosenAccount = nil
             wordsText = ""
             typedText = ""
             unlocking = nil
@@ -551,25 +515,6 @@ final class DecisionModel {
         errorText = nil
     }
 
-    func chooseSignIn(_ choice: String) {
-        guard unlocking == nil, !sending, readAsk?.setup?.signIn.contains(choice) == true else { return }
-        chosenSignIn = choice
-        errorText = nil
-    }
-
-    /// Nil chooses typing, only where the sealed card offers it.
-    func chooseAccount(_ source: String?) {
-        guard unlocking == nil, !sending, let setup = readAsk?.setup,
-              setup.given != true || !setup.missing.isEmpty else { return }
-        if let source {
-            guard setup.candidates.contains(where: { $0.source == source }) else { return }
-        } else {
-            guard let yard = openedYard, offersAccount(setup, sealed: isSealed(yard)) else { return }
-        }
-        chosenAccount = source
-        errorText = nil
-    }
-
     func words(_ text: String) {
         wordsText = text
     }
@@ -583,14 +528,13 @@ final class DecisionModel {
         declineWordsText = text
     }
 
-    /// A line of a summary card tapped: the whole text of its file, or of
-    /// a source the import adds, opens over the card. It is read from the
-    /// ask already read, so nothing is called; the text shown is whatever
-    /// the card holds when it is drawn, and none once the card no longer
-    /// holds it.
-    func openText(_ entry: PackEntry) {
-        guard readAsk != nil else { return }
-        shownText = entry
+    /// A file's row tapped: the whole text of the file at `index` of the
+    /// ask's `run.files` opens over the card. It is read from the ask
+    /// already read, so nothing is called; a place the card has no file at
+    /// opens nothing.
+    func openText(_ index: Int) {
+        guard readAsk?.run?.files.indices.contains(index) == true else { return }
+        shownText = index
     }
 
     /// The text shut: the card as it was.
@@ -667,9 +611,9 @@ final class DecisionModel {
         guard let screen = screen(), let ask = readAsk else { return }
         if sending || unlocking != nil { return }
         if elsewhereCommand(bead: screen.bead, ask: ask, chosen: chosen, refused: refused, sealed: isSealed(screen.yard)) != nil { return }
-        // A run or setup ask is approved, not picked, even where the
-        // yard refused the approval and the card shows the command.
-        if ask.run != nil || ask.setup != nil { return }
+        // A run ask is approved, not picked, even where the yard refused
+        // the approval and the card shows the command.
+        if ask.run != nil { return }
         // A secret ask is given, never picked or answered in words: the
         // yard refuses both, and the words field is no place for a secret.
         // What the phone offers is given on the phone (`give`), every
@@ -695,34 +639,16 @@ final class DecisionModel {
         }
     }
 
-    /// Approve: a run or setup ask, always behind the gate, with
-    /// `weighed`. A setup wants its preset and any offered account settled
-    /// first; typed values are trimmed and held only by this call. Where the
-    /// phone has no screen lock the ask's number typed back stands for
+    /// Approve: a run ask, always behind the gate, with `weighed`. Where
+    /// the phone has no screen lock the ask's number typed back stands for
     /// the unlock, as a pick's.
-    func approve(values: [String: String] = [:]) async {
+    func approve() async {
         guard let screen = screen(), let ask = readAsk else { return }
         // A pairing's QR screen stands where the card was: what it opened
         // is approved already, and a second approval would be refused.
         if sending || unlocking != nil || sitting != nil || !approvable(ask) { return }
-        if ask.setup != nil, chosen == 0 { return }
-        var accountValues: [String: String]? = nil
-        if let setup = ask.setup, setup.given != true || !setup.missing.isEmpty {
-            if let chosenAccount {
-                guard setup.candidates.contains(where: { $0.source == chosenAccount }) else { return }
-            } else if offersAccount(setup, sealed: isSealed(screen.yard)) {
-                var trimmed: [String: String] = [:]
-                for name in accountNames(setup) {
-                    guard let value = values[name]?.trimmingCharacters(in: .whitespacesAndNewlines), !value.isEmpty else { return }
-                    trimmed[name] = value
-                }
-                accountValues = trimmed
-            } else if !setup.candidates.isEmpty {
-                return
-            }
-        }
         await passingTheGate(screen, ask: ask, reason: approveReason(what: approvalOf(ask), yard: title(screen.yard))) {
-            await sendApproval(target: screen, ask: ask, values: accountValues)
+            await sendApproval(target: screen, ask: ask)
         }
     }
 
@@ -879,20 +805,12 @@ final class DecisionModel {
         }
     }
 
-    private func sendApproval(target: ScreenRef, ask: BeadAsk, values: [String: String]?) async {
-        if let run = ask.run {
-            // A pairing card's approval answers the pairing it opened, and
-            // the card gives way to its QR screen; any other leaves.
-            await answerCall(target: target, failed: "Not approved", isApproval: true, approving: run) { followed in
-                try await followed.approve(bead: target.bead, ask: target.ask, weighed: true)
-            }
-        } else {
-            let option = chosen
-            let signIn = ask.setup?.signIn.isEmpty == false ? chosenSignIn : nil
-            let account = ask.setup.map { $0.given != true || !$0.missing.isEmpty } == true ? chosenAccount : nil
-            await answerCall(target: target, failed: "Not approved", isApproval: true) { followed in
-                try await followed.approveSetup(bead: target.bead, ask: target.ask, option: option, weighed: true, signIn: signIn, values: values, account: account)
-            }
+    private func sendApproval(target: ScreenRef, ask: BeadAsk) async {
+        guard let run = ask.run else { return }
+        // A pairing card's approval answers the pairing it opened, and the
+        // card gives way to its QR screen; any other leaves.
+        await answerCall(target: target, failed: "Not approved", isApproval: true, approving: run) { followed in
+            try await followed.approve(bead: target.bead, ask: target.ask, weighed: true)
         }
     }
 
@@ -1110,16 +1028,11 @@ final class DecisionModel {
             let bead = try await followed.bead(target.bead)
             guard active, self.activation == activation, screen() == target else { return }
             if let found = bead.asks.first(where: { $0.ask == target.ask }) {
-                if !(found.setup?.signIn ?? []).contains(chosenSignIn ?? "") {
-                    chosenSignIn = found.setup?.signIn.first
-                }
-                if readAsk == nil || chosenAccount.map({ source in
-                    found.setup?.candidates.contains(where: { $0.source == source }) != true
-                }) == true {
-                    chosenAccount = found.setup?.candidates.first?.source
-                }
-                if found.setup?.given == true, found.setup?.missing.isEmpty == true {
-                    chosenAccount = nil
+                // A file open at a place the read has none at is shut for
+                // good: one that returns there on a later read does not
+                // reopen unasked.
+                if let shown = shownText, found.run?.files.indices.contains(shown) != true {
+                    shownText = nil
                 }
                 readAsk = found
                 // The read holds the bead whole, so its own details row is
@@ -1173,7 +1086,7 @@ final class DecisionModel {
     }
 
     private func approvable(_ ask: BeadAsk) -> Bool {
-        (ask.run != nil || ask.setup != nil) && !refused
+        ask.run != nil && !refused
     }
 
     /// The card offers its secret's fields on the phone: it is one
@@ -1182,16 +1095,10 @@ final class DecisionModel {
         offersSecrets(ask.secret, sealed: sealed) && !refused
     }
 
-    /// What the prompt names for the approval: the run's command whole,
-    /// or the setup's pack.
+    /// What the prompt names for the approval: the run's command whole.
     private func approvalOf(_ ask: BeadAsk) -> String {
-        if let run = ask.run {
-            return run.command.isEmpty ? run.argv.joined(separator: " ") : run.command
-        }
-        if let setup = ask.setup {
-            return "setup of \(setup.label.isEmpty ? setup.pack : setup.label)"
-        }
-        return ""
+        guard let run = ask.run else { return "" }
+        return run.command.isEmpty ? run.argv.joined(separator: " ") : run.command
     }
 
     private func title(_ yard: String) -> String {
@@ -1207,25 +1114,12 @@ private func weightOf(board: Board?, bead: String, askNumber: Int64, ask: BeadAs
         ?? ask.weight
 }
 
-/// What a card the edge cannot approve proposes, as its lines: the
-/// command whole and what it does, the setup's pack and what it does,
-/// or what a secret is asked for, what its value reaches, and the
-/// names the fields below take values for.
+/// What a card the edge cannot approve proposes, as its lines: a run's
+/// command whole and its help line (the files it carries are rows of
+/// their own, `DecisionState.files`), or what a secret is asked for, what
+/// its value reaches, and the names the fields below take values for.
 func proposes(_ ask: BeadAsk) -> [String] {
-    if let run = ask.run {
-        var lines = runHead(run)
-        lines += run.does
-        if !run.back.isEmpty { lines.append("back: \(run.back)") }
-        return lines
-    }
-    if let setup = ask.setup {
-        var lines: [String] = []
-        let label = setup.label.isEmpty ? setup.pack : setup.label
-        if !label.isEmpty { lines.append("setup of \(label)") }
-        lines += setup.does
-        if !setup.back.isEmpty { lines.append("back: \(setup.back)") }
-        return lines
-    }
+    if let run = ask.run { return runHead(run) }
     if let secret = ask.secret {
         var lines: [String] = []
         if !secret.line.isEmpty { lines.append(secret.line) }
@@ -1240,62 +1134,12 @@ func proposes(_ ask: BeadAsk) -> [String] {
     return []
 }
 
-/// The lines a run card has before its own sentences: the command whole,
-/// then what the command is.
+/// The lines a run card opens with: the command whole, then what the
+/// command is.
 private func runHead(_ run: Run) -> [String] {
     var lines: [String] = []
     let command = run.command.isEmpty ? run.argv.joined(separator: " ") : run.command
     if !command.isEmpty { lines.append(command) }
     if !run.description.isEmpty { lines.append(run.description) }
     return lines
-}
-
-/// What a summary card opens behind its sentences, nil on any other card.
-/// A file is opened from the line the yard tied it to (`files`, by the
-/// index in `does`), never from the line's words; the files with no line
-/// of their own, and the sources the import adds, are listed after the
-/// lines, so that everything the card's closing count names can be read.
-/// `shown` is the text asked for, found again in the ask as it is now.
-func packSummary(_ ask: BeadAsk, shown: PackEntry?) -> PackSummary? {
-    guard let run = ask.run, let pack = run.pack, pack.summary else { return nil }
-    let objects = pack.plan?.objects ?? []
-    let head = runHead(run).count
-    var summary = PackSummary()
-    for file in pack.files {
-        guard let object = objects.first(where: { $0.kind == "file" && $0.name == file.name }) else { continue }
-        let entry = PackEntry(kind: .file, name: object.name, action: object.action)
-        if run.does.indices.contains(file.line) {
-            summary.opens[head + file.line] = entry
-        } else {
-            summary.more.append(entry)
-        }
-    }
-    summary.more += run.carried.map { PackEntry(kind: .source, name: $0.name, action: "added") }
-    summary.text = shown.flatMap { packText($0, of: run) }
-    return summary
-}
-
-/// The text of `entry` as the ask carries it: a create's whole text, a
-/// change's diff with its new text behind it, a source's declaration with
-/// its command files. Nil where the ask no longer holds it.
-private func packText(_ entry: PackEntry, of run: Run) -> PackText? {
-    switch entry.kind {
-    case .file:
-        guard let object = run.pack?.plan?.objects.first(where: { $0.kind == "file" && $0.name == entry.name }) else { return nil }
-        let parts = object.action == "change"
-            ? [PackPart(title: "Diff", body: object.diff, diff: true), PackPart(title: "New text", body: object.text)]
-            : [PackPart(title: "Text", body: object.text)]
-        return PackText(
-            entry: PackEntry(kind: .file, name: object.name, action: object.action),
-            hashes: PackHashes(old: object.oldSHA256, new: object.newSHA256),
-            parts: parts
-        )
-    case .source:
-        guard let source = run.carried.first(where: { $0.name == entry.name }) else { return nil }
-        let files = source.files.map { PackPart(title: "Command file \($0.program)", body: $0.text, sha256: $0.sha256) }
-        return PackText(
-            entry: PackEntry(kind: .source, name: source.name, action: "added"),
-            parts: [PackPart(title: "Declaration", body: source.text)] + files
-        )
-    }
 }

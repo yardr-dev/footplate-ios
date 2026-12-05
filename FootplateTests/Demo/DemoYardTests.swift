@@ -43,7 +43,6 @@ final class DemoYardTests: XCTestCase {
         XCTAssertEqual(open.first?.weight, [])
         XCTAssertNil(open.first?.secret)
         XCTAssertNil(open.first?.run)
-        XCTAssertNil(open.first?.setup)
         XCTAssertNil(open.first?.identity)
         XCTAssertEqual(yard.asks.decided.map(\.state), ["answered"])
         // The bead says the same question with the options a card shows.
