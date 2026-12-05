@@ -18,10 +18,12 @@ import UIKit
 // question and context, the sign-in page among them, are links. A run
 // card is its command as typed and its help line, then a row for each
 // file the ask carries, in the yard's order; a row opens that file's
-// whole text in a sheet over the card, under its name, the invisible
-// characters of both marked. A pairing card says, under its weight,
-// the door its approval crosses; once approved, the QR screen of its
-// pairing stands in the card's place until the person leaves.
+// whole text in a sheet over the card, under its name. The invisible
+// characters of the lines a card proposes (a run's command and help
+// line, a secret's lines), of a file's name and of its text are marked.
+// A pairing card says, under its weight, the door its approval crosses;
+// once approved, the QR screen of its pairing stands in the card's place
+// until the person leaves.
 
 /// The decisions list, in the place's own stack.
 struct DecisionsScreen: View {
@@ -205,10 +207,11 @@ struct DecisionScreen: View {
         let picking = state.elsewhere == nil && !state.approvable && !state.givable && state.done == nil
         let approving = state.approvable && state.done == nil
         let canChoose = state.unlocking == nil && !state.sending
+        // The person approves these lines whole, so an invisible character in
+        // one (an override, an isolate, a zero-width space) shows as its mark.
         ForEach(Array(state.proposes.enumerated()), id: \.offset) { _, line in
-            Text(line)
+            markedText(markedSpans(of: line), base: .textPrimary)
                 .themeType(.code)
-                .foregroundStyle(ThemeColor.textPrimary.color)
         }
         ForEach(Array(state.files.enumerated()), id: \.offset) { index, name in
             textRow(index) {

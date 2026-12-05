@@ -15,7 +15,8 @@ import XCTest
 // with its sign-in link, an API key's card, a sealed two-name secret
 // card with its reach under its line and one field per name, and a
 // source add's run card, a row for each file it carries, with the text of
-// the second and of a Trojan file.
+// the second, and a Trojan run's card, its command, file name and text
+// drawn marked.
 // A pairing card says the door its approval crosses, approving it shows the
 // QR screen of the pairing it opened, and End ends it (yardr-6maq 3.4).
 // Hand-run for the bead note; the gate runs it too, and it only
@@ -215,11 +216,21 @@ final class DecisionScreenshotTests: XCTestCase {
         try await renderSheet(card, of: decision, opening: 1, scene: scene, to: dir.appendingPathComponent("run-file-text.png"))
         decision.leave()
 
-        // A Trojan file: its name on the row and in the sheet, and the lines
-        // of its text, show their U+XXXX marks in the accent, over the
-        // untouched bytes.
+        // A Trojan run: its command above the row, its file's name on the
+        // row and in the sheet, and the lines of its text, show their
+        // U+XXXX marks in the accent, over the untouched bytes.
         let trojanCard = DecisionScreen(model: decision, yard: "", bead: "yd-trojan", ask: 64)
-        try await render(trojanCard, scene: scene, to: dir.appendingPathComponent("run-file-trojan-row.png"))
+        let trojanRow = try await render(
+            trojanCard, scene: scene, to: dir.appendingPathComponent("run-file-trojan-row.png")
+        )
+        let trojanCommand = try XCTUnwrap(decision.state.proposes.first, "the Trojan card holds no command")
+        XCTAssertEqual(markedSpans(of: trojanCommand).filter(\.mark).map(\.text), ["U+202E"])
+        XCTAssertEqual(trojanCommand, trojanBeadCommand, "the command's bytes stay untouched")
+        XCTAssertGreaterThan(
+            accentPixels(in: trojanRow, around: CGRect(x: 15, y: 165, width: 372, height: 30)),
+            5,
+            "the command row draws its U+202E mark in the text accent"
+        )
         try await renderSheet(trojanCard, of: decision, opening: 0, scene: scene, to: dir.appendingPathComponent("run-file-trojan.png"))
         decision.openText(0)
         let trojanText = try XCTUnwrap(decision.state.text)
@@ -375,8 +386,10 @@ final class DecisionScreenshotTests: XCTestCase {
         AskWeight(kind: "code", line: "the first install of pack starter into depot yard makes file roles/trojan\u{202E}note\u{2066}.md\u{001B}\u{2028}, and the yard reads its words")
     }
 
-    /// A run card whose one file is a Trojan: its name hides an override,
-    /// its text an override, a zero-width space and a bell.
+    /// A run card whose command and one file are a Trojan: the command hides
+    /// an override, the file's name an override, its text an override, a
+    /// zero-width space and a bell.
+    private var trojanBeadCommand: String { "yardr pack apply star\u{202E}ter --depot yard" }
     private var trojanBeadName: String { "roles/trojan\u{202E}note.md" }
     private var trojanBeadText: String {
         "# Trojan file\n\nThis line hides an override: \u{202E}evil\u{202C} here.\nZero\u{200B}width and a bell\u{0007} here.\n"
@@ -384,7 +397,7 @@ final class DecisionScreenshotTests: XCTestCase {
 
     private func trojanBead() -> Bead {
         let run = Run(
-            argv: ["pack", "apply", "starter", "--depot", "yard"], command: "yardr pack apply starter --depot yard",
+            argv: ["pack", "apply", "starter", "--depot", "yard"], command: trojanBeadCommand,
             description: "Import a pack into a depot",
             files: [RunFile(name: trojanBeadName, text: trojanBeadText)]
         )
@@ -408,11 +421,14 @@ final class DecisionScreenshotTests: XCTestCase {
         ])
     }
 
-    private func render(_ view: some View, scene: UIWindowScene, to file: URL, height: CGFloat = 874) async throws {
+    @discardableResult
+    private func render(_ view: some View, scene: UIWindowScene, to file: URL, height: CGFloat = 874) async throws -> UIImage {
         let (window, hosting) = host(view, scene: scene, height: height)
         try await Task.sleep(for: .milliseconds(700))
-        try snapshot(hosting.view, in: window, to: file, height: height)
+        let rendered = image(of: hosting.view, in: window)
+        try write(rendered, to: file, height: height)
         window.isHidden = true
+        return rendered
     }
 
     /// The card with the file a row of it opens, as it is presented: the
@@ -473,6 +489,48 @@ final class DecisionScreenshotTests: XCTestCase {
         XCTAssertEqual(image.size, CGSize(width: 402, height: height))
         try png.write(to: file)
         XCTAssertGreaterThan(png.count, 10000, "the rendered screen looks blank")
+    }
+
+    /// Count rust-colored pixels in a rendered screen region. This catches a
+    /// line that still contains the right model data but is drawn without its
+    /// invisible-character marks.
+    private func accentPixels(in image: UIImage, around rect: CGRect) -> Int {
+        guard let cgImage = image.cgImage else { return 0 }
+        let width = cgImage.width
+        let height = cgImage.height
+        let bytesPerRow = width * 4
+        let pixels = UnsafeMutablePointer<UInt8>.allocate(capacity: height * bytesPerRow)
+        defer { pixels.deallocate() }
+        let bitmapInfo = CGBitmapInfo.byteOrder32Big.rawValue | CGImageAlphaInfo.premultipliedLast.rawValue
+        guard let context = CGContext(
+            data: pixels,
+            width: width,
+            height: height,
+            bitsPerComponent: 8,
+            bytesPerRow: bytesPerRow,
+            space: CGColorSpaceCreateDeviceRGB(),
+            bitmapInfo: bitmapInfo
+        ) else { return 0 }
+        context.draw(cgImage, in: CGRect(x: 0, y: 0, width: width, height: height))
+
+        let scale = image.scale
+        let x0 = max(0, Int(rect.minX * scale))
+        let y0 = max(0, Int(rect.minY * scale))
+        let x1 = min(width, Int(rect.maxX * scale))
+        let y1 = min(height, Int(rect.maxY * scale))
+        var count = 0
+        for y in y0..<y1 {
+            for x in x0..<x1 {
+                let offset = y * bytesPerRow + x * 4
+                let red = Int(pixels[offset])
+                let green = Int(pixels[offset + 1])
+                let blue = Int(pixels[offset + 2])
+                if red > green + 25 && green > blue + 15 {
+                    count += 1
+                }
+            }
+        }
+        return count
     }
 
     /// The scroll views that scroll sideways: the code blocks, which are
