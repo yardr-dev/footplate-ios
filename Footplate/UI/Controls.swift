@@ -4,8 +4,14 @@ import UIKit
 // The controls the screens share, in yardr's tokens on SwiftUI's
 // shapes: 48-point targets (yardr-design's Phone section), radius 6.
 
+/// A disabled button of either kind is drawn as yardr-design's
+/// `.yd-btn:disabled` draws it: no fill, the subtle hairline and the
+/// disabled text colour. Tokens, not opacity, so it reads the same on
+/// every surface.
 struct FootplateButtonStyle: ButtonStyle {
     let primary: Bool
+    // A style hears of `.disabled` through the environment alone.
+    @Environment(\.isEnabled) private var isEnabled
 
     func makeBody(configuration: Configuration) -> some View {
         configuration.label
@@ -13,16 +19,23 @@ struct FootplateButtonStyle: ButtonStyle {
             .frame(maxWidth: .infinity, minHeight: 48)
             .padding(.horizontal, 16)
             .padding(.vertical, 4)
-            .foregroundStyle(primary ? ThemeColor.textOnAccent.color : ThemeColor.textPrimary.color)
+            .foregroundStyle(
+                isEnabled
+                    ? (primary ? ThemeColor.textOnAccent.color : ThemeColor.textPrimary.color)
+                    : ThemeColor.textDisabled.color
+            )
             .background(
-                primary
-                    ? (configuration.isPressed ? ThemeColor.buttonPrimaryPressed.color : ThemeColor.buttonPrimary.color)
-                    : (configuration.isPressed ? ThemeColor.surfacePressed.color : ThemeColor.surfaceApp.color),
+                !isEnabled
+                    ? Color.clear
+                    : primary
+                        ? (configuration.isPressed ? ThemeColor.buttonPrimaryPressed.color : ThemeColor.buttonPrimary.color)
+                        : (configuration.isPressed ? ThemeColor.surfacePressed.color : ThemeColor.surfaceApp.color),
                 in: RoundedRectangle(cornerRadius: 6)
             )
             .overlay {
-                if !primary {
-                    RoundedRectangle(cornerRadius: 6).strokeBorder(ThemeColor.borderStrong.color, lineWidth: 1)
+                if !primary || !isEnabled {
+                    RoundedRectangle(cornerRadius: 6)
+                        .strokeBorder((isEnabled ? ThemeColor.borderStrong : ThemeColor.borderSubtle).color, lineWidth: 1)
                 }
             }
     }
