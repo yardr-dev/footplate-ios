@@ -5,9 +5,10 @@ import UniformTypeIdentifiers
 // footplate's file rows and Android's model/Files.kt): each is a row under
 // the letter's words, with its size and a Save. Save asks the yard for the
 // bytes, checks them against the hash the file is named by, and writes them
-// under the app's temporary directory as `<hash>/<name>`, for the system's
-// Files dialog to move where the person says; the dialog's end takes the
-// directory away. The phone plays and previews nothing.
+// under `savesFolder` as `<hash>/<name>`, for the system's Files dialog to
+// move where the person says; the dialog's end takes the directory away, and
+// a launch empties the folder of what an end without the dialog's left. The
+// phone plays and previews nothing.
 
 /// What is being done to a file the person tapped Save on, by hash: none
 /// for a file at rest.
@@ -67,16 +68,21 @@ func sizeWords(_ bytes: Int64) -> String {
 /// yard's that becomes a path, so it is kept only where it is one plain file
 /// name: not empty, not `.` or `..`, no `/`, none of the characters a card
 /// draws as a `U+XXXX` mark (a control, an override), and no longer than a
-/// file name may be. Any other is the file's hash, with the extension its
-/// kind names (`pdf`, `mp4`, `html`) so that the phone knows what it is, and
-/// `bin` where the kind names none, as the desktop's does.
+/// file name may be. Any other is `hashFileName`.
 func savedFileName(_ file: BlobRef) -> String {
     let name = file.name
     let plain = name.utf8.count <= 255
         && !name.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
         && name != "." && name != ".."
         && !name.unicodeScalars.contains { $0 == "/" || isMarkedScalar($0) }
-    if plain { return name }
+    return plain ? name : hashFileName(file)
+}
+
+/// The file's hash, with the extension its kind names (`pdf`, `mp4`, `html`)
+/// so that the phone knows what it is, and `bin` where the kind names none,
+/// as the desktop's does: the name a file goes under where the sender's is
+/// not kept.
+func hashFileName(_ file: BlobRef) -> String {
     let mime = file.kind.split(separator: ";").first.map { $0.trimmingCharacters(in: .whitespaces).lowercased() } ?? ""
     let ext = UTType(mimeType: mime)?.preferredFilenameExtension ?? "bin"
     return "\(file.hash).\(ext)"
@@ -85,7 +91,12 @@ func savedFileName(_ file: BlobRef) -> String {
 /// `bytes` of `file` written as `root/<hash>/<name>`, the directory and the
 /// file the app's alone, and the file's URL. What an earlier tap left of the
 /// same file is replaced. The hash names the directory, so it must be a
-/// digest: nothing the yard says can leave `root`.
+/// digest: nothing the yard says can leave `root`. A name the write refuses
+/// is written once more as `hashFileName`, and only a refusal of that is
+/// thrown: `savedFileName` counts the sender's name as it was sent, but a
+/// path spells each character out in full, and one that decomposes (U+1D162
+/// is three scalars) can run a name that looks short past a file name's
+/// length.
 func writeSaved(_ bytes: Data, of file: BlobRef, under root: URL) throws -> URL {
     guard isSHA256Hash(file.hash) else { throw CocoaError(.fileWriteInvalidFileName) }
     let manager = FileManager.default
@@ -94,8 +105,30 @@ func writeSaved(_ bytes: Data, of file: BlobRef, under root: URL) throws -> URL 
     try manager.createDirectory(
         at: directory, withIntermediateDirectories: true, attributes: [.posixPermissions: 0o700]
     )
-    let url = directory.appendingPathComponent(savedFileName(file), isDirectory: false)
-    try bytes.write(to: url, options: .atomic)
+    let name = savedFileName(file)
+    let fallback = hashFileName(file)
+    var url = directory.appendingPathComponent(name, isDirectory: false)
+    do {
+        try bytes.write(to: url, options: .atomic)
+    } catch {
+        guard name != fallback else { throw error }
+        url = directory.appendingPathComponent(fallback, isDirectory: false)
+        try bytes.write(to: url, options: .atomic)
+    }
     try manager.setAttributes([.posixPermissions: 0o600], ofItemAtPath: url.path)
     return url
+}
+
+/// The Files dialog's staging folder, where `saveFile` writes unless it is
+/// told another: its own, apart from the rest of the temporary directory, so
+/// that `sweepSaves` can empty it at each launch.
+let savesFolder = FileManager.default.temporaryDirectory.appendingPathComponent("saves", isDirectory: true)
+
+/// A file's directory goes when the Files dialog ends, but not when the app
+/// ends with the dialog up, when the screen goes away while it is, or when a
+/// write fails after its directory was made: those are left to the launch,
+/// which empties the folder. A folder that is not there is no failure, and
+/// `writeSaved` makes it again.
+func sweepSaves(_ root: URL) {
+    try? FileManager.default.removeItem(at: root)
 }

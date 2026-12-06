@@ -63,8 +63,9 @@ Under `Footplate/`:
   `Pictures` keeps the ones shown, by hash; `NotePictures` asks for the ones a
   bead's notes carry, for the bead card and a decision's details), its other
   files (`Files`: a row's words and size, the name a saved file goes under, and
-  the file `ConversationModel.saveFile` writes as `<hash>/<name>` under the
-  temporary directory for the Files dialog to move) and `Links` (the web
+  the file `ConversationModel.saveFile` writes as `<hash>/<name>` under
+  `tmp/saves`, which the app empties at launch, for the Files dialog to
+  move) and `Links` (the web
   addresses in a card's words, and the asks a letter names, of which
   `ConversationModel` puts each open one under the letter as a preview) stand beside them, and so does `Markdown`,
   which reads a letter's words into the blocks they are drawn as, as the

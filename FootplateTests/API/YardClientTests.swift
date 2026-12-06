@@ -548,6 +548,25 @@ final class YardClientTests: XCTestCase {
         XCTAssertEqual(fake.requestCount, sent)
     }
 
+    /// A digest is exactly 64 ASCII hex characters, read by byte: a Character
+    /// is a grapheme cluster, so a digit or a letter with a combining mark
+    /// after it is one Character and 64 of them are not 64 hex characters.
+    func testASha256HashIsExactlySixtyFourAsciiHexCharacters() {
+        for hash in [String(repeating: "0123456789abcdef", count: 4), String(repeating: "0123456789ABCDEF", count: 4)] {
+            XCTAssertTrue(isSHA256Hash(hash), hash)
+        }
+        let bad: [(why: String, hash: String)] = [
+            ("5 and a combining mark", String(repeating: "5\u{0301}", count: 64)),
+            ("e and a combining mark", String(repeating: "e\u{0338}", count: 64)),
+            ("63 characters", String(repeating: "a", count: 63)),
+            ("65 characters", String(repeating: "a", count: 65)),
+            ("g", String(repeating: "g", count: 64)),
+        ]
+        for row in bad {
+            XCTAssertFalse(isSHA256Hash(row.hash), row.why)
+        }
+    }
+
     func testABlobRefusedIsItsError() async throws {
         let f = try fixtures()
         let hash = String(repeating: "ab", count: 32)

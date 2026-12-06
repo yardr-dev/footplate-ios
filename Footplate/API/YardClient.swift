@@ -1034,10 +1034,11 @@ final class LineReader: @unchecked Sendable {
 
 /// The blob route accepts a content SHA-256 digest: exactly 64 ASCII
 /// hex characters, so a letter cannot turn the first line into
-/// another path.
+/// another path. Read by byte, as a Character is a grapheme cluster: a
+/// digit or a letter with a combining mark after it is one.
 func isSHA256Hash(_ hash: String) -> Bool {
-    hash.count == 64 && hash.allSatisfy {
-        ($0 >= "0" && $0 <= "9") || ($0 >= "a" && $0 <= "f") || ($0 >= "A" && $0 <= "F")
+    hash.utf8.count == 64 && hash.utf8.allSatisfy {
+        ($0 >= 0x30 && $0 <= 0x39) || ($0 >= 0x41 && $0 <= 0x46) || ($0 >= 0x61 && $0 <= 0x66)
     }
 }
 

@@ -384,7 +384,7 @@ final class ConversationModel {
     init(
         mailroom: Mailroom,
         pictures: Pictures? = nil,
-        saves: URL = FileManager.default.temporaryDirectory,
+        saves: URL = savesFolder,
         shrink: @escaping @Sendable (Data) async -> Data? = { downscaleForLetter($0) },
         now: @escaping @Sendable () -> Date = { Date() },
         zone: @escaping @Sendable () -> TimeZone = { .current },

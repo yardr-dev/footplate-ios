@@ -1,10 +1,12 @@
 @testable import Footplate
+import UserNotifications
 import XCTest
 
 // The plain pieces of a letter's file rows (footplate-ios-6frj): the size a
 // row says, the name a saved file goes under (the sender's string, which
-// becomes a path) and the file written for the Files dialog. What a Save
-// does through the model is held in ConversationModelTests.
+// becomes a path), the file written for the Files dialog and the folder it
+// is staged in, which a launch empties. What a Save does through the model
+// is held in ConversationModelTests.
 final class FilesTests: XCTestCase {
     private var root: URL!
 
@@ -72,7 +74,9 @@ final class FilesTests: XCTestCase {
 
     /// The file is written as `<root>/<hash>/<name>`, the app's alone, and a
     /// second write of the same hash replaces what the first left. A hash
-    /// that is no digest writes nothing: it could name a place.
+    /// that is no digest writes nothing: it could name a place. A name the
+    /// file system refuses is no reason to keep the file from the person: it
+    /// is written under its hash.
     func testAFileIsWrittenUnderItsHashAndNothingLeavesTheRoot() throws {
         let bytes = Data([1, 2, 3])
         let url = try writeSaved(bytes, of: file("figures.pdf"), under: root)
@@ -86,11 +90,56 @@ final class FilesTests: XCTestCase {
         // Another name for the same hash leaves one file, not two.
         let again = try writeSaved(Data([4]), of: file("copy.pdf"), under: root)
         XCTAssertEqual(try FileManager.default.contentsOfDirectory(atPath: again.deletingLastPathComponent().path), ["copy.pdf"])
-        for bad in ["", "..", "../x", String(repeating: "a", count: 63), String(repeating: "g", count: 64)] {
+        for bad in ["", "..", "../x", String(repeating: "a", count: 63), String(repeating: "g", count: 64), String(repeating: "5\u{0301}", count: 64)] {
             var named = file("figures.pdf")
             named.hash = bad
             XCTAssertThrowsError(try writeSaved(bytes, of: named, under: root), bad)
         }
         XCTAssertEqual(try FileManager.default.contentsOfDirectory(atPath: root.path), [digest])
+        // 63 of U+1D162 are 252 bytes, which `savedFileName` keeps, but a path
+        // spells each as three scalars, and 756 bytes are past a file name's
+        // length: the file system refuses the name.
+        let refused = String(repeating: "\u{1D162}", count: 63)
+        XCTAssertEqual(savedFileName(file(refused)), refused)
+        let hashed = try writeSaved(bytes, of: file(refused), under: root)
+        XCTAssertEqual(hashed, root.appendingPathComponent(digest).appendingPathComponent("\(digest).pdf"))
+        XCTAssertEqual(try Data(contentsOf: hashed), bytes)
+        XCTAssertEqual(try mode(hashed.path), 0o600)
+        XCTAssertEqual(try FileManager.default.contentsOfDirectory(atPath: hashed.deletingLastPathComponent().path), ["\(digest).pdf"])
+    }
+
+    /// A launch empties the staging folder, a file's directory and the file
+    /// in it with the rest; one that is not there is no failure, and the next
+    /// Save writes the folder again.
+    func testTheSavesFolderIsSweptAndWrittenAgain() throws {
+        sweepSaves(root)
+        XCTAssertFalse(FileManager.default.fileExists(atPath: root.path))
+        let url = try writeSaved(Data([1]), of: file("figures.pdf"), under: root)
+        XCTAssertTrue(FileManager.default.fileExists(atPath: url.path))
+        sweepSaves(root)
+        XCTAssertFalse(FileManager.default.fileExists(atPath: root.path))
+        let again = try writeSaved(Data([2]), of: file("figures.pdf"), under: root)
+        XCTAssertEqual(try Data(contentsOf: again), Data([2]))
+    }
+
+    /// The app does it as it starts: what an earlier run left in the staging
+    /// folder is gone before a conversation can stage another file.
+    @MainActor
+    func testALaunchEmptiesTheFilesDialogsStagingFolder() throws {
+        let left = savesFolder.appendingPathComponent(digest, isDirectory: true)
+        try FileManager.default.createDirectory(at: left, withIntermediateDirectories: true)
+        try Data([1]).write(to: left.appendingPathComponent("figures.pdf"))
+
+        let fake = FakeYard()
+        let records = Records(secret: MemoryShelf(), plain: MemoryShelf(), origin: fake.origin)
+        let previousDelegate = UNUserNotificationCenter.current().delegate
+        let services = AppServices(edge: try fake.edge(), records: records, secret: MemoryShelf(), checkpoints: MemoryCheckpointStore())
+        addTeardownBlock { @MainActor in
+            UNUserNotificationCenter.current().delegate = previousDelegate
+        }
+
+        withExtendedLifetime(services) {
+            XCTAssertFalse(FileManager.default.fileExists(atPath: savesFolder.path))
+        }
     }
 }

@@ -126,6 +126,9 @@ final class AppServices {
         self.signInModel = SignInModel(pairer: pairer, records: records, nav: nav)
         let mailroom = Mailroom()
         self.mailroom = mailroom
+        // A file staged for the Files dialog by an earlier run is gone
+        // before this one's conversation can stage another.
+        sweepSaves(savesFolder)
         let conversation = ConversationModel(mailroom: mailroom)
         self.conversationModel = conversation
         // The bead card and a decision's details share the pictures
