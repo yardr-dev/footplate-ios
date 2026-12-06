@@ -61,7 +61,10 @@ Under `Footplate/`:
   overview, a line's route map and a bead's card with the bead's
   details (the pictures of its notes among them, for the Media grid) and its web view link. The conversation's pictures (`Images` shrinks one for a letter,
   `Pictures` keeps the ones shown, by hash; `NotePictures` asks for the ones a
-  bead's notes carry, for the bead card and a decision's details) and `Links` (the web
+  bead's notes carry, for the bead card and a decision's details), its other
+  files (`Files`: a row's words and size, the name a saved file goes under, and
+  the file `ConversationModel.saveFile` writes as `<hash>/<name>` under the
+  temporary directory for the Files dialog to move) and `Links` (the web
   addresses in a card's words, and the asks a letter names, of which
   `ConversationModel` puts each open one under the letter as a preview) stand beside them, and so does `Markdown`,
   which reads a letter's words into the blocks they are drawn as, as the
@@ -75,7 +78,8 @@ Under `Footplate/`:
   the tabs (`YardTabs`, and `DemoTabs` with the demo's banner) and the
   chrome the places share (`YardPlace`, `YardSwitchView`), the shared
   controls (`NoteFiles` among them: a note's pictures and files under its
-  words), `PairingQR` (the QR screen of an approved pairing, its QR drawn
+  words; a letter's file rows, with their Save, are `ConversationScreen`'s),
+  `PairingQR` (the QR screen of an approved pairing, its QR drawn
   by CoreImage from the yard's string as it stands), `MessageText` (a letter's words drawn by their `Markdown`
   blocks, a code block with its Copy), the scanner, theme and resources
   (catalogue, Plex fonts and licence).

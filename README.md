@@ -111,6 +111,15 @@ Later and Decline, which opens the coordinator's conversation with the bead's
 id first in its draft. A run card shows the command, its description and each
 file it carries, each opened whole.
 
+A letter's pictures are drawn under its words and open full size on a tap.
+Each of its other files is a row of the file's name and size with a Save. Save
+asks the yard for the file, checks it against the hash it is named by and
+offers it to the system's Files dialog, which asks where it goes; one save
+goes at a time, a row shows its progress, and a file the yard no longer holds,
+bytes that are not the file or a place that would not take it are said under
+the row (`not saved: …`). The phone opens, previews and plays nothing: a file
+is only saved.
+
 A letter that names an open ask, as `ask 3` or `ask 3 on yd-links`, has a
 preview of it under its words. The preview says that the ask waits on you and
 for how long, shows the first line of the question, and has one Open card

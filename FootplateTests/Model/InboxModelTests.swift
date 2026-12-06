@@ -740,24 +740,42 @@ final class InboxModelTests: XCTestCase {
         XCTAssertEqual(mailroom.boards[""]?.stateOf("relief"), "working")
     }
 
-    func testFilesInALetterAreSaidByCount() async {
+    func testFilesInALetterAreRowsOfTheirNameAndSize() async {
         home.up(loaded())
+        let notes = BlobRef(hash: String(repeating: "bb", count: 32), kind: "text/plain", bytes: 4, name: "notes.txt")
+        let pdf = BlobRef(hash: String(repeating: "dd", count: 32), kind: "application/pdf", bytes: 900, name: "figures.pdf")
+        let page = BlobRef(hash: String(repeating: "ee", count: 32), kind: "text/html", bytes: 41 * 1024, name: "")
+        let video = BlobRef(hash: String(repeating: "ff", count: 32), kind: "video/mp4", bytes: 2_990_000, name: "signal.mp4")
+        let bare = BlobRef(hash: String(repeating: "99", count: 32), kind: "application/octet-stream", bytes: 1, name: "")
         home.pages["yardmaster|0"] = Page(letters: [
-            letter(70, "yardmaster", "jo", "Seventy.", files: [BlobRef(hash: String(repeating: "bb", count: 32), kind: "text/plain", bytes: 4, name: "notes.txt")]),
+            letter(70, "yardmaster", "jo", "Seventy.", files: [notes]),
             letter(71, "yardmaster", "jo", "Seventy-one.", files: [BlobRef(hash: String(repeating: "cc", count: 32), kind: "image/jpeg", bytes: 70, name: "gone.jpg")]),
+            letter(72, "yardmaster", "jo", "Seventy-two.", files: [pdf, page, video, bare]),
         ], more: false)
         let conversation = conversation()
         conversation.open(yard: "", with: "yardmaster")
         let shown = await waitFor("the lines", state: { conversation.state }) {
-            $0.letters.count >= 2 && $0.letters.first { $0.seq == 71 }?.images.first?.missed == true
+            $0.letters.count >= 3 && $0.letters.first { $0.seq == 71 }?.images.first?.missed == true
         }
         let text = shown.letters.first { $0.seq == 70 }
-        XCTAssertEqual(text?.files, "1 file, open it in footplate")
+        XCTAssertEqual(text?.files, [ShownFile(notes)])
+        XCTAssertEqual(text?.files.map(\.words), ["notes.txt, 4 bytes"])
         XCTAssertTrue(text?.images.isEmpty ?? false)
+        // A row is its name and its size, in the desktop's words for one;
+        // where the sender gave no name, what it is.
+        let several = shown.letters.first { $0.seq == 72 }
+        XCTAssertEqual(several?.files.map(\.words), [
+            "figures.pdf, 900 bytes", "Page, 41 KiB", "signal.mp4, 2.9 MiB", "File, 1 byte",
+        ])
+        XCTAssertEqual(several?.files.map(\.hash), [pdf.hash, page.hash, video.hash, bare.hash])
+        XCTAssertEqual(several?.files.map(\.kind), ["application/pdf", "text/html", "video/mp4", "application/octet-stream"])
+        let sizes: [Int64] = [900, 41 * 1024, 2_990_000, 1]
+        XCTAssertEqual(several?.files.map(\.bytes), sizes)
+        XCTAssertTrue(several?.files.allSatisfy { $0.state == nil && $0.savable } ?? false)
         // An image is drawn, not lined: the yard holds it no more,
         // so it stands missed with its name.
         let missed = shown.letters.first { $0.seq == 71 }
-        XCTAssertNil(missed?.files)
+        XCTAssertEqual(missed?.files, [])
         XCTAssertEqual(missed?.images.first?.name, "gone.jpg")
         XCTAssertEqual(missed?.images.first?.missed, true)
         XCTAssertNil(missed?.images.first?.bytes)
@@ -790,7 +808,7 @@ final class InboxModelTests: XCTestCase {
         XCTAssertEqual(image?.name, "shed.png")
         XCTAssertEqual(image?.bytes, bytes)
         XCTAssertEqual(image?.missed, false)
-        XCTAssertNil(shown.letters.first { $0.seq == 70 }?.files)
+        XCTAssertEqual(shown.letters.first { $0.seq == 70 }?.files, [])
         XCTAssertNil(shown.full)
         XCTAssertEqual(home.blobAsked, [hash])
         conversation.openPicture(hash)
@@ -1392,6 +1410,11 @@ final class FakeFollowed: Followed {
     var put: [Data] = []
     var blobs: [String: Data] = [:]
     var blobAsked: [String] = []
+    /// What the blob call throws, where set.
+    var blobRefuse: ApiError? = nil
+    /// Holds the next blob call until `releaseBlob`, which answers it.
+    var holdNextBlob = false
+    private var pendingBlob: CheckedContinuation<Data?, Never>?
     var putAnswers: (Data) -> BlobRef = { bytes in
         BlobRef(hash: sha256Hex(bytes), kind: "image/jpeg", bytes: Int64(bytes.count))
     }
@@ -1538,7 +1561,19 @@ final class FakeFollowed: Followed {
 
     func blob(hash: String) async throws -> Data? {
         blobAsked.append(hash)
+        if let blobRefuse { throw blobRefuse }
+        if holdNextBlob {
+            holdNextBlob = false
+            return await withCheckedContinuation { pendingBlob = $0 }
+        }
         return blobs[hash]
+    }
+
+    var blobHeld: Bool { pendingBlob != nil }
+
+    func releaseBlob(_ bytes: Data?) {
+        pendingBlob?.resume(returning: bytes)
+        pendingBlob = nil
     }
 
     func ackInbox(through: Int64) async throws {

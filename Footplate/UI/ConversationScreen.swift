@@ -41,7 +41,9 @@ struct ConversationScrollTracking: Equatable {
 // with the newest at the foot, the correspondent's the width of the
 // screen on no surface and the person's own in a bubble at the right,
 // each drawn by its Markdown (`MessageText`); its images under its
-// text, opened full on tap; the composer, one box, holding the field
+// text, opened full on tap, and its other files as rows, each with its size
+// and a Save that offers the file to the system's Files dialog
+// (footplate-ios-6frj); the composer, one box, holding the field
 // with the pictures picked for the letter above it, a row of thumbnails
 // each with its own cross, and, under them, the plus (a menu: Camera,
 // Photos), the microphone where the phone hears on the device, and the
@@ -77,6 +79,11 @@ struct ConversationScreen: View {
     @State private var pickerItems: [PhotosPickerItem] = []
     @State private var showCamera = false
     @State private var cameraVisit: Int? = nil
+    /// The Save tapped, until the file it fetches is offered or it fails.
+    @State private var saveTask: Task<Void, Never>? = nil
+    /// The file the Files dialog is offered, and whether it stands.
+    @State private var saved: SavedFile? = nil
+    @State private var moving = false
     @Environment(\.scenePhase) private var scenePhase
 
     private var canPhoto: Bool {
@@ -97,6 +104,8 @@ struct ConversationScreen: View {
 
     var body: some View {
         let state = model.state
+        // One save goes at a time: while one fetches, every Save waits.
+        let saving = state.letters.contains { $0.files.contains { $0.state == .fetching } }
         ZStack {
             VStack(spacing: 0) {
                 ScrollViewReader { proxy in
@@ -116,7 +125,7 @@ struct ConversationScreen: View {
                                 // every letter's row, so a reading here
                                 // paid it once per letter on screen
                                 // (footplate-ios-g0jx).
-                                letterBubble(letter, beads: state.knownBeads)
+                                letterBubble(letter, beads: state.knownBeads, saving: saving)
                                     .id(letter.seq)
                             }
                         }
@@ -222,7 +231,10 @@ struct ConversationScreen: View {
             // from an earlier launch's reading.
             model.readDictationGate()
         }
-        .onDisappear { model.leave() }
+        .onDisappear {
+            saveTask?.cancel()
+            model.leave()
+        }
         .onChange(of: scenePhase) { _, phase in
             switch phase {
             case .background:
@@ -277,6 +289,43 @@ struct ConversationScreen: View {
                 }
             }
             .presentationDetents([.medium, .large])
+        }
+        // The file a Save fetched, offered to the system's Files dialog, which
+        // asks where to put it and moves it there: no copy of it is staged, as
+        // an exporter's is, to be left behind by a dialog that is shut. A
+        // refusal of the dialog is said under the row; whichever way the
+        // dialog ends, the file's directory goes.
+        .fileMover(
+            isPresented: $moving, file: saved?.url,
+            onCompletion: { result in
+                if case .failure(let error) = result, let done = saved {
+                    model.notSaved(hash: done.hash, because: error)
+                }
+            },
+            onCancellation: {}
+        )
+        .onChange(of: moving) { _, shown in
+            guard !shown, let done = saved else { return }
+            model.discardSaved(hash: done.hash)
+            saved = nil
+        }
+    }
+
+    /// Save on a file's row: the file is fetched, and the Files dialog is
+    /// offered it once it is written. A tap while a save goes does nothing. A
+    /// screen that goes meanwhile takes the task with it, and the file with
+    /// the task.
+    private func save(_ hash: String) {
+        guard saveTask == nil else { return }
+        saveTask = Task {
+            defer { saveTask = nil }
+            guard let url = await model.saveFile(hash) else { return }
+            guard !Task.isCancelled else {
+                model.discardSaved(hash: hash)
+                return
+            }
+            saved = SavedFile(url: url, hash: hash)
+            moving = true
         }
     }
 
@@ -524,7 +573,7 @@ struct ConversationScreen: View {
     /// The person's own letter is a bubble on the right, kept 60 points
     /// from the left; any other (the crew's, the yard's notices) is
     /// drawn the width of the conversation on no surface.
-    private func letterBubble(_ letter: Shown, beads: Set<String>) -> some View {
+    private func letterBubble(_ letter: Shown, beads: Set<String>, saving: Bool) -> some View {
         let bubble = RoundedRectangle(cornerRadius: 8)
         return VStack(alignment: letter.mine ? .trailing : .leading, spacing: letter.mine ? 2 : 6) {
             VStack(alignment: .leading, spacing: 4) {
@@ -546,10 +595,9 @@ struct ConversationScreen: View {
                 ForEach(placedImages(letter)) { placed in
                     pictureRow(placed.image, textAbove: !letter.text.isEmpty)
                 }
-                if let files = letter.files {
-                    Text(files)
-                        .themeType(.meta)
-                        .foregroundStyle(ThemeColor.textSecondary.color)
+                // By place, not by hash: a letter may carry one file twice.
+                ForEach(Array(letter.files.enumerated()), id: \.offset) { _, file in
+                    fileRow(file, saving: saving)
                 }
                 ForEach(letter.asks) { ask in
                     askPreview(ask)
@@ -569,6 +617,46 @@ struct ConversationScreen: View {
         }
         .padding(.leading, letter.mine ? 60 : 0)
         .frame(maxWidth: .infinity, alignment: letter.mine ? .trailing : .leading)
+    }
+
+    /// One file of a letter that is no image: what it is and its size, and a
+    /// Save, which fetches it from the yard and offers it to the Files
+    /// dialog. While it is fetched the Save gives way to its progress and no
+    /// other Save goes; where it failed, the reason stands under the row in
+    /// the error colour and a tap tries again. A row whose hash names no
+    /// file has no Save. The name is the sender's, so an invisible character
+    /// in it shows as its mark, as a card's file does.
+    private func fileRow(_ file: ShownFile, saving: Bool) -> some View {
+        VStack(alignment: .leading, spacing: 0) {
+            HStack(spacing: 12) {
+                markedText(markedSpans(of: file.words), base: .textPrimary)
+                    .themeType(.meta)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .accessibilityIdentifier("file-row-\(file.hash)")
+                if file.state == .fetching {
+                    HStack(spacing: 8) {
+                        ProgressView()
+                        Text("Fetching…")
+                            .themeType(.meta)
+                            .foregroundStyle(ThemeColor.textSecondary.color)
+                    }
+                    .frame(minHeight: 48)
+                } else if file.savable {
+                    Button("Save") { save(file.hash) }
+                        .buttonStyle(SaveButtonStyle())
+                        .disabled(saving)
+                        .accessibilityLabel("Save \(file.name.isEmpty ? "file" : file.name)")
+                        .accessibilityIdentifier("file-save-\(file.hash)")
+                }
+            }
+            if case .failed(let why) = file.state {
+                Text(why)
+                    .themeType(.meta)
+                    .foregroundStyle(ThemeColor.textError.color)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .accessibilityIdentifier("file-error-\(file.hash)")
+            }
+        }
     }
 
     /// An open ask the letter names, as the desktop draws it under a mail:
@@ -643,6 +731,38 @@ struct ConversationScreen: View {
         }
         .padding(.top, textAbove ? 8 : 0)
     }
+}
+
+/// The Save of a file's row: a bordered button of 32 points in a target of
+/// 48, as the preview's Open card is, drawn from tokens and not from opacity,
+/// as `FootplateButtonStyle` is, dimmed while another save goes.
+private struct SaveButtonStyle: ButtonStyle {
+    @Environment(\.isEnabled) private var isEnabled
+
+    func makeBody(configuration: Configuration) -> some View {
+        configuration.label
+            .themeType(.label)
+            .foregroundStyle((isEnabled ? ThemeColor.textAccent : ThemeColor.textDisabled).color)
+            .padding(.horizontal, 12)
+            .frame(minWidth: 48, minHeight: 32)
+            .background(
+                isEnabled && configuration.isPressed ? ThemeColor.surfacePressed.color : Color.clear,
+                in: RoundedRectangle(cornerRadius: 6)
+            )
+            .overlay {
+                RoundedRectangle(cornerRadius: 6)
+                    .strokeBorder((isEnabled ? ThemeColor.borderStrong : ThemeColor.borderSubtle).color, lineWidth: 1)
+            }
+            .frame(minHeight: 48)
+            .contentShape(Rectangle())
+    }
+}
+
+/// The file `saveFile` wrote, which the Files dialog is offered, and the hash
+/// that names its directory.
+private struct SavedFile {
+    var url: URL
+    var hash: String
 }
 
 /// The composer's round arrow that sends: the primary button's fill and

@@ -7,7 +7,8 @@ import Foundation
 // never before and never twice; acknowledged as it is shown, through
 // the Mailroom. The yard's row opens the same screen over its
 // notices. A letter's images are drawn under its text; its other
-// files are said by count (`1 file, open it in footplate`). A chip
+// files are rows, each with its size and a Save that fetches the file and
+// offers it to the system's Files dialog (footplate-ios-6frj). A chip
 // tapped opens its bead as a sheet over the conversation. A letter that
 // names an open ask (`ask 3`, `ask 3 on yd-x`) has a preview of it under
 // it, with a button to its card in Decide; nothing is answered here. The
@@ -24,9 +25,8 @@ struct Shown: Equatable, Sendable {
     var mine: Bool
     var text: String
     var time: String
-    /// `1 file, open it in footplate`, where the letter carries
-    /// files that are no image.
-    var files: String? = nil
+    /// The letter's files that are no image, one row each.
+    var files: [ShownFile] = []
     /// The letter's images, drawn under its text.
     var images: [ShownImage] = []
     /// The open asks the letter names, one preview each in the order its
@@ -318,6 +318,10 @@ final class ConversationModel {
     /// before an earlier pick's does not move ahead of it.
     private var picks: [Pick] = []
     private var fetched: [String: Picture] = [:]
+    /// What was done to each file tapped Save on, by hash; none at rest.
+    private var fileStates: [String: FileState] = [:]
+    /// Where a file waiting for the Files dialog is written, under its hash.
+    private let saves: URL
     private var fullHash: String? = nil
     private var sheetBead: BeadRoute? = nil
     /// The bead card's Ask, waiting for the open of the conversation
@@ -380,6 +384,7 @@ final class ConversationModel {
     init(
         mailroom: Mailroom,
         pictures: Pictures? = nil,
+        saves: URL = FileManager.default.temporaryDirectory,
         shrink: @escaping @Sendable (Data) async -> Data? = { downscaleForLetter($0) },
         now: @escaping @Sendable () -> Date = { Date() },
         zone: @escaping @Sendable () -> TimeZone = { .current },
@@ -390,6 +395,7 @@ final class ConversationModel {
     ) {
         self.mailroom = mailroom
         self.pictures = pictures ?? Pictures.live()
+        self.saves = saves
         self.shrink = shrink
         self.now = now
         self.zone = zone
@@ -429,7 +435,7 @@ final class ConversationModel {
                 mine: board.map { letter.from == $0.me } ?? false,
                 text: letter.text,
                 time: stamp(letter.at, now: now, zone: zone),
-                files: filesWords(others.count).map { "\($0), open it in footplate" },
+                files: others.map { ShownFile($0, state: fileStates[$0.hash]) },
                 images: images.map { file in
                     switch fetched[file.hash] {
                     case .got(let bytes): return ShownImage(hash: file.hash, name: file.name, bytes: bytes)
@@ -520,6 +526,8 @@ final class ConversationModel {
         }
         fullHash = nil
         sheetBead = nil
+        // A save that failed is told once: the rows come back at rest.
+        fileStates = [:]
         if let ask { draft(askDraft(draftText, bead: ask)) }
         // A conversation that comes back on screen reads its newest page
         // again, even when the follower's head has not changed.
@@ -1014,6 +1022,78 @@ final class ConversationModel {
             self.fetched[hash] = bytes.map { .got($0) } ?? .missed
         }
         fetching[hash] = task
+    }
+
+    /// The file `hash` of the open conversation's letters that is no image:
+    /// what a Save names. A file is named by its hash alone, so a letter
+    /// that carries one file under two names saves it under the first.
+    private func shownFile(_ hash: String) -> BlobRef? {
+        guard let yard = openedYard, let with = openedWith, with != yardRow else { return nil }
+        for letter in mergedLetters(mailroom.boards[yard]) {
+            if let file = letter.files.first(where: { $0.hash == hash && !isImage($0) }) { return file }
+        }
+        return nil
+    }
+
+    /// Save on a row: the file `hash` is asked of the yard, checked against
+    /// its hash and written as `<saves>/<hash>/<name>`, whose URL is the file
+    /// the system's Files dialog is offered. Nil where there is none: the row
+    /// then says why (`not saved: …`), unless the Save was turned away (one
+    /// goes already, or the conversation shows no such file) or its task was
+    /// cancelled (the screen leaving), which say nothing. The caller ends with
+    /// `discardSaved(hash:)`, whichever way the dialog ends.
+    func saveFile(_ hash: String) async -> URL? {
+        guard active, let yard = openedYard, let followed = mailroom.followed(yard),
+              isSHA256Hash(hash), let file = shownFile(hash),
+              !fileStates.values.contains(.fetching) else { return nil }
+        fileStates[hash] = .fetching
+        let bytes: Data?
+        do {
+            bytes = try await followed.blob(hash: hash)
+        } catch let error as ApiError {
+            return saveFailed(hash, "not saved: \(words(error))")
+        } catch {
+            return saveFailed(hash, "not saved: \(words(ApiError.down(why: "an unexpected error")))")
+        }
+        // A screen that left meanwhile wants neither the file nor its words.
+        guard !Task.isCancelled else {
+            fileStates[hash] = nil
+            return nil
+        }
+        guard let bytes else { return saveFailed(hash, fileGone) }
+        // The yard's word for a hash is no proof of it: only the file its
+        // own digest names is written.
+        guard holds(hash, bytes) else { return saveFailed(hash, fileNotIt) }
+        let root = saves
+        let written = await Task.detached { try? writeSaved(bytes, of: file, under: root) }.value
+        guard let url = written else { return saveFailed(hash, fileNotKept) }
+        if Task.isCancelled {
+            discardSaved(hash: hash)
+            fileStates[hash] = nil
+            return nil
+        }
+        fileStates[hash] = nil
+        return url
+    }
+
+    /// A save that did not come to a file: the row says why, unless the task
+    /// was cancelled, which is no failure to tell.
+    private func saveFailed(_ hash: String, _ words: String) -> URL? {
+        fileStates[hash] = Task.isCancelled ? nil : .failed(words)
+        return nil
+    }
+
+    /// The Files dialog could not take the file: the row says why.
+    func notSaved(hash: String, because error: Error) {
+        guard isSHA256Hash(hash) else { return }
+        fileStates[hash] = .failed("not saved: \(error.localizedDescription)")
+    }
+
+    /// The file `saveFile` wrote is no longer wanted: the dialog moved it
+    /// away, or was shut. Its directory goes.
+    func discardSaved(hash: String) {
+        guard isSHA256Hash(hash) else { return }
+        try? FileManager.default.removeItem(at: saves.appendingPathComponent(hash, isDirectory: true))
     }
 
     /// Asks the yard which of the ids the shown mail names are beads, of

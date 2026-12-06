@@ -20,6 +20,9 @@ import XCTest
 // cross that puts the draft back, a send that ends the recording first,
 // what a call, the background or a typed edit does to it, silence and
 // failure, and the engine opened once per tap and shut once per recording.
+// A letter's files are rows with a Save (footplate-ios-6frj): the file is
+// fetched, checked against its hash and written for the Files dialog under
+// its hash, and the row says why a save did not come to a file.
 @MainActor
 final class ConversationModelTests: XCTestCase {
     private var home: FakeFollowed!
@@ -27,33 +30,46 @@ final class ConversationModelTests: XCTestCase {
     private var model: ConversationModel!
     private var dictation: FakeDictation!
     private var timers: FakeTimers!
+    /// A directory of the test's own, with the model's saved files in its
+    /// `saves`: a model that saved into the app's temporary directory would
+    /// leave files there.
+    private var base: URL!
+    private var saves: URL { base.appendingPathComponent("saves") }
 
-    override func setUp() {
-        super.setUp()
+    override func setUp() async throws {
+        try await super.setUp()
         home = FakeFollowed()
         mailroom = Mailroom()
         mailroom.setFollowers(["": home])
         dictation = FakeDictation()
         let timers = FakeTimers()
         self.timers = timers
+        base = FileManager.default.temporaryDirectory.appendingPathComponent("conversation-\(UUID().uuidString)")
+        model = makeModel(saves: base.appendingPathComponent("saves"))
+    }
+
+    /// A model whose two bounds, the stop's wait for the final words and the
+    /// quiet time, are waits the test lets go: none ends by itself.
+    private func makeModel(saves: URL) -> ConversationModel {
         let now = parseInstant("2026-10-08T10:11:00Z")!
-        // The model's two bounds, the stop's wait for the final words and the
-        // quiet time, are waits the test lets go: none ends by itself.
-        model = ConversationModel(
-            mailroom: mailroom, now: { now }, zone: { TimeZone(secondsFromGMT: 0)! },
+        let timers = self.timers!
+        return ConversationModel(
+            mailroom: mailroom, saves: saves, now: { now }, zone: { TimeZone(secondsFromGMT: 0)! },
             dictation: dictation, finalWait: .seconds(3), quietWait: .seconds(60),
             wait: { try await timers.wait($0) }
         )
     }
 
-    override func tearDown() {
+    override func tearDown() async throws {
         model.leave()
         model = nil
+        try? FileManager.default.removeItem(at: base)
+        base = nil
         mailroom = nil
         home = nil
         dictation = nil
         timers = nil
-        super.tearDown()
+        try await super.tearDown()
     }
 
     func testCopyMessageOffersTheLettersWholeText() {
@@ -826,6 +842,167 @@ final class ConversationModelTests: XCTestCase {
         await model.dictate()
         XCTAssertEqual(dictation.begun, 4)
         XCTAssertEqual(dictation.stopped, 4)
+    }
+
+    // MARK: - A letter's files
+
+    private func file(_ bytes: Data, _ name: String, kind: String) -> BlobRef {
+        BlobRef(hash: sha256Hex(bytes), kind: kind, bytes: Int64(bytes.count), name: name)
+    }
+
+    /// Opens the conversation over one letter carrying `files`, the fake yard
+    /// holding the bytes of `held`.
+    private func openFiles(_ files: [BlobRef], held: [Data] = []) async throws {
+        for bytes in held { home.blobs[sha256Hex(bytes)] = bytes }
+        var letter = mail(1, "The figures, and the signal.")
+        letter.files = files
+        try await openConversation([letter])
+    }
+
+    /// The rows of the letter's files, as drawn.
+    private var rows: [ShownFile] { model.state.letters.first?.files ?? [] }
+
+    /// A Save fetches the file through the yard's blob call, checks its
+    /// digest and writes it as `<saves>/<hash>/<name>`, whose URL the Files
+    /// dialog is offered; a nameless file goes under its hash with its type's
+    /// extension. The dialog's end takes the file away, and only its own: a
+    /// hash that is no digest takes nothing with it.
+    func testSaveWritesTheYardsBytesUnderTheHashAndTheFilesName() async throws {
+        let video = Data((0..<4096).map { UInt8($0 % 251) })
+        let pdf = Data("%PDF-1.4 figures".utf8)
+        let movie = file(video, "signal.mp4", kind: "video/mp4")
+        let sheet = file(pdf, "", kind: "application/pdf")
+        try await openFiles([movie, sheet], held: [video, pdf])
+        let saved = await model.saveFile(movie.hash)
+        let url = try XCTUnwrap(saved)
+        XCTAssertEqual(url, saves.appendingPathComponent(movie.hash).appendingPathComponent("signal.mp4"))
+        XCTAssertEqual(try Data(contentsOf: url), video)
+        XCTAssertEqual(home.blobAsked, [movie.hash])
+        let bare = await model.saveFile(sheet.hash)
+        let nameless = try XCTUnwrap(bare)
+        XCTAssertEqual(nameless.lastPathComponent, "\(sheet.hash).pdf")
+        XCTAssertEqual(try Data(contentsOf: nameless), pdf)
+        XCTAssertEqual(rows.map(\.state), [nil, nil], "the rows are at rest once the file is written")
+        model.discardSaved(hash: "..")
+        XCTAssertTrue(FileManager.default.fileExists(atPath: url.path), "a hash that is no digest takes nothing")
+        model.discardSaved(hash: movie.hash)
+        XCTAssertFalse(FileManager.default.fileExists(atPath: url.deletingLastPathComponent().path))
+        XCTAssertTrue(FileManager.default.fileExists(atPath: nameless.path), "only the file's own directory")
+    }
+
+    /// A yard that holds no file by the hash any more answers none: the row
+    /// says so under it and nothing is written. A conversation opened again
+    /// starts at rest, and a second Save asks again.
+    func testSaveOfAFileTheYardNoLongerHoldsSaysSoAndAsksAgain() async throws {
+        let pdf = Data("%PDF-1.4 figures".utf8)
+        let sheet = file(pdf, "figures.pdf", kind: "application/pdf")
+        try await openFiles([sheet])
+        let none = await model.saveFile(sheet.hash)
+        XCTAssertNil(none)
+        XCTAssertEqual(rows.map(\.state), [.failed("not saved: the yard no longer holds this file")])
+        XCTAssertFalse(FileManager.default.fileExists(atPath: saves.path), "nothing is written")
+        model.leave()
+        model.open(yard: "", with: "yardmaster")
+        try await waitFor("the letter") { [model] in model?.state.letters.count == 1 }
+        XCTAssertEqual(rows.map(\.state), [nil], "a conversation opened again starts at rest")
+        home.blobs[sheet.hash] = pdf
+        let saved = await model.saveFile(sheet.hash)
+        XCTAssertNotNil(saved)
+        XCTAssertEqual(home.blobAsked, [sheet.hash, sheet.hash])
+        XCTAssertEqual(rows.map(\.state), [nil])
+    }
+
+    /// The yard's answer is no proof of its hash: bytes the digest does not
+    /// name are refused and nothing is written.
+    func testSaveRefusesBytesTheHashDoesNotName() async throws {
+        let sheet = file(Data("%PDF-1.4 figures".utf8), "figures.pdf", kind: "application/pdf")
+        try await openFiles([sheet])
+        home.blobs[sheet.hash] = Data("%PDF-1.4 another".utf8)
+        let refused = await model.saveFile(sheet.hash)
+        XCTAssertNil(refused)
+        XCTAssertEqual(rows.map(\.state), [.failed("not saved: what the yard sent is not this file")])
+        XCTAssertFalse(FileManager.default.fileExists(atPath: saves.path), "nothing is written")
+    }
+
+    /// An error the yard's call answers is the row's words, in the app's own
+    /// for it; the Files dialog's refusal is said the same way.
+    func testSaveSaysTheErrorTheYardAnsweredAndTheDialogs() async throws {
+        let sheet = file(Data("%PDF-1.4 figures".utf8), "figures.pdf", kind: "application/pdf")
+        try await openFiles([sheet])
+        home.blobRefuse = ApiError.away
+        let away = await model.saveFile(sheet.hash)
+        XCTAssertNil(away)
+        XCTAssertEqual(rows.map(\.state), [.failed("not saved: The yard is away: the edge cannot reach it.")])
+        let full = CocoaError(.fileWriteOutOfSpace)
+        model.notSaved(hash: sheet.hash, because: full)
+        XCTAssertEqual(rows.map(\.state), [.failed("not saved: \(full.localizedDescription)")])
+        model.notSaved(hash: "..", because: full)
+        XCTAssertEqual(rows.count, 1, "a hash that is no digest names no row")
+    }
+
+    /// A phone that cannot write the file says so, and holds none.
+    func testSaveSaysThePhoneCouldNotKeepAFileItCouldNotWrite() async throws {
+        let pdf = Data("%PDF-1.4 figures".utf8)
+        let sheet = file(pdf, "figures.pdf", kind: "application/pdf")
+        try await openFiles([sheet], held: [pdf])
+        // A file where the saves' directory is wanted.
+        try FileManager.default.createDirectory(at: base, withIntermediateDirectories: true)
+        let blocker = base.appendingPathComponent("blocker")
+        try Data("not a directory".utf8).write(to: blocker)
+        let stuck = makeModel(saves: blocker)
+        stuck.open(yard: "", with: "yardmaster")
+        defer { stuck.leave() }
+        try await waitFor("the letter") { stuck.state.letters.count == 1 }
+        let none = await stuck.saveFile(sheet.hash)
+        XCTAssertNil(none)
+        XCTAssertEqual(stuck.state.letters[0].files.map(\.state), [.failed("not saved: this phone could not keep the file")])
+    }
+
+    /// One save goes at a time: while a file is fetched its row is fetching
+    /// and a Save on another asks nothing. A screen that leaves meanwhile
+    /// (the task cancelled) leaves every row at rest, with no words and no
+    /// file, and the next Save goes.
+    func testOneSaveGoesAtATimeAndACancelledOneLeavesNothing() async throws {
+        let video = Data((0..<4096).map { UInt8($0 % 251) })
+        let pdf = Data("%PDF-1.4 figures".utf8)
+        let movie = file(video, "signal.mp4", kind: "video/mp4")
+        let sheet = file(pdf, "figures.pdf", kind: "application/pdf")
+        try await openFiles([movie, sheet], held: [video, pdf])
+        home.holdNextBlob = true
+        let first = Task { await model.saveFile(movie.hash) }
+        try await waitFor("the fetch") { [home] in home?.blobHeld == true }
+        XCTAssertEqual(rows.map(\.state), [.fetching, nil])
+        let second = await model.saveFile(sheet.hash)
+        XCTAssertNil(second)
+        XCTAssertEqual(home.blobAsked, [movie.hash], "a Save while another goes asks nothing")
+        XCTAssertEqual(rows.map(\.state), [.fetching, nil])
+        first.cancel()
+        home.releaseBlob(video)
+        let cancelled = await first.value
+        XCTAssertNil(cancelled)
+        XCTAssertEqual(rows.map(\.state), [nil, nil], "a cancel is no failure to tell")
+        XCTAssertFalse(FileManager.default.fileExists(atPath: saves.path), "and writes nothing")
+        let next = await model.saveFile(sheet.hash)
+        XCTAssertNotNil(next)
+    }
+
+    /// A Save names a file the conversation shows that is no picture: a
+    /// picture (drawn, not saved), a hash no letter carries and a hash that
+    /// is no digest ask the yard nothing and say nothing.
+    func testSaveKnowsOnlyTheFilesTheConversationShows() async throws {
+        let png = Data([0x89, 0x50, 0x4E, 0x47, 0x0D, 0x0A, 0x1A, 0x0A, 1])
+        let picture = file(png, "shed.png", kind: "image/png")
+        let sheet = file(Data("%PDF-1.4 figures".utf8), "figures.pdf", kind: "application/pdf")
+        try await openFiles([picture, sheet], held: [png])
+        try await waitFor("the picture") { [model] in model?.state.letters.first?.images.first?.bytes != nil }
+        let drawn = home.blobAsked
+        for hash in [picture.hash, sha256Hex(Data("none".utf8)), "../x", ""] {
+            let none = await model.saveFile(hash)
+            XCTAssertNil(none, hash)
+        }
+        XCTAssertEqual(home.blobAsked, drawn)
+        XCTAssertEqual(rows.map(\.state), [nil])
+        XCTAssertFalse(FileManager.default.fileExists(atPath: saves.path))
     }
 
     // MARK: - Helpers

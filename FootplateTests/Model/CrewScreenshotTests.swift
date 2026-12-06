@@ -424,6 +424,65 @@ final class CrewScreenshotTests: XCTestCase {
         conversation.leave()
     }
 
+    /// A letter's files are rows (footplate-ios-6frj): the crew's letter that
+    /// carries `signal.mp4` and `figures.pdf` has a row each, of its name and
+    /// size with a Save, and the person's own that carries `notes.txt` has
+    /// its row inside the bubble. A Save under way says Fetching… on its row
+    /// and the Save of every other waits; one the yard cannot answer says why
+    /// under its row, and the others stand at rest.
+    func testALetterCarryingFilesDrawsARowEachWithSave() async throws {
+        let scene = try XCTUnwrap(
+            UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }.first,
+            "no window scene to render in"
+        )
+        let video = BlobRef(hash: sha256Hex(Data("signal".utf8)), kind: "video/mp4", bytes: 2_990_000, name: "signal.mp4")
+        let sheet = BlobRef(hash: sha256Hex(Data("figures".utf8)), kind: "application/pdf", bytes: 900, name: "figures.pdf")
+        let notes = BlobRef(hash: sha256Hex(Data("notes".utf8)), kind: "text/plain", bytes: 1300, name: "notes.txt")
+        var yard: FakeFollowed?
+        let (conversation, line) = try await openConversation([
+            Letter(seq: 13, at: "2026-10-08T09:30:00Z", from: "yardmaster", to: "jo", text: "The signal is recorded, with the figures that go with it.", files: [video, sheet]),
+            Letter(seq: 14, at: "2026-10-08T09:32:00Z", from: "jo", to: "yardmaster", text: "Thanks. My notes on it.", files: [notes]),
+        ], prepare: { yard = $0 })
+        let fake = try XCTUnwrap(yard)
+        XCTAssertEqual(conversation.state.letters.map { $0.files.map(\.words) }, [
+            ["signal.mp4, 2.9 MiB", "figures.pdf, 900 bytes"], ["notes.txt, 1 KiB"],
+        ])
+        let dir = try shotsDirectory()
+        let window = try await renderWindow(
+            ConversationScreen(model: conversation, line: line, yard: "", with: "yardmaster"),
+            scene: scene, to: dir.appendingPathComponent("conversation-files.png")
+        )
+        defer { window.isHidden = true }
+        try await shootAppearances(of: window, named: "conversation-files", in: dir)
+        // The video is being fetched: its row says so, and no Save goes.
+        fake.holdNextBlob = true
+        let saving = Task { await conversation.saveFile(video.hash) }
+        let held = ContinuousClock.now + .seconds(10)
+        while !fake.blobHeld, ContinuousClock.now <= held {
+            try await Task.sleep(for: .milliseconds(10))
+        }
+        XCTAssertEqual(conversation.state.letters[0].files.map(\.state), [.fetching, nil])
+        try await shootAppearances(of: window, named: "conversation-files-fetching", in: dir)
+        // The yard holds no such file any more: the words stand under its row.
+        fake.releaseBlob(nil)
+        let none = await saving.value
+        XCTAssertNil(none)
+        XCTAssertEqual(
+            conversation.state.letters[0].files.map(\.state),
+            [.failed("not saved: the yard no longer holds this file"), nil]
+        )
+        try await shootAppearances(of: window, named: "conversation-files-failed", in: dir)
+        // At an accessibility text size a row's words and its Save share the
+        // line as they can, and the reason under the row wraps.
+        let large = try await renderWindow(
+            ConversationScreen(model: conversation, line: line, yard: "", with: "yardmaster")
+                .environment(\.dynamicTypeSize, .accessibility2),
+            scene: scene, to: dir.appendingPathComponent("conversation-files-ax.png")
+        )
+        defer { large.isHidden = true }
+        conversation.leave()
+    }
+
     /// The crew's letter is the width of the conversation on no surface,
     /// and the person's own is a bubble at the right, short of the left
     /// edge (footplate-ios-qzxm); each is drawn by its Markdown, and a
@@ -478,8 +537,11 @@ final class CrewScreenshotTests: XCTestCase {
     }
 
     /// A conversation with the yardmaster holding `letters`, open and read,
-    /// on a board that holds `moreAsks` open beside the fixture's own.
-    private func openConversation(_ letters: [Letter], moreAsks: [OpenAsk] = []) async throws -> (ConversationModel, LineModel) {
+    /// on a board that holds `moreAsks` open beside the fixture's own;
+    /// `prepare` is handed the fake yard before the conversation opens.
+    private func openConversation(
+        _ letters: [Letter], moreAsks: [OpenAsk] = [], prepare: (FakeFollowed) -> Void = { _ in }
+    ) async throws -> (ConversationModel, LineModel) {
         let fake = FakeYard()
         let records = Records(secret: MemoryShelf(), plain: MemoryShelf(), origin: fake.origin)
         records.keepSession(account: fake.email, session: fake.session())
@@ -499,6 +561,7 @@ final class CrewScreenshotTests: XCTestCase {
         // The yard knows no bead by the id-shaped words of a message
         // (read-only, ORGNAME-ACCOUNTNAME), as a real yard says.
         home.beadRefuse = ApiError.refused(code: "no_bead", message: "no such bead")
+        prepare(home)
         let conversation = ConversationModel(mailroom: mailroom, now: { now }, zone: { TimeZone(secondsFromGMT: 0)! })
         let line = LineModel(
             followers: { ["": home] }, records: records, pairer: Pairer(edge: try fake.edge(), records: records),
