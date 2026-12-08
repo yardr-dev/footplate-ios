@@ -549,10 +549,10 @@ final class LineModel {
         guard let board, openedYard == route.yard else { return nil }
         let me = followers()[route.yard]?.state.loaded?.me.user ?? ""
         // A yard of its own serves its pages itself, at its own
-        // address, with no yard named: the handle is the edge's own
-        // yard's alone.
+        // address, with no yard named (nil): the handle is the edge's
+        // own yard's alone.
         let direct = isDirect(route.yard)
-        let webYard = direct ? "" : route.yard
+        let webYard: String? = direct ? nil : route.yard
         let handle = direct ? "" : (records.kept.account?.handle ?? "")
         var card = beadCard(
             board: board, me: me, now: now(), origin: origins(route.yard),
@@ -605,8 +605,8 @@ final class LineModel {
             handle = direct ? "" : (records.kept.account?.handle ?? "")
         }
         guard let latest = card(for: route) else { return nil }
-        let link = webViewUrl(origin: origins(route.yard), yard: direct ? "" : route.yard, handle: handle, bead: latest.bead.id)
-        guard let url = URL(string: link) else {
+        let link = webViewUrl(origin: origins(route.yard), yard: direct ? nil : route.yard, handle: handle, bead: latest.bead.id)
+        guard !link.isEmpty, let url = URL(string: link) else {
             webViewError = "Could not open the web view: the address is invalid."
             return nil
         }
@@ -1231,7 +1231,7 @@ func beadCard(
     me: String,
     now: Date,
     origin: String,
-    yard: String,
+    yard: String?,
     handle: String,
     id: String
 ) -> BeadCard? {
@@ -1295,7 +1295,7 @@ func beadCard(
 /// opened from mail stands on the `Bead` call's read, with no line.
 /// The title and the stage are the read's, empty where it has not
 /// answered yet.
-func closedCard(read: Bead?, id: String, origin: String, yard: String, handle: String) -> BeadCard {
+func closedCard(read: Bead?, id: String, origin: String, yard: String?, handle: String) -> BeadCard {
     let stage = read?.stage ?? ""
     return BeadCard(
         bead: StationBead(id: id, title: read?.title ?? ""),
@@ -1314,23 +1314,46 @@ func cardHead(line: String, stage: String, bead: StationBead) -> String {
     return words.joined(separator: " · ")
 }
 
-/// The yard's web view URL for one bead: the edge serves the yard's
-/// pages, `?yard=` picking the yard (edge.md), and a bead's page is
-/// `/beads/<id>` (web.md). The parameter is always sent: without it the
-/// edge serves the yard its browser's `edge_yard` cookie names, which an
-/// earlier visit to a named yard left, and only a browser with no cookie
-/// gets the account's own. The account's own yard, named `""`, is named
-/// by the account's `handle`, as the edge takes it. A session kept
-/// before the handle was resolves it before the card opens this link.
-/// A yard of its own serves its pages itself, at its own address, with
+/// The yard's web view URL for one bead: the edge serves a yard's pages
+/// under `/y/<name>/` (edge.md), the name in the path being the yard, so
+/// the link names its yard whichever yard the browser opened last, and a
+/// bead's page is `/beads/<id>` (web.md) under it. The edge keeps its
+/// root form for clients from before the path, until it takes it out: a
+/// page at the root, its yard named by a `yard` query that sets the
+/// `edge_yard` cookie; nothing here writes it. The account's own yard,
+/// named `""`, is named by the account's `handle`, as the edge takes it.
+/// A session saved before the app kept handles resolves its handle before
+/// the card opens this link; the card holds the edge's front door,
+/// `<origin>/`,
+/// until then, and that sends a browser to the yard its `edge_yard`
+/// cookie names, or to the handle's yard if it has no cookie, so a tap
+/// never opens it. A yard of another account, one
+/// the account is a member of (`owner/yard`), has no address: the edge's
+/// web view is its owner's alone, and its card draws no link. A yard of
+/// its own, `yard` nil, serves its pages itself, at its own address, with
 /// no yard named. A yard with no address has no pages: the demo yard's,
-/// and its card draws no link. The id arrives from the yard: it stays
-/// one path segment whatever it holds, never the URL's shape.
-func webViewUrl(origin: String, yard: String, handle: String, bead: String) -> String {
+/// and its card draws no link. The id arrives from the yard and is
+/// escaped as one path segment; a dot-only segment has no link because
+/// browsers fold it before sending the request.
+func webViewUrl(origin: String, yard: String?, handle: String, bead: String) -> String {
     if origin.isEmpty { return "" }
-    let page = "\(origin)/beads/\(urlEscaped(bead))"
+    guard let beadSegment = webPathSegment(bead) else { return "" }
+    guard let yard else { return "\(origin)/beads/\(beadSegment)" }
+    if memberYard(yard) != nil { return "" }
     let name = yard.isEmpty ? handle : yard
-    return name.isEmpty ? page : "\(page)?yard=\(urlEscaped(name))"
+    guard !name.isEmpty else { return "\(origin)/" }
+    guard let yardSegment = webPathSegment(name) else { return "" }
+    return "\(origin)/y/\(yardSegment)/beads/\(beadSegment)"
+}
+
+/// A browser folds literal or percent-encoded `.` and `..` path segments
+/// before sending a request, so they cannot name a yard or bead at this
+/// path. Leave those links empty instead of letting a name escape its
+/// `/y/` or `/beads/` position; other selector validation belongs to the
+/// edge.
+private func webPathSegment(_ text: String) -> String? {
+    guard text != ".", text != ".." else { return nil }
+    return urlEscaped(text)
 }
 
 /// Percent-encoded but for the unreserved characters of RFC 3986.

@@ -485,7 +485,7 @@ final class LineModelTests: XCTestCase {
             ]
         )
         XCTAssertEqual(card.head, "yard · default · merged")
-        XCTAssertEqual(card.webView, "https://edge.example/beads/yd-points?yard=jo")
+        XCTAssertEqual(card.webView, "https://edge.example/y/jo/beads/yd-points")
         XCTAssertEqual(card.details.labels, ["kind:fix"])
         XCTAssertEqual(card.details.body, "The points are oiled.")
         XCTAssertEqual(card.details.notes, [CardNote(author: "mckean", at: "09:45", text: "Oiled.")])
@@ -734,21 +734,24 @@ final class LineModelTests: XCTestCase {
         XCTAssertEqual(card.bead.stay, "41m")
         XCTAssertEqual(workerWords(card.bead), "train-new · 41m")
         XCTAssertEqual(beadMeta(card.bead), "expected 11–25m")
-        // The account's own yard is named by its handle, so a cookie an
-        // earlier named-yard visit left in the browser picks nothing.
-        XCTAssertEqual(card.webView, "https://edge.example/beads/yd-train?yard=jo")
+        // The account's own yard is named by its handle in the path, so
+        // the link names its yard whichever yard the browser opened last.
+        XCTAssertEqual(card.webView, "https://edge.example/y/jo/beads/yd-train")
 
         // An account saved before handles were kept resolves its handle
-        // with the current session before opening the own-yard page.
+        // with the current session before opening the own-yard page. Its
+        // card holds the edge's front door until then, which follows the
+        // browser's cookie to some yard, so a tap does not open it.
         let legacySession = fake.session()
         records.keepSession(account: "jo@example.com", session: legacySession)
+        XCTAssertEqual(model.card(for: route)?.webView, "https://edge.example/")
         fake.next(
             "/kratos/sessions/whoami",
             .json(200, #"{"identity":{"traits":{"handle":"jo"}}}"#)
         )
         let maybeResolved = await model.webViewURL(for: route)
         let resolved = try XCTUnwrap(maybeResolved)
-        XCTAssertEqual(resolved.absoluteString, "https://edge.example/beads/yd-train?yard=jo")
+        XCTAssertEqual(resolved.absoluteString, "https://edge.example/y/jo/beads/yd-train")
         XCTAssertEqual(records.kept.account?.handle, "jo")
         let whoami = fake.taken()
         XCTAssertEqual(whoami.method, "GET")
@@ -779,7 +782,7 @@ final class LineModelTests: XCTestCase {
         model.open(yard: "laptop")
         try await waitRead()
         let named = try XCTUnwrap(model.card(for: BeadRoute(yard: "laptop", bead: "yd-train")))
-        XCTAssertEqual(named.webView, "https://edge.example/beads/yd-train?yard=laptop")
+        XCTAssertEqual(named.webView, "https://edge.example/y/laptop/beads/yd-train")
 
         // If an older session cannot identify its handle, do not open an
         // own-yard link that would silently follow a stale browser cookie.
@@ -834,7 +837,7 @@ final class LineModelTests: XCTestCase {
         XCTAssertEqual(unread.stage, "")
         XCTAssertTrue(unread.stages.isEmpty)
         XCTAssertEqual(unread.head, "No line")
-        XCTAssertEqual(unread.webView, "https://edge.example/beads/yd-old?yard=jo")
+        XCTAssertEqual(unread.webView, "https://edge.example/y/jo/beads/yd-old")
         // The title and the stage are the read's.
         let read = closedCard(
             read: Bead(id: "yd-old", title: "Old bead", stage: "merged"),
@@ -872,7 +875,7 @@ final class LineModelTests: XCTestCase {
         XCTAssertEqual(card.details.labels, ["kind:feat"])
         XCTAssertEqual(card.details.notes, [CardNote(author: "yardmaster", at: "09:45", text: "landed")])
         // A named yard is named as itself.
-        XCTAssertEqual(card.webView, "https://edge.example/beads/yd-old?yard=laptop")
+        XCTAssertEqual(card.webView, "https://edge.example/y/laptop/beads/yd-old")
         // The next board reads hold no yd-old either, and the card
         // stays; a board bead's card still leaves with the board.
         model.openBead("yd-gate")
@@ -924,7 +927,7 @@ final class LineModelTests: XCTestCase {
         XCTAssertEqual(refused.bead.title, "Release train")
         XCTAssertEqual(refused.head, "yard · default · new for 41m · expected 11–25m")
         let link = await model.webViewURL(for: route)
-        XCTAssertEqual(link?.absoluteString, "https://edge.example/beads/yd-train?yard=jo")
+        XCTAssertEqual(link?.absoluteString, "https://edge.example/y/jo/beads/yd-train")
         XCTAssertNil(model.webViewError)
 
         // A pull reads the board and the bead again, and clears it.
@@ -1015,7 +1018,7 @@ final class LineModelTests: XCTestCase {
         XCTAssertEqual(held.bead.remark, "held by yardmaster")
         XCTAssertFalse(held.bead.waitsSeat)
         // A named yard keeps its name whatever the account's handle.
-        XCTAssertEqual(held.webView, "https://edge.example/beads/yd-fence?yard=north")
+        XCTAssertEqual(held.webView, "https://edge.example/y/north/beads/yd-fence")
         // No line: the same, and no depot to name.
         let bare = try XCTUnwrap(
             beadCard(board: board(), me: "jo", now: now, origin: "https://edge.example", yard: "", handle: "jo", id: "yd-crm")
@@ -1025,17 +1028,26 @@ final class LineModelTests: XCTestCase {
         XCTAssertEqual(bare.stages, [])
         XCTAssertEqual(bare.head, "No line")
         // The account's own yard is named by its handle, on a line or off.
-        XCTAssertEqual(bare.webView, "https://edge.example/beads/yd-crm?yard=jo")
+        XCTAssertEqual(bare.webView, "https://edge.example/y/jo/beads/yd-crm")
         let onLine = try XCTUnwrap(
             beadCard(board: board(), me: "jo", now: now, origin: "https://edge.example", yard: "", handle: "jo", id: "yd-train")
         )
-        XCTAssertEqual(onLine.webView, "https://edge.example/beads/yd-train?yard=jo")
-        // The pure card builder has no network access; the interactive
-        // model resolves a missing handle before opening the link above.
+        XCTAssertEqual(onLine.webView, "https://edge.example/y/jo/beads/yd-train")
+        // The pure card builder has no network access: with no handle it
+        // holds the edge's front door, and the interactive model resolves
+        // the handle before it opens a link.
         let unnamed = try XCTUnwrap(
             beadCard(board: board(), me: "jo", now: now, origin: "https://edge.example", yard: "", handle: "", id: "yd-crm")
         )
-        XCTAssertEqual(unnamed.webView, "https://edge.example/beads/yd-crm")
+        XCTAssertEqual(unnamed.webView, "https://edge.example/")
+        // A yard of another account the account is a member of has no web
+        // view at the edge: its card stands as any, and draws no link.
+        let member = try XCTUnwrap(
+            beadCard(board: board(), me: "jo", now: now, origin: "https://edge.example", yard: "mia/north", handle: "jo", id: "yd-fence")
+        )
+        XCTAssertEqual(member.line, "yard · Elsewhere")
+        XCTAssertEqual(member.bead.remark, "held by yardmaster")
+        XCTAssertEqual(member.webView, "")
         // The board holds no such bead.
         XCTAssertNil(beadCard(board: board(), me: "jo", now: now, origin: "https://edge.example", yard: "", handle: "jo", id: "yd-nope"))
         XCTAssertNil(beadCard(board: Flows(), me: "jo", now: now, origin: "https://edge.example", yard: "", handle: "jo", id: "yd-crm"))
@@ -1058,41 +1070,76 @@ final class LineModelTests: XCTestCase {
     }
 
     func testABeadIdNeverShapesItsWebViewUrl() throws {
+        // A yard behind the edge is one path segment under /y/.
         XCTAssertEqual(
             webViewUrl(origin: "https://edge.example", yard: "a+b", handle: "jo", bead: "yd-gate"),
-            "https://edge.example/beads/yd-gate?yard=a%2Bb"
+            "https://edge.example/y/a%2Bb/beads/yd-gate"
         )
         // The id arrives from the yard: slashes, queries and fragments in
-        // it stay one path segment, never the URL's shape, and the one
-        // parameter is the own yard's handle.
+        // it stay one path segment, never the URL's shape, and the own
+        // yard is its handle in the path, with no query beside it.
         let hostile = webViewUrl(origin: "https://edge.example", yard: "", handle: "jo", bead: "yd-../../x?yard=other#frag")
-        XCTAssertEqual(hostile, "https://edge.example/beads/yd-..%2F..%2Fx%3Fyard%3Dother%23frag?yard=jo")
+        XCTAssertEqual(hostile, "https://edge.example/y/jo/beads/yd-..%2F..%2Fx%3Fyard%3Dother%23frag")
         let parts = try XCTUnwrap(URLComponents(string: hostile))
         XCTAssertEqual(parts.host, "edge.example")
-        XCTAssertEqual(parts.percentEncodedPath.split(separator: "/").map(String.init), ["beads", "yd-..%2F..%2Fx%3Fyard%3Dother%23frag"])
-        XCTAssertEqual(parts.queryItems, [URLQueryItem(name: "yard", value: "jo")])
+        XCTAssertEqual(
+            parts.percentEncodedPath.split(separator: "/").map(String.init),
+            ["y", "jo", "beads", "yd-..%2F..%2Fx%3Fyard%3Dother%23frag"]
+        )
+        XCTAssertNil(parts.query)
         XCTAssertNil(parts.fragment)
-        // The pure URL helper adds no yard parameter when no handle is
-        // supplied; LineModel resolves it before an interactive open.
-        let unnamed = webViewUrl(origin: "https://edge.example", yard: "", handle: "", bead: "yd-../../x?yard=other#frag")
-        XCTAssertEqual(unnamed, "https://edge.example/beads/yd-..%2F..%2Fx%3Fyard%3Dother%23frag")
-        let unnamedParts = try XCTUnwrap(URLComponents(string: unnamed))
-        XCTAssertNil(unnamedParts.query)
-        XCTAssertNil(unnamedParts.fragment)
+        // The same for a yard of its own, which names no yard.
+        XCTAssertEqual(
+            webViewUrl(origin: "https://yard.example.net", yard: nil, handle: "jo", bead: "yd-../../x?yard=other#frag"),
+            "https://yard.example.net/beads/yd-..%2F..%2Fx%3Fyard%3Dother%23frag"
+        )
+        // With no handle the own yard has no name to put in the path: the
+        // edge's front door, whatever the id. LineModel resolves the
+        // handle before an interactive open.
+        XCTAssertEqual(
+            webViewUrl(origin: "https://edge.example", yard: "", handle: "", bead: "yd-../../x?yard=other#frag"),
+            "https://edge.example/"
+        )
         XCTAssertEqual(
             webViewUrl(origin: "https://edge.example", yard: "north", handle: "jo", bead: "a b"),
-            "https://edge.example/beads/a%20b?yard=north"
+            "https://edge.example/y/north/beads/a%20b"
         )
         // What is not ASCII is percent-encoded as UTF-8, and the yard's
-        // name, the handle too, is a value as the id is a segment.
+        // name, the handle too, is a segment as the id is: an `&`, an `=`
+        // or a `/` in it is the name's, never the URL's shape.
         XCTAssertEqual(
             webViewUrl(origin: "https://edge.example", yard: "café&x=1", handle: "jo", bead: "yd-é"),
-            "https://edge.example/beads/yd-%C3%A9?yard=caf%C3%A9%26x%3D1"
+            "https://edge.example/y/caf%C3%A9%26x%3D1/beads/yd-%C3%A9"
         )
         XCTAssertEqual(
             webViewUrl(origin: "https://edge.example", yard: "", handle: "jo&x=1", bead: "yd-é"),
-            "https://edge.example/beads/yd-%C3%A9?yard=jo%26x%3D1"
+            "https://edge.example/y/jo%26x%3D1/beads/yd-%C3%A9"
         )
+        XCTAssertEqual(
+            webViewUrl(origin: "https://edge.example", yard: "a/b/c", handle: "jo", bead: "yd-gate"),
+            "https://edge.example/y/a%2Fb%2Fc/beads/yd-gate"
+        )
+        XCTAssertEqual(
+            webViewUrl(origin: "https://edge.example", yard: "", handle: "jo/x", bead: "yd-gate"),
+            "https://edge.example/y/jo%2Fx/beads/yd-gate"
+        )
+        // A yard of its own serves its pages itself, at its own address,
+        // and the handle is none of its name.
+        XCTAssertEqual(
+            webViewUrl(origin: "https://yard.example.net", yard: nil, handle: "jo", bead: "yd-train"),
+            "https://yard.example.net/beads/yd-train"
+        )
+        // Browsers fold dot-only path segments before sending the
+        // request; do not let one escape the yard or bead position.
+        XCTAssertEqual(webViewUrl(origin: "https://edge.example", yard: ".", handle: "jo", bead: "yd-gate"), "")
+        XCTAssertEqual(webViewUrl(origin: "https://edge.example", yard: "..", handle: "jo", bead: "yd-gate"), "")
+        XCTAssertEqual(webViewUrl(origin: "https://edge.example", yard: "", handle: "..", bead: "yd-gate"), "")
+        XCTAssertEqual(webViewUrl(origin: "https://edge.example", yard: "north", handle: "jo", bead: ".."), "")
+        XCTAssertEqual(webViewUrl(origin: "https://yard.example.net", yard: nil, handle: "jo", bead: "."), "")
+        // A yard of another account, `owner/yard`, has no address at the
+        // edge, whose web view is its owner's alone: no link at all, so
+        // its card draws none.
+        XCTAssertEqual(webViewUrl(origin: "https://edge.example", yard: "owner/yard", handle: "jo", bead: "yd-gate"), "")
         // A yard with no address has no pages, the demo yard's among
         // them: no link at all, so its card draws none.
         XCTAssertEqual(webViewUrl(origin: "", yard: "demo", handle: "", bead: "yd-4k2m"), "")

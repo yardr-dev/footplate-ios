@@ -99,7 +99,9 @@ go all the same and the screen says the session was not ended.
 
 A bead opened from the lines place shows what the yard holds of it, its
 labels, description and notes, with its page in the web view one tap away
-for the rest. A note that carries pictures draws them under its words, on the
+for the rest; a yard the account is only a member of has none, the edge's
+web view being its owner's alone.
+A note that carries pictures draws them under its words, on the
 bead's card and in a decision's details alike, and a tap opens one full
 screen; its pages and other files are told by name. A bead's card whose notes
 carry any picture has a Media row under its labels, Media · 3 for three, which

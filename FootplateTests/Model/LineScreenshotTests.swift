@@ -13,10 +13,11 @@ import XCTest
 // over two notes: its Media row, the Media grid and a picture opened full
 // size. One depot's line with a stage file, a group prompt and a crew
 // prompt opened behind their Reads and the unreadable prompt's error in
-// its text's place, the refused line, and a route map's toolbar entry
-// with a long depot name. Hand-run for the
-// bead note; the gate runs it too, and it only asserts that the screens
-// render non-empty at phone size. The PNGs land in
+// its text's place, the refused line, a route map's toolbar entry
+// with a long depot name, and the card of a yard of another account's,
+// which has no web view at the edge and draws no Open in web view.
+// Hand-run for the bead note; the gate runs it too, and it only asserts
+// that the screens render non-empty at phone size. The PNGs land in
 // `TEST_RUNNER_LINE_SHOTS_DIR`, or the temporary directory's `line-shots`
 // where that names none.
 @MainActor
@@ -38,6 +39,7 @@ final class LineScreenshotTests: XCTestCase {
         let nav = Nav(place: .lines)
         let home = FakeFollowed()
         let laptop = FakeFollowed()
+        let member = FakeFollowed()
         let mailroom = Mailroom()
         mailroom.setFollowers(["": home, "laptop": laptop])
         let now = parseInstant("2026-10-08T12:00:00Z")!
@@ -58,7 +60,7 @@ final class LineScreenshotTests: XCTestCase {
         let picturesDir = FileManager.default.temporaryDirectory.appendingPathComponent("note-pictures-\(UUID().uuidString)")
         defer { try? FileManager.default.removeItem(at: picturesDir) }
         let line = LineModel(
-            followers: { ["": home, "laptop": laptop] }, records: records, pairer: pairer, nav: nav,
+            followers: { ["": home, "laptop": laptop, "mia/south": member] }, records: records, pairer: pairer, nav: nav,
             conversation: conversation, notePictures: NotePictures(pictures: Pictures(directory: picturesDir)),
             origins: { _ in fake.origin }, now: { now },
             zone: { TimeZone(secondsFromGMT: 0)! }
@@ -246,6 +248,34 @@ final class LineScreenshotTests: XCTestCase {
         let longMap = try XCTUnwrap(line.routeMap(for: longRoute))
         XCTAssertEqual(longMap.title, "footplate-ios · default")
         try await render(NavigationStack { RouteMapScreen(model: line, route: longRoute) }, scene: scene, to: dir.appendingPathComponent("route-map-long-depot.png"))
+        // A yard of another account, one the account is a member of, is
+        // named by its owner and its own name. The edge's web view is its
+        // owner's alone, so its card stands as any, with its Ask, and
+        // draws no Open in web view. Drawn whole, as the markdown card
+        // above is, so the foot of the card shows where the button of
+        // that one stands.
+        member.up(loaded())
+        member.board = try cannedBoard()
+        member.beads["yd-train"] = trainBead()
+        line.open(yard: "mia/south")
+        let memberDeadline = ContinuousClock.now + .seconds(10)
+        while !line.state.read, ContinuousClock.now <= memberDeadline {
+            try await Task.sleep(for: .milliseconds(10))
+        }
+        let memberRoute = BeadRoute(yard: "mia/south", bead: "yd-train")
+        line.openBead("yd-train")
+        while line.card(for: memberRoute)?.details.read != true, ContinuousClock.now <= memberDeadline {
+            try await Task.sleep(for: .milliseconds(10))
+        }
+        let memberCard = try XCTUnwrap(line.card(for: memberRoute))
+        XCTAssertTrue(memberCard.details.read)
+        XCTAssertEqual(memberCard.webView, "")
+        let memberWindow = try await renderWindow(
+            NavigationStack { BeadCardScreen(model: line, route: memberRoute) },
+            scene: scene, to: dir.appendingPathComponent("bead-card-member.png"), height: 1800
+        )
+        memberWindow.isHidden = true
+        try await Task.sleep(for: .milliseconds(200))
         line.leave()
     }
 
