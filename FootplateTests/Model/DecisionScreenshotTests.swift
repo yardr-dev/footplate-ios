@@ -19,6 +19,8 @@ import XCTest
 // drawn marked.
 // A pairing card says the door its approval crosses, approving it shows the
 // QR screen of the pairing it opened, and End ends it (yardr-6maq 3.4).
+// An ask's default stays with these decision screens: its open and taken
+// cards, Change, and the two quiet groups, in dark and light.
 // Hand-run for the bead note; the gate runs it too, and it only
 // asserts that each
 // screen renders non-empty at phone size. PNGs land in
@@ -242,6 +244,152 @@ final class DecisionScreenshotTests: XCTestCase {
         )
         decision.closeText()
         decision.leave()
+        try await renderDefaultScreens()
+    }
+
+    // An ask's default in the dark and the light looks (footplate-ios-zyqf):
+    // the open card with what the yard takes under its options and `default`
+    // beside `recommended`, the card the yard took with Change, Change opened
+    // with the standing pick chosen, the card on a closed bead, and the list
+    // with its two quiet groups under a card that waits. Hand-run for the bead
+    // note; the gate runs it too, and it asserts what each screen is made of
+    // and that each renders. PNGs land in `TEST_RUNNER_DECISION_SHOTS_DIR`.
+    private func renderDefaultScreens() async throws {
+        let scene = try XCTUnwrap(
+            UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }.first,
+            "no window scene to render in"
+        )
+        let fake = FakeYard()
+        let records = Records(secret: MemoryShelf(), plain: MemoryShelf(), origin: fake.origin)
+        records.keepSession(account: fake.email, session: fake.session())
+        records.keepYard(PairedYard(name: "", yard: "south", user: "jo", device: "phone", token: "yardr-dev-south-1"))
+        records.noteNotificationsAsked()
+        let nav = Nav(place: .decide)
+        let home = FakeFollowed()
+        let mailroom = Mailroom()
+        mailroom.setFollowers(["": home])
+        let now = parseInstant("2026-10-08T11:30:00Z")!
+        let zone = TimeZone(secondsFromGMT: 0)!
+        let inbox = InboxModel(
+            pairer: Pairer(edge: try fake.edge(), records: records),
+            records: records, followers: { ["": home] }, mailroom: mailroom, nav: nav, now: { now }, zone: { zone }
+        )
+        let options = [
+            AskOption(label: "Red", consequence: "as loud as a fault"),
+            AskOption(label: "Amber", consequence: "late, and not broken"),
+            AskOption(label: "You decide", consequence: "leave it to yardmaster"),
+        ]
+        let held = BeadAsk(
+            ask: 12, question: "Hold the release train until the links move?", context: ["The train leaves at six; the links move tonight."],
+            options: [
+                AskOption(label: "Hold it", consequence: "the train waits for the links"),
+                AskOption(label: "Let it go", consequence: "the train leaves at six with the old links"),
+                AskOption(label: "You decide", consequence: "leave it to yardmaster"),
+            ],
+            recommend: 1, why: "the links are the release's point", state: "open",
+            default: [2], defaultAt: "2026-10-08T13:00:00Z"
+        )
+        let ringsTaken = BeadAsk(
+            ask: 9, question: "Which ring colour for a late train?", context: ["The board shows a ring round a late train."],
+            options: options, recommend: 1, why: "a late train is the first thing to see", state: "answered", option: 2,
+            default: [2], defaultAt: "2026-10-08T09:20:00Z", byDefault: true, answeredAt: "2026-10-08T09:23:00Z"
+        )
+        var closed = Bead(id: "yd-closed", title: "Rings, closed", stage: "merged", asks: [ringsTaken])
+        closed.asks[0].ask = 4
+        closed.status = "closed"
+        home.beads = [
+            "yd-train": Bead(id: "yd-train", title: "Release train", stage: "new", asks: [held]),
+            "yd-ring": Bead(id: "yd-ring", title: "Rings on the board", stage: "new", asks: [ringsTaken]),
+            "yd-find": Bead(id: "yd-find", title: "Which findings go first", stage: "new", asks: [
+                BeadAsk(
+                    ask: 13, question: "Which of the findings go first?", options: [
+                        AskOption(label: "The race", consequence: ""), AskOption(label: "The slow test", consequence: ""),
+                        AskOption(label: "The flake", consequence: ""),
+                    ], state: "open", default: [1, 3], defaultAt: "2026-10-09T09:15:00Z"
+                ),
+            ]),
+            "yd-closed": closed,
+        ]
+        var state = Loaded(
+            me: Me(user: "jo", saidBy: "phone", yard: "south"), head: 151, settings: Settings(), user: User(name: "jo"),
+            crew: [], users: [User(name: "jo")], inbox: Inbox(), notifications: Notifications(), asks: OpenQueue()
+        )
+        state.asks = OpenQueue(open: [
+            OpenAsk(bead: "yd-links", beadTitle: "Move the links", ask: 3, question: "Move this yard's 64 links to the declared source now?", asker: "yardmaster", since: "2026-10-08T10:40:00Z"),
+            OpenAsk(
+                bead: "yd-train", beadTitle: "Release train", ask: 12, question: "Hold the release train until the links move?",
+                asker: "yardmaster", since: "2026-10-08T09:30:00Z", default: [2], defaultAt: "2026-10-08T13:00:00Z"
+            ),
+            OpenAsk(
+                bead: "yd-find", beadTitle: "Which findings go first", ask: 13, question: "Which of the findings go first?",
+                asker: "yardmaster", since: "2026-10-08T09:35:00Z", default: [1, 3], defaultAt: "2026-10-09T09:15:00Z"
+            ),
+        ], decided: [
+            DecidedAsk(
+                bead: "yd-ring", beadTitle: "Rings on the board", ask: 9, question: "Which ring colour for a late train?", asker: "yardmaster",
+                state: "answered", option: 2, optionLabel: "Amber", default: [2], defaultAt: "2026-10-08T09:20:00Z", byDefault: true, answeredAt: "2026-10-08T09:23:00Z"
+            ),
+        ])
+        home.up(state)
+        let decisions = DecisionsModel(records: records, mailroom: mailroom, nav: nav, now: { now }, zone: { zone })
+        let conversation = ConversationModel(mailroom: mailroom, now: { now }, zone: { zone })
+        let decision = DecisionModel(
+            mailroom: mailroom, records: records, nav: nav, conversation: conversation, unlock: FakeUnlock(),
+            now: { now }, zone: { zone }
+        )
+        let dir = ProcessInfo.processInfo.environment["DECISION_SHOTS_DIR"]
+            .map { URL(fileURLWithPath: $0) }
+            ?? FileManager.default.temporaryDirectory.appendingPathComponent("decision-shots")
+        try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
+
+        // The list: one card that waits, then the two quiet groups, the rows
+        // saying what the yard takes (the labels read) and when.
+        await decisions.read()
+        await decisions.readLabels()
+        XCTAssertEqual(decisions.state.open.map(\.ask), [3])
+        XCTAssertEqual(decisions.state.defaulting.map(\.what), ["takes 2 · Let it go", "takes 1, 3 · The race; The flake"])
+        XCTAssertEqual(decisions.state.defaulting.map(\.when), ["13:00", "Fri 9 Oct 09:15"])
+        XCTAssertEqual(decisions.state.defaulted.map(\.what), ["took 2 · Amber"])
+        XCTAssertEqual(decisions.state.defaulted.map(\.when), ["2 h ago"])
+        XCTAssertEqual(inbox.state.waiting, 1, "the tab's count is the card that waits")
+
+        for (style, look) in [(UIUserInterfaceStyle.dark, "dark"), (.light, "light")] {
+            func shot(_ view: some View, _ name: String, height: CGFloat = 874) async throws {
+                try await renderScreenshot(
+                    view, scene: scene, size: CGSize(width: 402, height: height), style: style,
+                    to: dir.appendingPathComponent("default-\(name)-\(look).png")
+                )
+            }
+            decision.leave()
+            try await shot(DecisionsScreen(inbox: inbox, model: decisions, decision: decision, nav: nav), "list")
+            // At an accessibility size each row's time stands under its words
+            // and nothing breaks.
+            try await shot(
+                DecisionsScreen(inbox: inbox, model: decisions, decision: decision, nav: nav)
+                    .environment(\.dynamicTypeSize, .accessibility3),
+                "list-ax", height: 1500
+            )
+            // The open card: the line under the options, `default` beside
+            // `recommended`, and nothing chosen.
+            try await shot(DecisionScreen(model: decision, yard: "", bead: "yd-train", ask: 12), "open", height: 980)
+            XCTAssertEqual(decision.state.defaultLine, "No answer by 13:00: takes 2 · Let it go")
+            XCTAssertEqual(decision.state.options.map(\.defaulted), [false, true, false])
+            XCTAssertEqual(decision.state.chosen, 0)
+            decision.leave()
+            // The card the yard took, Change shut, then opened with the
+            // standing pick chosen.
+            try await shot(DecisionScreen(model: decision, yard: "", bead: "yd-ring", ask: 9), "taken")
+            XCTAssertEqual(decision.state.taken?.line, "Taken by default at 09:23: 2 · Amber")
+            XCTAssertEqual(decision.state.taken?.changeable, true)
+            decision.toggleChange()
+            try await shot(DecisionScreen(model: decision, yard: "", bead: "yd-ring", ask: 9), "change", height: 980)
+            XCTAssertEqual(decision.state.chosen, 2)
+            decision.leave()
+            // On a closed bead the default stands.
+            try await shot(DecisionScreen(model: decision, yard: "", bead: "yd-closed", ask: 4), "closed")
+            XCTAssertEqual(decision.state.taken?.changeable, false)
+            decision.leave()
+        }
     }
 
     // The pairing card before its approval, with the door its approval

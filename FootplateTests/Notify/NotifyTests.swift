@@ -129,6 +129,23 @@ final class NotifyTests: XCTestCase {
             ],
             arrived(yard: "laptop", before: before(), after: after)
         )
+
+        // An ask the yard will take the default of is no news: it is no wait
+        // and the yard tells nobody of it. Where the yard drops the default,
+        // the plain wait it has become arrives as news, against the live
+        // board and against the checkpoint a wake reads, which holds no
+        // default.
+        var quiet = before()
+        quiet.open.append(OpenAsk(bead: "footplate-5", ask: 6, question: "Which ring?", asker: "signalman", default: [2], defaultAt: "2026-10-08T12:00:00Z"))
+        XCTAssertEqual([], arrived(yard: "laptop", before: before(), after: quiet))
+        XCTAssertEqual([], arrived(yard: "laptop", before: YardCheckpoint(before()).board(), after: quiet))
+        var dropped = quiet
+        dropped.open[1].default = []
+        dropped.open[1].defaultAt = ""
+        let news = [News(yard: "laptop", from: "signalman", text: "Which ring?", target: .decision(bead: "footplate-5", ask: 6))]
+        XCTAssertEqual(news, arrived(yard: "laptop", before: quiet, after: dropped))
+        XCTAssertEqual(news, arrived(yard: "laptop", before: YardCheckpoint(quiet).board(), after: dropped))
+        XCTAssertEqual(YardCheckpoint(quiet).open, [AskMark(bead: "footplate-1", ask: 1)], "the checkpoint keeps the asks that wait")
     }
 
     func testANotificationSaysTheFirstLineThatSaysSomething() {

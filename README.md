@@ -113,6 +113,27 @@ Later and Decline, which opens the coordinator's conversation with the bead's
 id first in its draft. A run card shows the command, its description and each
 file it carries, each opened whole.
 
+An ask may name a default and a time: if nobody answers by then, the yard takes
+that option as its own answer, and the agent that asked goes on with it. Such
+an ask is no wait. It is not a card among the ones that wait, it is in no count
+that calls you (the Decide tab's, a yard's `N to decide` in the switch, a crew
+member's `waiting on you`) and it makes no notification; a default the yard
+drops, which leaves a plain wait, is all of those again. The Decide list keeps
+these asks in two quiet groups of rows under the cards. `Will take their
+default` holds the open ones, soonest first, each with what the yard takes and
+when. `Taken by default` holds the ones the yard took in the last three days,
+newest first, until a pick of yours replaces the yard's. An open card of such an
+ask says under its options `No answer by 15:04: takes 2 · After Friday`, with
+the day first where the time is not today, and marks the option `default`,
+quietly, beside `recommended`. Nothing is preselected. A card the yard took says
+`Taken by default at 15:04: 2 · After Friday`, the time being when the yard took
+it, and has Change, which opens the options with the standing pick chosen and
+sends a pick as Pick does; the yard records it as yours. On a closed bead a pick
+is refused, so the card says `The bead is closed, so the default stands.` and
+has no Change. The phone draws an ask that takes several picks as a plain one
+and answers one pick, as the yard allows, so Change chooses the first of the
+picks that stand. A yard that sends none of these fields is drawn as before.
+
 A letter's pictures are drawn under its words and open full size on a tap.
 Each of its other files is a row of the file's name and size with a Save. Save
 asks the yard for the file, checks it against the hash it is named by and

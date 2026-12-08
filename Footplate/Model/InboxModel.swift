@@ -21,7 +21,8 @@ struct YardRow: Equatable, Sendable {
     var selected: Bool
     /// The follow's word where it is not up, else nil.
     var word: String?
-    /// `2 to decide` where the yard has open asks and its follow is up.
+    /// `2 to decide` where the yard has asks that wait on the person and its
+    /// follow is up; an ask the yard will take the default of is none.
     var waiting: String? = nil
     /// What the yard's channel is, as its calls are: `sealed (paired)`
     /// or `sealed (in place)` where they go sealed, `could not be
@@ -54,7 +55,8 @@ struct InboxState: Equatable, Sendable {
     /// The one sentence of a yard that left on its own: its owner
     /// removed the account's access.
     var notice: String? = nil
-    /// The selected yard's open asks, for a later place's count.
+    /// The selected yard's asks that wait on the person, the Decide tab's
+    /// count; an ask the yard will take the default of is not one.
     var waiting: Int = 0
     /// The yard is the demo's: the switch offers the way out in place of
     /// pairing another yard or forgetting this one.
@@ -226,7 +228,7 @@ final class InboxModel {
             action: action,
             yards: kept.yards.map { yard in
                 let said = followWord(yard).0
-                let open = boards[yard.name]?.open.count ?? 0
+                let open = boards[yard.name]?.waitingAsks.count ?? 0
                 return YardRow(
                     name: yard.name, title: yard.title, user: yard.user, device: yard.device,
                     selected: yard.name == kept.selected,
@@ -243,7 +245,7 @@ final class InboxModel {
                 : nil,
             error: forgetError,
             notice: nav.notice,
-            waiting: board?.open.count ?? 0,
+            waiting: board?.waitingAsks.count ?? 0,
             demo: leave != nil
         )
     }

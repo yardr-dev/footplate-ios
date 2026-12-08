@@ -37,6 +37,17 @@ let yardRow = "yard"
 /// The state word of a crew member who has asked the person something.
 let waitingOnYou = "waiting on you"
 
+extension OpenAsk {
+    /// Whether the ask waits on the person. One whose `default` and
+    /// `default_at` the yard sends is taken by the yard if nobody answers by
+    /// then, and the agent that asked goes on with what it takes: it calls no
+    /// one, so it is in no number that calls the person, tells of nothing and
+    /// is drawn quietly beside the waits. A person may still answer it. An ask
+    /// with neither (an older yard's, or one whose default the yard dropped)
+    /// is a plain wait.
+    var waitsOnPerson: Bool { `default`.isEmpty || defaultAt.isEmpty }
+}
+
 struct Board: Equatable, Sendable {
     /// The user every call is made as.
     var me: String
@@ -279,11 +290,17 @@ struct Board: Equatable, Sendable {
         letter.from == me ? letter.to : letter.from
     }
 
+    /// The open asks that wait on the person: the ones that call them, and
+    /// the ones every count of waiting is made of.
+    var waitingAsks: [OpenAsk] { open.filter(\.waitsOnPerson) }
+
     /// A crew member's state word, `waiting on you` where they asked
-    /// the person something open; nil for anyone who is no crew member.
+    /// the person something that waits; nil for anyone who is no crew
+    /// member. An ask the yard will take the default of is no wait: its asker
+    /// has gone on.
     func stateOf(_ name: String) -> String? {
         guard let member = crew.first(where: { $0.name == name }) else { return nil }
-        if open.contains(where: { $0.asker == name }) { return waitingOnYou }
+        if waitingAsks.contains(where: { $0.asker == name }) { return waitingOnYou }
         return stateWord(member)
     }
 
@@ -435,6 +452,19 @@ func stamp(_ at: String, now: Date, zone: TimeZone) -> String {
     return formatter.string(from: instant)
 }
 
+/// A time as a person reads it on the day of `now`, as the yard's own clock
+/// says it: `15:04`, and with the day for a time that is not today, `Tue 9
+/// Dec 15:04`. Both are in `zone`. A time the yard wrote that cannot be read
+/// says nothing.
+func dayClock(_ at: String, now: Date, zone: TimeZone) -> String {
+    guard let instant = parseInstant(at) else { return "" }
+    var calendar = Calendar(identifier: .gregorian)
+    calendar.timeZone = zone
+    let formatter = calendar.isDate(instant, inSameDayAs: now) ? stampTimeFormatter : stampDayClockFormatter
+    formatter.timeZone = zone
+    return formatter.string(from: instant)
+}
+
 /// An RFC 3339 time as the yard writes it, or nil where it is none.
 func parseInstant(_ text: String) -> Date? {
     if let date = instantWithFraction.date(from: text) { return date }
@@ -460,6 +490,7 @@ private func stampFormatter(_ pattern: String) -> DateFormatter {
 private let stampTimeFormatter = stampFormatter("HH:mm")
 private let stampDayFormatter = stampFormatter("d MMM")
 private let stampYearFormatter = stampFormatter("d MMM yyyy")
+private let stampDayClockFormatter = stampFormatter("EEE d MMM HH:mm")
 
 nonisolated(unsafe) private let instantWithFraction: ISO8601DateFormatter = {
     let formatter = ISO8601DateFormatter()

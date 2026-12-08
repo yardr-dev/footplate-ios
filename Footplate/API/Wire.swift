@@ -401,6 +401,12 @@ struct OpenAsk: Equatable, Sendable {
     var identity: Identity? = nil
     /// One entry a class; empty on a routine card.
     var weight: [AskWeight] = []
+    /// The options, in card order, the yard takes if nobody answers by
+    /// `defaultAt`, while it will take them. Absent on an ask that names none
+    /// and on one whose default the yard dropped, which is a plain wait.
+    var `default`: [Int64] = []
+    /// When the yard takes `default`; present with it.
+    var defaultAt: String = ""
 }
 
 /// One that is open no more, newest first.
@@ -423,6 +429,21 @@ struct DecidedAsk: Equatable, Sendable {
     var run: Run? = nil
     var identity: Identity? = nil
     var weight: [AskWeight] = []
+    /// Every option picked, in card order, where there are two or more
+    /// (`option` is the first); absent for one pick.
+    var picks: [Int64] = []
+    /// The labels of `picks`, in the same order, since a decided row carries
+    /// no options; absent with `picks`.
+    var pickLabels: [String] = []
+    /// What the asker named for the yard to take, as on `OpenAsk`: the ask's
+    /// own, whether the yard took it or a person answered first.
+    var `default`: [Int64] = []
+    var defaultAt: String = ""
+    /// The answer that stands is the yard's, taken by default at
+    /// `answeredAt` and no person's: a person's later pick takes it away.
+    var byDefault: Bool = false
+    /// When the yard took it; present with `byDefault`.
+    var answeredAt: String = ""
 }
 
 /// The person's decisions: the open asks, oldest first, and the decided.
@@ -476,6 +497,18 @@ struct BeadAsk: Equatable, Sendable {
     var run: Run? = nil
     var identity: Identity? = nil
     var weight: [AskWeight] = []
+    /// Every option picked, in card order, where there are two or more
+    /// (`option` is the first); absent for one pick and for no answer.
+    var picks: [Int64] = []
+    /// What the asker named for the yard to take if nobody answers by
+    /// `defaultAt`, as `OpenAsk` has it. Once the ask is answered it is the
+    /// ask's own, whether the yard took it or a person answered first.
+    var `default`: [Int64] = []
+    var defaultAt: String = ""
+    /// The answer that stands (`option`, `picks`) is the yard's, taken by
+    /// default at `answeredAt` and no person's.
+    var byDefault: Bool = false
+    var answeredAt: String = ""
 }
 
 struct BeadNote: Equatable, Sendable {
@@ -498,6 +531,9 @@ struct Bead: Equatable, Sendable {
     var labels: [String] = []
     var notes: [BeadNote] = []
     var asks: [BeadAsk] = []
+    /// `open` or `closed`. A yard that does not say (yardr-zkec) leaves it
+    /// empty, and an empty one is an open bead.
+    var status: String = ""
 }
 
 /// The flows view: the yard's depots as lines with the open beads on
@@ -976,7 +1012,9 @@ extension Run: Codable {
 extension OpenAsk: Codable {
     enum CodingKeys: String, CodingKey {
         case bead, topic, ask, question, asker, since, secret, run, identity, weight
+        case `default`
         case beadTitle = "bead_title"
+        case defaultAt = "default_at"
     }
     init(from decoder: Decoder) throws {
         let box = try decoder.container(keyedBy: CodingKeys.self)
@@ -991,15 +1029,22 @@ extension OpenAsk: Codable {
         run = box.optional(.run, of: Run.self)
         identity = box.optional(.identity, of: Identity.self)
         weight = box.list(.weight, of: AskWeight.self)
+        `default` = box.list(.default, of: Int64.self)
+        defaultAt = box.string(.defaultAt)
     }
 }
 
 extension DecidedAsk: Codable {
     enum CodingKeys: String, CodingKey {
-        case bead, topic, ask, question, asker, since, state, option, words, by, secret, run, identity, weight
+        case bead, topic, ask, question, asker, since, state, option, words, by, secret, run, identity, weight, picks
+        case `default`
         case beadTitle = "bead_title"
         case optionLabel = "option_label"
         case returnAt = "return_at"
+        case pickLabels = "pick_labels"
+        case defaultAt = "default_at"
+        case byDefault = "by_default"
+        case answeredAt = "answered_at"
     }
     init(from decoder: Decoder) throws {
         let box = try decoder.container(keyedBy: CodingKeys.self)
@@ -1020,6 +1065,12 @@ extension DecidedAsk: Codable {
         run = box.optional(.run, of: Run.self)
         identity = box.optional(.identity, of: Identity.self)
         weight = box.list(.weight, of: AskWeight.self)
+        picks = box.list(.picks, of: Int64.self)
+        pickLabels = box.list(.pickLabels, of: String.self)
+        `default` = box.list(.default, of: Int64.self)
+        defaultAt = box.string(.defaultAt)
+        byDefault = box.bool(.byDefault)
+        answeredAt = box.string(.answeredAt)
     }
 }
 
@@ -1053,7 +1104,11 @@ extension AboutBead: Codable {
 
 extension BeadAsk: Codable {
     enum CodingKeys: String, CodingKey {
-        case ask, to, asker, since, question, context, options, recommend, why, about, state, option, words, secret, run, identity, weight
+        case ask, to, asker, since, question, context, options, recommend, why, about, state, option, words, secret, run, identity, weight, picks
+        case `default`
+        case defaultAt = "default_at"
+        case byDefault = "by_default"
+        case answeredAt = "answered_at"
     }
     init(from decoder: Decoder) throws {
         let box = try decoder.container(keyedBy: CodingKeys.self)
@@ -1074,6 +1129,11 @@ extension BeadAsk: Codable {
         run = box.optional(.run, of: Run.self)
         identity = box.optional(.identity, of: Identity.self)
         weight = box.list(.weight, of: AskWeight.self)
+        picks = box.list(.picks, of: Int64.self)
+        `default` = box.list(.default, of: Int64.self)
+        defaultAt = box.string(.defaultAt)
+        byDefault = box.bool(.byDefault)
+        answeredAt = box.string(.answeredAt)
     }
 }
 
@@ -1091,7 +1151,7 @@ extension BeadNote: Codable {
 }
 
 extension Bead: Codable {
-    enum CodingKeys: String, CodingKey { case id, title, body, stage, labels, notes, asks }
+    enum CodingKeys: String, CodingKey { case id, title, body, stage, labels, notes, asks, status }
     init(from decoder: Decoder) throws {
         let box = try decoder.container(keyedBy: CodingKeys.self)
         id = box.string(.id)
@@ -1101,6 +1161,7 @@ extension Bead: Codable {
         labels = box.list(.labels, of: String.self)
         notes = box.list(.notes, of: BeadNote.self)
         asks = box.list(.asks, of: BeadAsk.self)
+        status = box.string(.status)
     }
 }
 

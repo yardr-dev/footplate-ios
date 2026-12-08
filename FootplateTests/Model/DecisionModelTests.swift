@@ -18,7 +18,11 @@ import XCTest
 // the read, a details row for the card's own bead stands first on every
 // card and one for each bead the ask is about after it, each opening to
 // the bead's description and notes, and Ask about this opens the
-// coordinator's conversation with the bead's id first in its draft.
+// coordinator's conversation with the bead's id first in its draft;
+// an ask's default is said on its open card and marks its option, a card
+// the yard took says so and Change sends a pick (none on a closed bead, and
+// a refused Change reads the card again), and the list keeps the asks that
+// name a default in two quiet groups outside its count, over a stand-in yard.
 @MainActor
 final class DecisionModelTests: XCTestCase {
     private var fake: FakeYard!
@@ -1606,6 +1610,428 @@ final class DecisionModelTests: XCTestCase {
         asked.open(yard: "laptop", with: "mayor")
         XCTAssertEqual(asked.state.title, "mayor")
         XCTAssertEqual(asked.state.draft, "yd-links ")
+    }
+
+    // MARK: an ask's default (yardr-f3fs, footplate-aka2)
+
+    private static let ringOptions = [
+        AskOption(label: "Red", consequence: "as loud as a fault"),
+        AskOption(label: "Amber", consequence: "late, and not broken"),
+        AskOption(label: "You decide", consequence: "leave it to yardmaster"),
+    ]
+    private static let findOptions = [
+        AskOption(label: "The race", consequence: "fix it first"),
+        AskOption(label: "The slow test", consequence: "after the release"),
+        AskOption(label: "The flake\nthat comes and goes", consequence: "when it fails twice"),
+    ]
+
+    /// An open ask the yard takes option 2 of at 13:00 today, one pick.
+    private static let ringsOpen = Bead(id: "yd-ring", title: "Rings on the board", stage: "new", asks: [
+        BeadAsk(
+            ask: 12, question: "Which ring colour for a late train?", context: ["The board shows a ring round a late train."],
+            options: ringOptions, recommend: 1, why: "a late train is the first thing to see", state: "open",
+            default: [2], defaultAt: "2026-10-08T13:00:00Z"
+        ),
+    ])
+    /// An open ask that takes several picks: the yard takes 1 and 3 tomorrow.
+    private static let findOpen = Bead(id: "yd-find", title: "Which findings go first", stage: "new", asks: [
+        BeadAsk(
+            ask: 13, question: "Which of the findings go first?", options: findOptions, state: "open",
+            default: [1, 3], defaultAt: "2026-10-09T09:15:00Z"
+        ),
+    ])
+    /// The ring ask the yard took at 09:23 today, after its 09:20.
+    private static let ringsTaken = Bead(id: "yd-ring", title: "Rings on the board", stage: "new", asks: [
+        BeadAsk(
+            ask: 9, question: "Which ring colour for a late train?", context: ["The board shows a ring round a late train."],
+            options: ringOptions, recommend: 1, why: "a late train is the first thing to see", state: "answered", option: 2,
+            default: [2], defaultAt: "2026-10-08T09:20:00Z", byDefault: true, answeredAt: "2026-10-08T09:23:00Z"
+        ),
+    ])
+    /// The several ask the yard took on another day.
+    private static let findTaken = Bead(id: "yd-find", title: "Which findings go first", stage: "new", asks: [
+        BeadAsk(
+            ask: 6, question: "Which of the findings go first?", options: findOptions, state: "answered", option: 1, picks: [1, 3],
+            default: [1, 3], defaultAt: "2026-10-07T09:00:00Z", byDefault: true, answeredAt: "2026-10-07T16:23:00Z"
+        ),
+    ])
+
+    private static func ringRow(ask: Int64 = 12, at: String = "2026-10-08T13:00:00Z") -> OpenAsk {
+        OpenAsk(
+            bead: "yd-ring", beadTitle: "Rings on the board", ask: ask, question: "Which ring colour for a late train?",
+            asker: "yardmaster", since: "2026-10-08T09:30:00Z", default: [2], defaultAt: at
+        )
+    }
+
+    /// A stand-in yard holding `open`, `decided` and `beads`, and a card and a
+    /// list over it, with the clock at 11:30 UTC on the day of the fixtures.
+    private func defaultYard(
+        open: [OpenAsk] = [], decided: [DecidedAsk] = [], beads: [Bead] = []
+    ) -> (followed: FakeFollowed, nav: Nav, card: DecisionModel, list: DecisionsModel) {
+        let followed = FakeFollowed()
+        for bead in beads { followed.beads[bead.id] = bead }
+        var state = loaded()
+        state.asks = OpenQueue(open: open, decided: decided)
+        followed.up(state)
+        let room = Mailroom()
+        room.setFollowers(["laptop": followed])
+        let nav = Nav(place: .decide)
+        let now = fixedNow
+        let card = DecisionModel(
+            mailroom: room, records: records, nav: nav, conversation: conversation, unlock: unlock,
+            now: { now }, zone: { TimeZone(secondsFromGMT: 0)! }
+        )
+        let list = DecisionsModel(records: records, mailroom: room, nav: nav, now: { now }, zone: { TimeZone(secondsFromGMT: 0)! })
+        return (followed, nav, card, list)
+    }
+
+    private func shown(_ card: DecisionModel, _ nav: Nav, _ bead: String, _ ask: Int64) async -> DecisionState {
+        nav.openDecision(yard: "laptop", bead: bead, ask: ask)
+        card.open(yard: "laptop", bead: bead, ask: ask)
+        return await waitFor("the card \(bead)", state: { card.state }) { $0.read }
+    }
+
+    // What a default says, in the yard's own words: the numbers and then the
+    // labels, the clock for today and the day with it for any other, in the
+    // person's zone.
+    func testADefaultIsSaidWithItsPicksAndTheYardsClock() {
+        let now = fixedNow
+        let utc = TimeZone(secondsFromGMT: 0)!
+        XCTAssertEqual(dayClock("2026-10-08T15:04:00Z", now: now, zone: utc), "15:04")
+        XCTAssertEqual(dayClock("2026-10-09T15:04:00Z", now: now, zone: utc), "Fri 9 Oct 15:04")
+        XCTAssertEqual(dayClock("2026-10-07T23:59:30.5Z", now: now, zone: utc), "Wed 7 Oct 23:59")
+        // The day is the person's: 23:30 UTC is tomorrow at +02:00.
+        XCTAssertEqual(dayClock("2026-10-08T23:30:00Z", now: now, zone: TimeZone(secondsFromGMT: 7200)!), "Fri 9 Oct 01:30")
+        XCTAssertEqual(dayClock("not a time", now: now, zone: utc), "")
+        XCTAssertEqual(dayClock("", now: now, zone: utc), "")
+
+        XCTAssertEqual(pickText([2], labels: ["After Friday"]), "2 · After Friday")
+        XCTAssertEqual(pickText([1, 3], labels: ["The race", "The slow test"]), "1, 3 · The race; The slow test")
+        XCTAssertEqual(pickText([2], labels: []), "2", "the number alone until a label is known")
+        // A label is one line; a number the ask has no option for names none.
+        XCTAssertEqual(pickLabels([3, 1], among: ["Red", "Amber", "Two\nlines"]), ["Two lines", "Red"])
+        XCTAssertEqual(pickLabels([0, 4, 2], among: ["Red", "Amber"]), ["Amber"])
+
+        let open = Self.ringsOpen.asks[0]
+        XCTAssertEqual(defaultLine(open, now: now, zone: utc), "No answer by 13:00: takes 2 · Amber")
+        let several = Self.findOpen.asks[0]
+        XCTAssertEqual(
+            defaultLine(several, now: now, zone: utc),
+            "No answer by Fri 9 Oct 09:15: takes 1, 3 · The race; The flake that comes and goes"
+        )
+        var timeless = open
+        timeless.defaultAt = "garbled"
+        XCTAssertNil(defaultLine(timeless, now: now, zone: utc), "no line where the time cannot be read")
+        var none = open
+        none.default = []
+        XCTAssertNil(defaultLine(none, now: now, zone: utc))
+
+        // The time of a taken card is the answer's own (`answered_at`), not
+        // the ask's: the yard took this one three minutes late.
+        XCTAssertEqual(takenLine(Self.ringsTaken.asks[0], now: now, zone: utc), "Taken by default at 09:23: 2 · Amber")
+        XCTAssertEqual(
+            takenLine(Self.findTaken.asks[0], now: now, zone: utc),
+            "Taken by default at Wed 7 Oct 16:23: 1, 3 · The race; The flake that comes and goes"
+        )
+        var untimed = Self.ringsTaken.asks[0]
+        untimed.answeredAt = ""
+        XCTAssertEqual(takenLine(untimed, now: now, zone: utc), "Taken by default: 2 · Amber")
+        XCTAssertEqual(standingPicks(Self.findTaken.asks[0]), [1, 3])
+        XCTAssertEqual(standingPicks(Self.ringsTaken.asks[0]), [2])
+    }
+
+    // An open card says what the yard takes and when under its options, and
+    // marks the option beside `recommended`; the choice stays the person's
+    // (the phone preselects nothing). A card whose ask names none, or whose
+    // default the yard dropped (it sends no time), is as it was.
+    func testAnOpenCardSaysWhatTheYardTakesAndMarksItAndChoosesNothing() async {
+        let (_, nav, card, _) = defaultYard(open: [Self.ringRow()], beads: [Self.ringsOpen])
+        let one = await shown(card, nav, "yd-ring", 12)
+        XCTAssertEqual(one.defaultLine, "No answer by 13:00: takes 2 · Amber")
+        XCTAssertEqual(one.options.map(\.defaulted), [false, true, false])
+        XCTAssertEqual(one.options.map(\.recommended), [true, false, false])
+        XCTAssertEqual(one.chosen, 0, "the default preselects nothing, and neither does the recommendation")
+        XCTAssertNil(one.taken)
+        XCTAssertEqual(one.why, "a late train is the first thing to see")
+        card.leave()
+
+        // Several picks: every option the yard takes, in card order.
+        let several = defaultYard(open: [OpenAsk(
+            bead: "yd-find", ask: 13, question: "Which of the findings go first?", asker: "yardmaster",
+            since: "2026-10-08T09:30:00Z", default: [1, 3], defaultAt: "2026-10-09T09:15:00Z"
+        )], beads: [Self.findOpen])
+        let many = await shown(several.card, several.nav, "yd-find", 13)
+        XCTAssertEqual(many.defaultLine, "No answer by Fri 9 Oct 09:15: takes 1, 3 · The race; The flake that comes and goes")
+        XCTAssertEqual(many.options.map(\.defaulted), [true, false, true])
+        XCTAssertEqual(many.chosen, 0)
+
+        // An older yard's card has no default; and one whose default the yard
+        // dropped sends no time and no default.
+        var older = Self.ringsOpen
+        older.asks[0].default = []
+        older.asks[0].defaultAt = ""
+        let plain = defaultYard(open: [OpenAsk(bead: "yd-ring", ask: 12, question: "Which?", asker: "yardmaster")], beads: [older])
+        let dropped = await shown(plain.card, plain.nav, "yd-ring", 12)
+        XCTAssertNil(dropped.defaultLine)
+        XCTAssertEqual(dropped.options.map(\.defaulted), [false, false, false])
+        XCTAssertEqual(dropped.options.map(\.recommended), [true, false, false], "the recommendation is as it was")
+    }
+
+    // A card the yard took says so with the time it was taken, offers Change,
+    // which opens the options with the standing pick chosen (not the
+    // recommended one) and sends a pick as Pick does; the yard records it as
+    // the person's, so the card goes back to the list.
+    func testACardTheYardTookByDefaultOffersChangeWhichPostsAPick() async {
+        let taken = DecidedAsk(
+            bead: "yd-ring", beadTitle: "Rings on the board", ask: 9, question: "Which ring colour for a late train?", state: "answered",
+            option: 2, optionLabel: "Amber", default: [2], defaultAt: "2026-10-08T09:20:00Z", byDefault: true, answeredAt: "2026-10-08T09:23:00Z"
+        )
+        let (followed, nav, card, _) = defaultYard(decided: [taken], beads: [Self.ringsTaken])
+        let state = await shown(card, nav, "yd-ring", 9)
+        XCTAssertEqual(state.taken, TakenDefault(line: "Taken by default at 09:23: 2 · Amber", changeable: true, changing: false))
+        XCTAssertNil(state.defaultLine, "the open card's line gives way to the taken one")
+        XCTAssertEqual(state.chosen, 0)
+        XCTAssertEqual(state.options.map(\.defaulted), [false, true, false], "the marks stay for the options Change opens")
+
+        // Pick sends nothing until Change has opened the options.
+        card.choose(1)
+        await card.pick()
+        XCTAssertTrue(followed.answers.isEmpty)
+
+        card.toggleChange()
+        let changing = card.state
+        XCTAssertEqual(changing.taken?.changing, true)
+        XCTAssertEqual(changing.chosen, 2, "the standing pick is chosen, not the recommended 1")
+        card.toggleChange()
+        XCTAssertEqual(card.state.taken?.changing, false)
+        XCTAssertEqual(card.state.chosen, 0, "Change shut again chooses nothing")
+        card.toggleChange()
+        card.choose(1)
+        card.words("red after all")
+        await card.pick()
+        XCTAssertEqual(followed.answers.count, 1)
+        XCTAssertEqual(followed.answers[0].0, "yd-ring")
+        XCTAssertEqual(followed.answers[0].1, 9)
+        XCTAssertEqual(followed.answers[0].2, 1)
+        XCTAssertEqual(followed.answers[0].3, "red after all")
+        XCTAssertFalse(followed.answers[0].4, "a routine pick goes with no `weighed`")
+        XCTAssertEqual(nav.decidePath, [], "the card goes back to the list")
+        _ = await waitFor("the whole queue read", state: { followed.wholeAskReads }) { $0 == 1 }
+        card.leave()
+
+        // The standing pick itself is sent as it stands: the person agrees.
+        let again = defaultYard(decided: [taken], beads: [Self.ringsTaken])
+        _ = await shown(again.card, again.nav, "yd-ring", 9)
+        again.card.toggleChange()
+        await again.card.pick()
+        XCTAssertEqual(again.followed.answers.map(\.2), [2])
+
+        // Several picks: the line names each, and the phone answers one pick,
+        // the first that stands.
+        let manyTaken = DecidedAsk(
+            bead: "yd-find", ask: 6, question: "Which of the findings go first?", state: "answered", option: 1,
+            picks: [1, 3], pickLabels: ["The race", "The flake"], default: [1, 3], byDefault: true, answeredAt: "2026-10-07T16:23:00Z"
+        )
+        let several = defaultYard(decided: [manyTaken], beads: [Self.findTaken])
+        let many = await shown(several.card, several.nav, "yd-find", 6)
+        XCTAssertEqual(many.taken?.line, "Taken by default at Wed 7 Oct 16:23: 1, 3 · The race; The flake that comes and goes")
+        XCTAssertEqual(many.options.map(\.defaulted), [true, false, true])
+        several.card.toggleChange()
+        XCTAssertEqual(several.card.state.chosen, 1)
+
+        // An answer a person gave (the yard's mark is gone) is a plain decided
+        // card, as it was.
+        var theirs = Self.ringsTaken
+        theirs.asks[0].byDefault = false
+        theirs.asks[0].answeredAt = ""
+        let person = defaultYard(beads: [theirs])
+        let plain = await shown(person.card, person.nav, "yd-ring", 9)
+        XCTAssertNil(plain.taken)
+        person.card.toggleChange()
+        XCTAssertEqual(person.card.state.chosen, 0, "there is no Change on a card the person answered")
+    }
+
+    // On a closed bead a pick is refused and the default stands: the card
+    // says so, with no Change. The yard says a bead's status only once
+    // yardr-zkec lands, so the card knows it from the status when sent and
+    // from the yard's refusal of a Change when not, and either way reads the
+    // bead and the queue again.
+    func testOnAClosedBeadTheTakenCardHasNoChange() async {
+        var closed = Self.ringsTaken
+        closed.status = "closed"
+        let (followed, nav, card, _) = defaultYard(beads: [closed])
+        let state = await shown(card, nav, "yd-ring", 9)
+        XCTAssertEqual(state.taken, TakenDefault(line: "Taken by default at 09:23: 2 · Amber", changeable: false, changing: false))
+        XCTAssertEqual(defaultStands, "The bead is closed, so the default stands.")
+        card.toggleChange()
+        XCTAssertEqual(card.state.taken?.changing, false)
+        card.choose(1)
+        await card.pick()
+        XCTAssertTrue(followed.answers.isEmpty)
+        card.leave()
+
+        // No status from the yard: Change is offered, the yard refuses it in
+        // its own words, and the card is read again as the yard has it.
+        let open = defaultYard(beads: [Self.ringsTaken])
+        _ = await shown(open.card, open.nav, "yd-ring", 9)
+        XCTAssertEqual(open.card.state.taken?.changeable, true)
+        open.followed.answerRefuse = .refused(code: "error", message: "bead yd-ring is closed: the default stands")
+        open.card.toggleChange()
+        let asked = open.followed.beadAsked.count
+        let wholeReads = open.followed.wholeAskReads
+        await open.card.pick()
+        let refused = open.card.state
+        XCTAssertEqual(refused.taken, TakenDefault(line: "Taken by default at 09:23: 2 · Amber", changeable: false, changing: false))
+        XCTAssertNil(refused.error, "the card says the default stands, and not the refusal")
+        XCTAssertNil(refused.elsewhere, "there is no command that would answer it on the yard's machine")
+        XCTAssertEqual(refused.chosen, 0)
+        XCTAssertTrue(open.followed.answers.isEmpty)
+        _ = await waitFor("the bead and the queue read again", state: { (open.followed.beadAsked.count, open.followed.wholeAskReads) }) {
+            $0.0 > asked && $0.1 == wholeReads + 1
+        }
+        XCTAssertEqual(open.nav.decidePath, [DecisionRoute(yard: "laptop", bead: "yd-ring", ask: 9)], "the card stays")
+        open.card.toggleChange()
+        XCTAssertEqual(open.card.state.taken?.changing, false, "no Change on a card the yard says is closed")
+        open.card.leave()
+
+        // Any other refusal is said in the yard's words, the options stay open
+        // with the pick chosen, and the card is read again as well.
+        let other = defaultYard(beads: [Self.ringsTaken])
+        _ = await shown(other.card, other.nav, "yd-ring", 9)
+        other.followed.answerRefuse = .refused(code: "error", message: "ask 9 is not yours to change")
+        other.card.toggleChange()
+        other.card.choose(3)
+        let otherAsked = other.followed.beadAsked.count
+        await other.card.pick()
+        let said = other.card.state
+        XCTAssertEqual(said.error, "Not answered: ask 9 is not yours to change")
+        XCTAssertEqual(said.taken?.changeable, true)
+        XCTAssertEqual(said.taken?.changing, true)
+        XCTAssertEqual(said.chosen, 3)
+        XCTAssertNil(said.elsewhere)
+        _ = await waitFor("the bead read again", state: { other.followed.beadAsked.count }) { $0 > otherAsked }
+    }
+
+    // The yard takes the default while its card is open: the card reads the
+    // queue and the bead again and becomes the taken card, with no reload.
+    func testAnOpenCardWhoseDefaultTheYardTakesBecomesTheTakenCard() async {
+        let (followed, nav, card, list) = defaultYard(open: [Self.ringRow()], beads: [Self.ringsOpen])
+        let open = await shown(card, nav, "yd-ring", 12)
+        XCTAssertNil(open.taken)
+        XCTAssertEqual(list.state.defaulting.map(\.ask), [12])
+
+        var took = Self.ringsOpen
+        took.asks[0].state = "answered"
+        took.asks[0].option = 2
+        took.asks[0].byDefault = true
+        took.asks[0].answeredAt = "2026-10-08T11:31:00Z"
+        followed.beads["yd-ring"] = took
+        followed.openAsksAgain = OpenQueue(open: [])
+        followed.asksAgain = Asks(open: [], decided: [DecidedAsk(
+            bead: "yd-ring", beadTitle: "Rings on the board", ask: 12, question: "Which ring colour for a late train?", state: "answered",
+            option: 2, optionLabel: "Amber", default: [2], defaultAt: "2026-10-08T13:00:00Z", byDefault: true, answeredAt: "2026-10-08T11:31:00Z"
+        )])
+        followed.event(Event(seq: 152, kind: "noted", actor: "yard", at: "2026-10-08T11:31:00Z", bead: "yd-ring", data: [:]))
+        let taken = await waitFor("the taken card", state: { card.state }) { $0.taken != nil }
+        XCTAssertEqual(taken.taken?.line, "Taken by default at 11:31: 2 · Amber")
+        XCTAssertNil(taken.defaultLine)
+        let whole = await waitFor("the group", state: { list.state }) { !$0.defaulted.isEmpty }
+        XCTAssertEqual(whole.defaulting, [])
+        XCTAssertEqual(whole.defaulted.map(\.what), ["took 2 · Amber"])
+    }
+
+    // The list keeps the asks that name a default in two quiet groups under
+    // the cards: those the yard will take, soonest first, and those it took in
+    // the last three days, newest first by the time each was taken. They are
+    // no card and no part of the list's count, which is the asks that wait.
+    func testTheListKeepsTwoQuietGroupsApartFromTheWaitsAndCountsOnlyTheWaits() async {
+        func decided(_ bead: String, _ ask: Int64, answered: String?, picks: [Int64] = [], labels: [String] = [], label: String = "Amber") -> DecidedAsk {
+            DecidedAsk(
+                bead: bead, beadTitle: bead, ask: ask, question: "Question \(ask)?", asker: "yardmaster", state: "answered",
+                option: picks.first ?? 2, optionLabel: label, picks: picks, pickLabels: labels, default: [2],
+                defaultAt: "2026-10-01T00:00:00Z", byDefault: answered != nil, answeredAt: answered ?? ""
+            )
+        }
+        func quiet(_ bead: String, _ ask: Int64, _ picks: [Int64], at: String) -> OpenAsk {
+            OpenAsk(bead: bead, ask: ask, question: "Open \(ask)?\nSecond line.", asker: "yardmaster", since: "2026-10-08T09:30:00Z", default: picks, defaultAt: at)
+        }
+        let open = [
+            OpenAsk(bead: "yd-links", beadTitle: "Move the links", ask: 3, question: "Move the links?", asker: "yardmaster", since: "2026-10-08T09:30:00Z"),
+            quiet("yd-ring", 12, [2], at: "2026-10-08T14:00:00Z"),
+            quiet("yd-find", 13, [1, 3], at: "2026-10-08T12:30:00Z"),
+            quiet("yd-late", 14, [1], at: "2026-10-09T09:15:00Z"),
+            // A default with no time is not one the yard will take: a wait.
+            OpenAsk(bead: "yd-odd", ask: 15, question: "Odd?", asker: "yardmaster", since: "2026-10-08T09:40:00Z", default: [1]),
+        ]
+        let history = [
+            decided("yd-find", 6, answered: "2026-10-07T11:30:00Z", picks: [1, 3], labels: ["The race", "The flake"]),
+            decided("yd-ring", 9, answered: "2026-10-08T10:30:00Z"),
+            // A person answered this one after the yard took it: it has left.
+            decided("yd-ring", 8, answered: nil, label: "Red"),
+            // Exactly three days back is kept, a second more is not.
+            decided("yd-edge", 5, answered: "2026-10-05T11:30:00Z"),
+            decided("yd-old", 4, answered: "2026-10-05T11:29:59Z"),
+            DecidedAsk(bead: "yd-greet", ask: 2, question: "Greet?", state: "declined"),
+        ]
+        let beads = [
+            Bead(id: "yd-ring", title: "Rings", asks: [BeadAsk(ask: 12, options: Self.ringOptions, state: "open")]),
+            Bead(id: "yd-find", title: "Findings", asks: [BeadAsk(ask: 13, options: Self.findOptions, state: "open")]),
+            Bead(id: "yd-late", title: "Late", asks: [BeadAsk(ask: 14, options: [AskOption(label: "Now"), AskOption(label: "Later")], state: "open")]),
+        ]
+        let (followed, nav, _, list) = defaultYard(open: open, decided: history, beads: beads)
+        let state = list.state
+        // The waits: the plain ask and the one whose default has no time. The
+        // count is theirs alone: it is what it was before any default.
+        XCTAssertEqual(state.open.map(\.ask), [3, 15])
+        XCTAssertEqual(state.open.count, 2)
+        // Soonest first, whatever the order the yard lists them in; the time
+        // at the right is today's clock, and the day with it for another.
+        XCTAssertEqual(state.defaulting.map(\.ask), [13, 12, 14])
+        XCTAssertEqual(state.defaulting.map(\.when), ["12:30", "14:00", "Fri 9 Oct 09:15"])
+        XCTAssertEqual(state.defaulting.map(\.question), ["Open 13?", "Open 12?", "Open 14?"], "the question's first line")
+        XCTAssertEqual(state.defaulting.map(\.what), ["takes 1, 3", "takes 2", "takes 1"], "the numbers alone until the beads are read")
+        // Newest first by the time taken, the window three days, and a
+        // person's own answer is no longer the yard's.
+        XCTAssertEqual(state.defaulted.map(\.ask), [9, 6, 5])
+        XCTAssertEqual(state.defaulted.map(\.what), ["took 2 · Amber", "took 1, 3 · The race; The flake", "took 2 · Amber"])
+        XCTAssertEqual(state.defaulted.map(\.when), ["1 h ago", "1 day ago", "3 days ago"])
+        XCTAssertEqual(state.decided.count, 6, "the history lists every decided ask, as it did")
+
+        // The beads are read once each, for the labels of the rows.
+        XCTAssertEqual(Set(list.unlabelled.map(\.bead)), ["yd-ring", "yd-find", "yd-late"])
+        await list.readLabels()
+        XCTAssertEqual(Set(followed.beadAsked), ["yd-ring", "yd-find", "yd-late"])
+        XCTAssertEqual(list.unlabelled, [])
+        XCTAssertEqual(
+            list.state.defaulting.map(\.what),
+            ["takes 1, 3 · The race; The flake that comes and goes", "takes 2 · Amber", "takes 1 · Now"]
+        )
+        await list.readLabels()
+        XCTAssertEqual(followed.beadAsked.count, 3, "an ask whose labels are read is not read again")
+        XCTAssertEqual(list.state.open.map(\.ask), [3, 15], "reading labels counts nothing")
+
+        // A row opens its card, as a card of the list does.
+        list.open(list.state.defaulted[1])
+        XCTAssertEqual(nav.decidePath, [DecisionRoute(yard: "laptop", bead: "yd-find", ask: 6)])
+        list.open(list.state.defaulting[0])
+        XCTAssertEqual(nav.decidePath.last, DecisionRoute(yard: "laptop", bead: "yd-find", ask: 13))
+    }
+
+    // An older yard sends none of the fields: its list is the cards and the
+    // decided as it was, with no group, and no bead is read for labels.
+    func testAnOlderYardsListHasNoQuietGroupAndReadsNoBead() async {
+        let (followed, _, _, list) = defaultYard(
+            open: [OpenAsk(bead: "yd-links", ask: 3, question: "Move the links?", asker: "yardmaster", since: "2026-10-08T09:30:00Z")],
+            decided: [DecidedAsk(bead: "yd-greet", ask: 5, question: "Greet?", state: "answered", option: 1, optionLabel: "Warm")]
+        )
+        let state = list.state
+        XCTAssertEqual(state.open.map(\.ask), [3])
+        XCTAssertEqual(state.defaulting, [])
+        XCTAssertEqual(state.defaulted, [])
+        XCTAssertEqual(state.decided.map(\.what), ["answered: Warm"])
+        XCTAssertEqual(list.unlabelled, [])
+        await list.readLabels()
+        XCTAssertEqual(followed.beadAsked, [])
     }
 
     private func loaded(coordinator: String = "yardmaster") -> Loaded {

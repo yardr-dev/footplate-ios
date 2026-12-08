@@ -89,15 +89,18 @@ func wanted(_ news: News, shown: ScreenShown) -> Bool {
 /// what it holds was there before the app opened, and footplate's load
 /// tells of nothing either. The person's own letters, letters read
 /// already, and an ask open again after anything but being put aside
-/// (an answer the yard did not take) are none of them news.
+/// (an answer the yard did not take) are none of them news. Nor is an ask
+/// the yard will take the default of: it is no wait and the yard tells nobody
+/// of it, so only the asks that wait are read, on both sides, and one whose
+/// default the yard drops arrives as the plain wait it has become.
 func arrived(yard: String, before: Board?, after: Board) -> [News] {
     guard let before else { return [] }
     let mail = after.letters.values
         .filter { $0.seq > before.cursor && before.letters[$0.seq] == nil && $0.to == after.me && $0.from != after.me }
         .sorted { $0.seq < $1.seq }
         .map { News(yard: yard, from: $0.from, text: $0.text, target: .conversation(with: after.partyOf($0))) }
-    let asks = after.open
-        .filter { ask in !before.open.contains { $0.bead == ask.bead && $0.ask == ask.ask } }
+    let asks = after.waitingAsks
+        .filter { ask in !before.waitingAsks.contains { $0.bead == ask.bead && $0.ask == ask.ask } }
         .filter { ask in !before.decided.contains { $0.bead == ask.bead && $0.ask == ask.ask && $0.state != "put aside" } }
         .map { News(yard: yard, from: $0.asker, text: $0.question, target: .decision(bead: $0.bead, ask: $0.ask)) }
     return mail + asks

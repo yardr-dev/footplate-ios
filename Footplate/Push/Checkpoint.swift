@@ -4,7 +4,7 @@ import Foundation
 // The durable per-yard checkpoint a wake is filled against (design
 // 8787 section 4): the state `arrived` needs of the board as it was
 // last read — how far the mail is read, which letters are known, and
-// which asks stand open or decided — and nothing else of the yard.
+// which asks wait on the person or are decided — and nothing else of the yard.
 // The app group holds them, so the notification service extension
 // reads the same checkpoint the foreground last wrote; a yard with
 // no checkpoint has not been read since it was paired, and its first
@@ -41,7 +41,10 @@ struct YardCheckpoint: Codable, Equatable, Sendable {
         me = board.me
         cursor = board.cursor
         letters = board.letters.keys.sorted()
-        open = board.open.map { AskMark(bead: $0.bead, ask: $0.ask) }
+        // The asks that wait alone: a checkpoint holds no default, so what
+        // `arrived` reads back of it is a board of waits, and an ask whose
+        // default the yard drops later is news against it.
+        open = board.waitingAsks.map { AskMark(bead: $0.bead, ask: $0.ask) }
         decided = board.decided.map { DecidedMark(bead: $0.bead, ask: $0.ask, state: $0.state) }
     }
 

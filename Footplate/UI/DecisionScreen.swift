@@ -24,6 +24,12 @@ import UIKit
 // A pairing card says, under its weight, the door its approval crosses;
 // once approved, the QR screen of its pairing stands in the card's place
 // until the person leaves.
+// An ask that names a default is no wait: its card says under the options
+// what the yard takes and when, and marks that option `default` quietly beside
+// `recommended`; the list draws it in a quiet group of rows under the cards.
+// A card the yard took says so in place of the answer, with Change, which
+// opens the options with the standing pick chosen and sends it with Pick, or
+// on a closed bead that the default stands.
 
 /// The decisions list, in the place's own stack.
 struct DecisionsScreen: View {
@@ -31,6 +37,7 @@ struct DecisionsScreen: View {
     @Bindable var model: DecisionsModel
     @Bindable var decision: DecisionModel
     @Bindable var nav: Nav
+    @Environment(\.dynamicTypeSize) private var dynamicTypeSize
 
     var body: some View {
         NavigationStack(path: $nav.decidePath) {
@@ -47,21 +54,29 @@ struct DecisionsScreen: View {
         .onChange(of: model.reading, initial: true) {
             Task { await model.read() }
         }
+        // A row of "Will take their default" says `takes 2` until its bead's
+        // options are read: once for each ask, as it comes in.
+        .task(id: model.unlabelled) {
+            await model.readLabels()
+        }
     }
 
     @ViewBuilder
     private func list(_ state: DecisionsState) -> some View {
-        if state.open.isEmpty, state.decided.isEmpty {
-            Text("Nothing waits on you.")
-                .themeType(.body)
-                .foregroundStyle(ThemeColor.textSecondary.color)
-                .frame(maxWidth: .infinity, alignment: .leading)
+        if state.open.isEmpty, state.defaulting.isEmpty, state.defaulted.isEmpty, state.decided.isEmpty {
+            nothingWaits
                 .padding(.horizontal, 20)
                 .padding(.vertical, 20)
             Spacer()
         } else {
             ScrollView {
                 VStack(alignment: .leading, spacing: 12) {
+                    // The asks the yard will take the default of are no wait,
+                    // so with only those the list says so first.
+                    if state.open.isEmpty, !state.defaulting.isEmpty || !state.defaulted.isEmpty {
+                        nothingWaits
+                            .padding(.horizontal, 4)
+                    }
                     ForEach(Array(state.open.enumerated()), id: \.offset) { _, card in
                         Button {
                             model.open(card)
@@ -70,6 +85,8 @@ struct DecisionsScreen: View {
                         }
                         .buttonStyle(.plain)
                     }
+                    quietGroup("Will take their default", state.defaulting)
+                    quietGroup("Taken by default", state.defaulted)
                     if !state.decided.isEmpty {
                         Text("Decided")
                             .themeType(.section)
@@ -96,6 +113,74 @@ struct DecisionsScreen: View {
                 .padding(.vertical, 16)
             }
         }
+    }
+
+    private var nothingWaits: some View {
+        Text("Nothing waits on you.")
+            .themeType(.body)
+            .foregroundStyle(ThemeColor.textSecondary.color)
+            .frame(maxWidth: .infinity, alignment: .leading)
+    }
+
+    /// A group of asks that name a default, quiet beside the waiting cards:
+    /// hairline rows, not cards, with no count and no accent, since nothing in
+    /// them calls the person. A group with no row is left out.
+    @ViewBuilder
+    private func quietGroup(_ title: String, _ rows: [DefaultRow]) -> some View {
+        if !rows.isEmpty {
+            Text(title)
+                .themeType(.section)
+                .foregroundStyle(ThemeColor.textPrimary.color)
+                .accessibilityAddTraits(.isHeader)
+                .padding(.top, 12)
+                .padding(.leading, 4)
+            VStack(alignment: .leading, spacing: 0) {
+                ForEach(Array(rows.enumerated()), id: \.offset) { index, row in
+                    if index > 0 {
+                        Rectangle().fill(ThemeColor.borderSubtle.color).frame(height: 1)
+                    }
+                    Button {
+                        model.open(row)
+                    } label: {
+                        quietRow(row)
+                    }
+                    .buttonStyle(.plain)
+                }
+            }
+            .padding(.horizontal, 4)
+        }
+    }
+
+    /// The question, then the bead and what the yard takes or took, with the
+    /// time at the right, or under them where the text is too large for both
+    /// to have room.
+    private func quietRow(_ row: DefaultRow) -> some View {
+        let large = dynamicTypeSize.isAccessibilitySize
+        let layout = large
+            ? AnyLayout(VStackLayout(alignment: .leading, spacing: 2))
+            : AnyLayout(HStackLayout(alignment: .firstTextBaseline, spacing: 12))
+        return layout {
+            VStack(alignment: .leading, spacing: 2) {
+                Text(row.question)
+                    .themeType(.body)
+                    .foregroundStyle(ThemeColor.textPrimary.color)
+                    .lineLimit(large ? nil : 2)
+                Text("\(row.bead) · \(row.what)")
+                    .themeType(.meta)
+                    .foregroundStyle(ThemeColor.textSecondary.color)
+                    .lineLimit(large ? nil : 2)
+            }
+            .frame(maxWidth: .infinity, alignment: .leading)
+            if !row.when.isEmpty {
+                Text(row.when)
+                    .themeType(.meta)
+                    .foregroundStyle(ThemeColor.textSecondary.color)
+                    .fixedSize(horizontal: !large, vertical: true)
+            }
+        }
+        .padding(.vertical, 8)
+        .frame(minHeight: 48)
+        .contentShape(Rectangle())
     }
 
     private func decisionCard(_ card: Card) -> some View {
@@ -204,7 +289,8 @@ struct DecisionScreen: View {
         ForEach(Array(state.details.enumerated()), id: \.offset) { _, detail in
             detailsRow(detail)
         }
-        let picking = state.elsewhere == nil && !state.approvable && !state.givable && state.done == nil
+        let taken = state.taken
+        let picking = state.elsewhere == nil && !state.approvable && !state.givable && state.done == nil && taken == nil
         let approving = state.approvable && state.done == nil
         let canChoose = state.unlocking == nil && !state.sending
         // The person approves these lines whole, so an invisible character in
@@ -219,10 +305,20 @@ struct DecisionScreen: View {
                     .themeType(.code)
             }
         }
-        if !state.approvable {
+        // A card the yard took by default shows its options only once Change
+        // opens them, under its line.
+        if !state.approvable, taken == nil {
             options(state, enabled: picking && canChoose)
         }
-        if let done = state.done {
+        // What the yard takes if nobody answers, over the answer.
+        if let line = state.defaultLine {
+            Text(line)
+                .themeType(.body)
+                .foregroundStyle(ThemeColor.textSecondary.color)
+        }
+        if let taken {
+            takenBlock(state, taken: taken, canChoose: canChoose)
+        } else if let done = state.done {
             Text(done)
                 .themeType(.label)
                 .foregroundStyle(ThemeColor.textPrimary.color)
@@ -286,6 +382,50 @@ struct DecisionScreen: View {
                 .disabled(state.sending || state.unlocking != nil)
             }
             askButton(state)
+        }
+    }
+
+    /// A card the yard took by default: its line in place of the answer, and
+    /// Change, which opens the options with the standing pick chosen, the
+    /// words and Pick; or, where the bead is closed and the default stands,
+    /// the sentence that says so. It has no Later, Decline or Ask about this:
+    /// the yard refuses them on an answered ask.
+    @ViewBuilder
+    private func takenBlock(_ state: DecisionState, taken: TakenDefault, canChoose: Bool) -> some View {
+        Text(taken.line)
+            .themeType(.label)
+            .foregroundStyle(ThemeColor.textPrimary.color)
+            .padding(.top, 8)
+        if taken.changeable {
+            Button {
+                model.toggleChange()
+            } label: {
+                HStack(spacing: 8) {
+                    Text("Change")
+                    Image(systemName: taken.changing ? "chevron.up" : "chevron.down")
+                        .font(.system(size: 13, weight: .semibold))
+                }
+            }
+            .buttonStyle(FootplateButtonStyle(primary: false))
+            .disabled(state.sending || state.unlocking != nil)
+            .accessibilityValue(taken.changing ? "Open" : "Shut")
+            .accessibilityIdentifier("decision-change")
+            if taken.changing {
+                options(state, enabled: canChoose)
+                field("Words to go with it", text: $wordsField) { model.words($0) }
+                if state.typeBack {
+                    field("No screen lock: type \(state.ask) back to pick", text: $typedField, mono: true) { model.typed($0) }
+                }
+                Button("Pick") {
+                    Task { await model.pick() }
+                }
+                .buttonStyle(FootplateButtonStyle(primary: true))
+                .disabled(state.chosen == 0 || state.sending || state.unlocking != nil)
+            }
+        } else {
+            Text(defaultStands)
+                .themeType(.body)
+                .foregroundStyle(ThemeColor.textSecondary.color)
         }
     }
 
@@ -489,11 +629,22 @@ struct DecisionScreen: View {
                             }
                         }
                         .frame(maxWidth: .infinity, alignment: .leading)
-                        if option.recommended {
-                            Text("recommended")
-                                .themeType(.meta)
-                                .foregroundStyle(ThemeColor.textAccent.color)
-                                .padding(.leading, 12)
+                        // `recommended` calls in the accent; `default`, which
+                        // calls no one, is quiet beside it.
+                        if option.recommended || option.defaulted {
+                            VStack(alignment: .trailing, spacing: 2) {
+                                if option.recommended {
+                                    Text("recommended")
+                                        .themeType(.meta)
+                                        .foregroundStyle(ThemeColor.textAccent.color)
+                                }
+                                if option.defaulted {
+                                    Text("default")
+                                        .themeType(.meta)
+                                        .foregroundStyle(ThemeColor.textSecondary.color)
+                                }
+                            }
+                            .padding(.leading, 12)
                         }
                     }
                     .frame(minHeight: 48)

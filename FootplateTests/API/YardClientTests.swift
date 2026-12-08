@@ -128,6 +128,11 @@ final class YardClientTests: XCTestCase {
                 XCTAssertEqual(asks.open[1].identity?.sender, "U024BE7LH")
                 XCTAssertEqual(asks.open[2].run?.command, "yardr depot tidy --merged")
                 XCTAssertEqual(asks.decided.map(\.state), ["declined"])
+                // An older yard's rows carry none of the default fields: each
+                // reads as a plain wait and a plain decision.
+                XCTAssertTrue(asks.open.allSatisfy { $0.default.isEmpty && $0.defaultAt.isEmpty && $0.waitsOnPerson })
+                XCTAssertEqual(asks.decided.map(\.byDefault), [false])
+                XCTAssertEqual(asks.decided.map(\.answeredAt), [""])
             }),
             // The open asks alone: the rows UserAsks has, and no decided key,
             // so nothing of the history is read or told of.
@@ -243,6 +248,13 @@ final class YardClientTests: XCTestCase {
                 XCTAssertEqual(ask.about.map(\.id), ["yd-train"])
                 XCTAssertEqual(ask.about.map(\.title), ["Release train"])
                 XCTAssertEqual(ask.about.map(\.stage), ["new"])
+                // An older yard says nothing of a default or of the bead's
+                // status: no default, and an open bead.
+                XCTAssertEqual(ask.default, [])
+                XCTAssertEqual(ask.defaultAt, "")
+                XCTAssertFalse(ask.byDefault)
+                XCTAssertEqual(ask.picks, [])
+                XCTAssertEqual(bead.status, "")
             }),
             // A note's files are read as a letter's are: a note without any
             // reads as ever, another keeps each file's hash, kind, size and
@@ -370,6 +382,49 @@ final class YardClientTests: XCTestCase {
         let older = try await laptop.flows()
         XCTAssertEqual(older.depots.map(\.name), ["yard", "drafts"])
         assertBody(fake.taken(), "{}")
+    }
+
+    // An ask's default as docs/api.md has it (yardr-mxa8), read from the queue
+    // and from the bead: the numbers the yard takes and when, and on an answer
+    // that stands the yard's, when it took it and every pick of an ask that
+    // took several. A row without them reads as none, and a bead says its
+    // status only when the yard does (yardr-zkec).
+    func testAnAsksDefaultIsReadFromTheQueueAndTheBead() throws {
+        let asks = try JSONDecoder().decode(Asks.self, from: Data(#"""
+        {"open": [
+          {"bead": "yd-links", "bead_title": "Move the links", "ask": 73, "question": "Which name does the new tool take?",
+           "asker": "yardmaster", "since": "2026-10-08T09:00:00Z", "default": [1, 3], "default_at": "2026-10-08T09:30:00Z"},
+          {"bead": "yd-links", "ask": 74, "question": "Plain?", "asker": "yardmaster", "since": "2026-10-08T09:00:00Z"}
+        ], "decided": [
+          {"bead": "yd-links", "ask": 72, "question": "Which flag?", "state": "answered", "option": 1, "option_label": "retain",
+           "picks": [1, 2], "pick_labels": ["retain", "drop"], "default": [1, 2], "default_at": "2026-10-08T09:30:00Z",
+           "by_default": true, "answered_at": "2026-10-08T09:45:00Z"},
+          {"bead": "yd-links", "ask": 70, "question": "Which look?", "state": "answered", "option": 1, "option_label": "Dark",
+           "default": [2], "default_at": "2026-10-08T09:30:00Z"}
+        ]}
+        """#.utf8))
+        XCTAssertEqual(asks.open.map(\.default), [[1, 3], []])
+        XCTAssertEqual(asks.open.map(\.defaultAt), ["2026-10-08T09:30:00Z", ""])
+        XCTAssertEqual(asks.open.map(\.waitsOnPerson), [false, true])
+        XCTAssertEqual(asks.decided.map(\.byDefault), [true, false])
+        XCTAssertEqual(asks.decided[0].answeredAt, "2026-10-08T09:45:00Z")
+        XCTAssertEqual(asks.decided[0].picks, [1, 2])
+        XCTAssertEqual(asks.decided[0].pickLabels, ["retain", "drop"])
+        XCTAssertEqual(asks.decided[1].default, [2], "a person answered first: the default is the ask's own, taken by nobody")
+        XCTAssertEqual(asks.decided[1].answeredAt, "")
+
+        let bead = try JSONDecoder().decode(Bead.self, from: Data(#"""
+        {"id": "yd-links", "title": "Move the links", "stage": "merged", "status": "closed", "asks": [
+          {"ask": 72, "options": [{"label": "retain"}, {"label": "drop"}], "state": "answered", "option": 1, "picks": [1, 2],
+           "default": [1, 2], "default_at": "2026-10-08T09:30:00Z", "by_default": true, "answered_at": "2026-10-08T09:45:00Z"}
+        ]}
+        """#.utf8))
+        XCTAssertEqual(bead.status, "closed")
+        let ask = bead.asks[0]
+        XCTAssertEqual([ask.default, ask.picks], [[1, 2], [1, 2]])
+        XCTAssertEqual([ask.defaultAt, ask.answeredAt], ["2026-10-08T09:30:00Z", "2026-10-08T09:45:00Z"])
+        XCTAssertTrue(ask.byDefault)
+        XCTAssertTrue(ask.takenByDefault)
     }
 
     // The open asks are read alone, and the whole queue only from a yard

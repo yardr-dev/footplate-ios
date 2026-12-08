@@ -526,6 +526,26 @@ final class InboxModelTests: XCTestCase {
         let south = state.yards.first { $0.name == "" }!
         XCTAssertEqual(south.waiting, "2 to decide")
         XCTAssertEqual(state.waiting, 2)
+        // An ask the yard will take the default of is no wait: beside the two
+        // that wait it changes no count and calls no one, and its asker is not
+        // `waiting on you` for it. Where the yard drops the default it is the
+        // plain wait it has become, and does all of that.
+        var defaulting = loaded()
+        defaulting.asks.open.append(OpenAsk(bead: "yd-train", ask: 11, question: "Which ring?", asker: "signalman", default: [2], defaultAt: "2026-10-08T14:00:00Z"))
+        home.up(defaulting)
+        _ = await waitFor("the default ask", state: { self.mailroom.boards[""]?.open.count }) { $0 == 3 }
+        let quiet = await waitFor("the quiet board", state: { model.state }) { !$0.rows.isEmpty }
+        XCTAssertEqual(quiet.waiting, 2)
+        XCTAssertEqual(quiet.yards.first { $0.name == "" }?.waiting, "2 to decide")
+        XCTAssertEqual(quiet.rows.first { $0.name == "signalman" }?.state, "not logged in")
+        defaulting.asks.open[2].default = []
+        defaulting.asks.open[2].defaultAt = ""
+        home.up(defaulting)
+        let dropped = await waitFor("the dropped default", state: { model.state }) { $0.waiting == 3 }
+        XCTAssertEqual(dropped.yards.first { $0.name == "" }?.waiting, "3 to decide")
+        XCTAssertEqual(dropped.rows.first { $0.name == "signalman" }?.state, waitingOnYou)
+        home.up(loaded())
+        _ = await waitFor("the first board again", state: { model.state }) { $0.waiting == 2 }
         XCTAssertNil(south.word)
         XCTAssertTrue(south.selected)
         let away = state.yards.first { $0.name == "laptop" }!

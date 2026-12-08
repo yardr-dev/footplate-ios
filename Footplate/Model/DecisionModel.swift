@@ -51,6 +51,31 @@ struct Choice: Equatable, Sendable {
     var consequence: String
     /// Marked `recommended` in the accent at its right.
     var recommended: Bool = false
+    /// Marked `default`, quietly, beside `recommended`: the option the yard
+    /// takes if nobody answers by its time, or took.
+    var defaulted: Bool = false
+}
+
+/// A card whose ask the yard took by default: what it says in place of the
+/// answer, and whether a pick can still change it.
+struct TakenDefault: Equatable, Sendable {
+    /// `Taken by default at 16:23: 2 · Amber`.
+    var line: String
+    /// The bead is open, so a pick stands as the person's change and the card
+    /// offers Change. On a closed bead a pick is refused and the default
+    /// stands (`defaultStands`).
+    var changeable: Bool
+    /// Change was tapped: the options are open with the standing pick chosen.
+    var changing: Bool
+}
+
+extension BeadAsk {
+    /// The ask is open. A yard says `open`; one that says no state is read as
+    /// the card always took it.
+    var isOpen: Bool { state == "open" || state.isEmpty }
+
+    /// The answer that stands is the yard's, taken by default and no person's.
+    var takenByDefault: Bool { byDefault && state == "answered" }
 }
 
 /// One bead a details row opens, with the row's state: shut until
@@ -214,6 +239,12 @@ struct DecisionState: Equatable, Sendable {
     /// it stands.
     var pairing: PairingScreen? = nil
     var question: String = ""
+    /// What an open card says of the yard's default, over the answer: `No
+    /// answer by 20:23: takes 2 · Let it go`. Nil where the ask names none.
+    var defaultLine: String? = nil
+    /// The yard took the ask by default: this stands in place of the answer.
+    /// Nil on every other card.
+    var taken: TakenDefault? = nil
     var context: [String] = []
     /// One details row for the card's own bead, first, then one for each
     /// bead the ask is about but for the card's own.
@@ -319,6 +350,14 @@ final class DecisionModel {
     private var refused: Bool = false
     private var refusal: String? = nil
     private var errorText: String? = nil
+    /// Change was tapped on a card the yard took by default: its options are
+    /// open, the standing pick chosen. Per card, like the choice.
+    private var changing: Bool = false
+    /// The card's bead is closed, as its last read says (`Bead.status`), or as
+    /// the yard's refusal of a Change said: a pick on a closed bead is
+    /// refused and the default stands, so the card offers no Change.
+    private var readClosed: Bool = false
+    private var refusedClosed: Bool = false
     /// The pairing an approval of this card opened, for the QR screen:
     /// the one place the code and the QR are held. Dropped by `leave`,
     /// by another card opening, at the time the code runs out and by End.
@@ -407,6 +446,11 @@ final class DecisionModel {
         let details = detailRows(of: ask, bead: bead)
         let pairs = ask.run.map(isDevicePairRun) ?? false
         let files = ask.run?.files ?? []
+        // The options the yard takes, or took, are marked while the ask is
+        // open with a default the yard will take (it sends the time with it)
+        // and on a card it took, whose default is the ask's own.
+        let defaults: [Int64] = ask.takenByDefault || (ask.isOpen && done == nil && !ask.defaultAt.isEmpty) ? ask.default : []
+        let closed = readClosed || refusedClosed
         return DecisionState(
             read: true,
             ask: openedAsk,
@@ -414,11 +458,18 @@ final class DecisionModel {
             door: pairs && approvable && done == nil ? pairDoor(sealed: sealed) : nil,
             pairing: pairingScreen(),
             question: ask.question,
+            defaultLine: ask.takenByDefault || defaults.isEmpty ? nil : defaultLine(ask, now: now(), zone: zone()),
+            taken: ask.takenByDefault
+                ? TakenDefault(line: takenLine(ask, now: now(), zone: zone()), changeable: !closed, changing: changing && !closed)
+                : nil,
             context: ask.context,
             details: details,
             knownBeads: Set(details.map(\.id)),
             options: ask.options.enumerated().map { index, option in
-                Choice(number: Int64(index + 1), label: option.label, consequence: option.consequence, recommended: ask.recommend == Int64(index + 1))
+                Choice(
+                    number: Int64(index + 1), label: option.label, consequence: option.consequence,
+                    recommended: ask.recommend == Int64(index + 1), defaulted: defaults.contains(Int64(index + 1))
+                )
             },
             why: ask.recommend > 0 ? ask.why : "",
             chosen: chosen,
@@ -475,6 +526,9 @@ final class DecisionModel {
             refused = false
             refusal = nil
             errorText = nil
+            changing = false
+            readClosed = false
+            refusedClosed = false
             lastReadKey = nil
             lastSeenOpen = nil
             answered = nil
@@ -604,12 +658,27 @@ final class DecisionModel {
         }
     }
 
+    /// Change: on a card the yard took by default, the options open with the
+    /// standing pick chosen (the first, where it took several: the phone
+    /// answers one pick), or shut again. Pick sends the pick, as it sends any;
+    /// the yard records it as the person's, which takes the mark away. Not
+    /// offered where the bead is closed: the default stands.
+    func toggleChange() {
+        guard let ask = readAsk, ask.takenByDefault, !readClosed, !refusedClosed, !sending, unlocking == nil else { return }
+        changing.toggle()
+        chosen = changing ? standingPicks(ask).first ?? 0 : 0
+        errorText = nil
+    }
+
     /// Pick: straight to the yard where the pick passes no gate; else
     /// the unlock is asked first, or the ask's number typed back is
     /// checked, and only then is the pick sent with `weighed`.
     func pick() async {
         guard let screen = screen(), let ask = readAsk else { return }
         if sending || unlocking != nil { return }
+        // A card the yard took by default is picked from its open Change,
+        // and from no card whose bead is closed.
+        if ask.takenByDefault, !changing || readClosed || refusedClosed { return }
         if elsewhereCommand(bead: screen.bead, ask: ask, chosen: chosen, refused: refused, sealed: isSealed(screen.yard)) != nil { return }
         // A run ask is approved, not picked, even where the yard refused
         // the approval and the card shows the command.
@@ -859,7 +928,9 @@ final class DecisionModel {
             }
         } catch let error as ApiError {
             guard active, self.activation == activation, screen() == target else { return }
-            if case .refused = error,
+            if case .refused = error, readAsk?.takenByDefault == true {
+                changeRefused(error, of: target, failed: failed)
+            } else if case .refused = error,
                let ask = readAsk,
                elsewhereCommand(bead: target.bead, ask: ask, chosen: chosen, refused: true, sealed: isSealed(target.yard)) != nil {
                 refused = true
@@ -874,6 +945,27 @@ final class DecisionModel {
             guard active, self.activation == activation, screen() == target else { return }
             errorText = "\(failed): \(refusalWords(ApiError.down(why: "an unexpected error")))"
         }
+    }
+
+    /// The yard refused a Change. The bead and the queue are read again, so
+    /// the card is drawn as the yard has it, taken by default. The refusal
+    /// this phone can know is the closed bead's, which the yard words itself
+    /// (`refusesClosedDefault`): the card then says the default stands, with
+    /// no Change, and says nothing of the refusal. Any other refusal is said
+    /// as the yard has it, with the options left open to try again. A pick
+    /// made after the yard took the default is no refusal: it lands as the
+    /// person's change.
+    private func changeRefused(_ error: ApiError, of target: ScreenRef, failed: String) {
+        if refusesClosedDefault(error) {
+            refusedClosed = true
+            changing = false
+            chosen = 0
+            errorText = nil
+        } else {
+            errorText = "\(failed): \(refusalWords(error))"
+        }
+        startRead()
+        readQueue(of: target.yard)
     }
 
     /// Makes a call of the card; what went leaves the card for the
@@ -1035,6 +1127,7 @@ final class DecisionModel {
                     shownText = nil
                 }
                 readAsk = found
+                readClosed = bead.status == "closed"
                 // The read holds the bead whole, so its own details row is
                 // made here, its notes in the bead card's order as an
                 // about-bead's are, and no call is ever made for it.

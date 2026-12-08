@@ -9,8 +9,15 @@ import Foundation
 // place appears or reloads in front, after the person's own decision, and
 // when an open card's ask leaves the open list. A noted event alone never
 // reads the whole history again.
+// An ask that names a default is no wait (`OpenAsk.waitsOnPerson`): it is
+// no card and is in no count that calls the person. Two quiet groups of
+// rows stand under the cards for these, as the web's Decide list has them
+// (yardr-f3fs): the open asks the yard will take the default of, soonest
+// first, and the asks it took in the last three days, newest first, which
+// a person's own pick since takes out. A group with no row is left out.
 
-/// One open ask as the Decisions list draws it, a card.
+/// One open ask that waits on the person as the Decisions list draws it, a
+/// card.
 struct Card: Equatable, Sendable {
     var bead: String
     var ask: Int64
@@ -23,6 +30,22 @@ struct Card: Equatable, Sendable {
     var weighty: [String] = []
 }
 
+/// One ask the yard will take the default of, or took it, as a quiet row
+/// of its own under the cards: not a card, since it calls no one.
+struct DefaultRow: Equatable, Sendable {
+    var bead: String
+    var ask: Int64
+    /// The question's first line.
+    var question: String
+    /// What the yard takes or took: `takes 2 · Let it go`, `took 1, 3 · The
+    /// race; The slow test`. A "takes" row says the numbers alone until its
+    /// bead's options are read.
+    var what: String
+    /// When: the clock the yard takes it at, on another day with the day
+    /// before it, or how long ago it took it: `2 h ago`.
+    var when: String
+}
+
 /// One ask open no more, one line under `Decided`.
 struct DecidedLine: Equatable, Sendable {
     var bead: String
@@ -33,11 +56,21 @@ struct DecidedLine: Equatable, Sendable {
 }
 
 struct DecisionsState: Equatable, Sendable {
-    /// The open asks, oldest first.
+    /// The open asks that wait on the person, oldest first: what the list
+    /// counts.
     var open: [Card] = []
+    /// The open asks the yard will take the default of, the soonest first.
+    var defaulting: [DefaultRow] = []
+    /// The asks the yard took by default in the last three days, newest
+    /// first.
+    var defaulted: [DefaultRow] = []
     /// The decided, newest first, as the yard lists them.
     var decided: [DecidedLine] = []
 }
+
+/// How many days back "Taken by default" keeps an ask the yard took: the
+/// last days, so that a person who was away finds each one.
+let takenDays = 3
 
 /// What the Decide place reads whole: the yard it is in front of, and
 /// how many of its loads have applied. A change of either is the reason
@@ -56,6 +89,10 @@ final class DecisionsModel {
     private let nav: Nav
     private let now: @Sendable () -> Date
     private let zone: @Sendable () -> TimeZone
+    /// The labels of every option of the asks the yard will take the default
+    /// of, as their beads said them: the open queue carries the numbers
+    /// alone. An ask's options are written once, so a label kept stays true.
+    private var optionLabels: [DecisionRoute: [String]] = [:]
 
     init(
         records: Records,
@@ -72,7 +109,32 @@ final class DecisionsModel {
     }
 
     var state: DecisionsState {
-        decisions(board: records.kept.selected.flatMap { mailroom.boards[$0] })
+        decisions(yard: records.kept.selected, board: records.kept.selected.flatMap { mailroom.boards[$0] })
+    }
+
+    /// The asks of the selected yard the yard will take the default of whose
+    /// beads have not been read for the labels of their options: a change of
+    /// it is the reason to read them (`readLabels`).
+    var unlabelled: [DecisionRoute] {
+        guard let yard = records.kept.selected, let board = mailroom.boards[yard] else { return [] }
+        return board.open
+            .filter { !$0.waitsOnPerson }
+            .map { DecisionRoute(yard: yard, bead: $0.bead, ask: $0.ask) }
+            .filter { optionLabels[$0] == nil }
+    }
+
+    /// Reads the bead of each ask in `unlabelled`, once, so its row can say
+    /// `takes 2 · Let it go` and not the number alone. A bead that cannot be
+    /// read leaves its row as it is, and is asked for again the next time
+    /// the list is in front.
+    func readLabels() async {
+        for route in unlabelled {
+            guard !Task.isCancelled, let followed = mailroom.followed(route.yard) else { return }
+            guard let bead = try? await followed.bead(route.bead),
+                  let ask = bead.asks.first(where: { $0.ask == route.ask })
+            else { continue }
+            optionLabels[route] = ask.options.map(\.label)
+        }
     }
 
     /// The yard whose whole queue the place reads, and how many of its
@@ -102,17 +164,79 @@ final class DecisionsModel {
         nav.openDecision(yard: yard, bead: card.bead, ask: card.ask)
     }
 
-    private func decisions(board: Board?) -> DecisionsState {
-        guard let board else { return DecisionsState() }
+    /// Opens the card of a row of either quiet group.
+    func open(_ row: DefaultRow) {
+        guard let yard = records.kept.selected else { return }
+        nav.openDecision(yard: yard, bead: row.bead, ask: row.ask)
+    }
+
+    private func decisions(yard: String?, board: Board?) -> DecisionsState {
+        guard let yard, let board else { return DecisionsState() }
         let now = now()
         let zone = zone()
         return DecisionsState(
-            open: board.open.map { card($0, now: now) },
+            open: board.waitingAsks.map { card($0, now: now) },
+            defaulting: defaultingRows(board.open, yard: yard, now: now, zone: zone),
+            defaulted: defaultedRows(board.decided, now: now, zone: zone),
             decided: board.decided.map {
                 DecidedLine(bead: $0.bead, ask: $0.ask, question: $0.question, what: became($0, now: now, zone: zone))
             }
         )
     }
+
+    /// The open asks that name a default the yard will take, the soonest
+    /// first (an ask whose time cannot be read last, then by bead and ask),
+    /// each at the time it is taken.
+    private func defaultingRows(_ open: [OpenAsk], yard: String, now: Date, zone: TimeZone) -> [DefaultRow] {
+        open.filter { !$0.waitsOnPerson }
+            .sorted { (moment($0.defaultAt), $0.bead, $0.ask) < (moment($1.defaultAt), $1.bead, $1.ask) }
+            .map { ask in
+                let labels = optionLabels[DecisionRoute(yard: yard, bead: ask.bead, ask: ask.ask)] ?? []
+                return DefaultRow(
+                    bead: ask.bead, ask: ask.ask, question: rowQuestion(ask.question),
+                    what: "takes " + pickText(ask.default, labels: pickLabels(ask.default, among: labels)),
+                    when: dayClock(ask.defaultAt, now: now, zone: zone)
+                )
+            }
+    }
+}
+
+/// A time the yard gave as a moment to order by; one that cannot be read
+/// stands last.
+private func moment(_ at: String) -> Double {
+    parseInstant(at)?.timeIntervalSince1970 ?? .infinity
+}
+
+/// The asks the yard took by default in the last `takenDays`, newest first by
+/// the time each was taken (`answered_at`, which the yard says on the row
+/// alone). A row whose answer a person has since replaced has no
+/// `by_default` any more, and is none of them.
+func defaultedRows(_ decided: [DecidedAsk], now: Date, zone: TimeZone) -> [DefaultRow] {
+    var calendar = Calendar(identifier: .gregorian)
+    calendar.timeZone = zone
+    guard let cutoff = calendar.date(byAdding: .day, value: -takenDays, to: now) else { return [] }
+    return decided.enumerated()
+        .compactMap { index, ask -> (at: Date, index: Int, ask: DecidedAsk)? in
+            guard ask.byDefault, let at = parseInstant(ask.answeredAt), at >= cutoff else { return nil }
+            return (at, index, ask)
+        }
+        .sorted { $0.at != $1.at ? $0.at > $1.at : $0.index < $1.index }
+        .map { taken in
+            let ask = taken.ask
+            let picks = ask.picks.isEmpty ? (ask.option > 0 ? [ask.option] : []) : ask.picks
+            let labels = ask.pickLabels.isEmpty ? (ask.optionLabel.isEmpty ? [] : [ask.optionLabel]) : ask.pickLabels
+            return DefaultRow(
+                bead: ask.bead, ask: ask.ask, question: rowQuestion(ask.question),
+                what: "took " + pickText(picks, labels: labels.map(oneLine)),
+                when: (waited(ask.answeredAt, now: now).map { "\($0) ago" }) ?? ""
+            )
+        }
+}
+
+/// A question as a row of a list says it: its first line.
+private func rowQuestion(_ question: String) -> String {
+    let line = questionLine(question)
+    return line.isEmpty ? question : line
 }
 
 /// An open ask as its card on the list.
@@ -179,6 +303,78 @@ func became(_ ask: DecidedAsk, now: Date, zone: TimeZone) -> String {
     default:
         return ask.state
     }
+}
+
+/// What a card says where the bead is closed and the yard took the ask's
+/// default: a pick on a closed bead is refused, so the default stands.
+let defaultStands = "The bead is closed, so the default stands."
+
+/// The yard's refusal of a pick on an ask that names a default, once its bead
+/// is closed (`bead <id> is closed: the default stands`). The yard's own
+/// `Bead` answer does not say a bead's status yet (yardr-zkec), so this is
+/// how a Change is known to be refused for that, as `isNoSuchMethod` knows an
+/// old yard: by the words, which carry the bead's id between.
+func refusesClosedDefault(_ error: ApiError) -> Bool {
+    guard case .refused(_, let message) = error else { return false }
+    return message.contains("is closed: the default stands")
+}
+
+/// Picks as a card says them: the numbers, then the labels of the options
+/// they name, `2 · After Friday`, and `1, 3 · The race; The slow test` for
+/// several. The numbers alone where no label is known.
+func pickText(_ picks: [Int64], labels: [String]) -> String {
+    let numbers = picks.map(String.init).joined(separator: ", ")
+    return labels.isEmpty ? numbers : "\(numbers) · \(labels.joined(separator: "; "))"
+}
+
+/// The labels of the options `picks` name among an ask's option labels, in
+/// the order of `picks` and each on one line. A number the ask has no option
+/// for names none.
+func pickLabels(_ picks: [Int64], among labels: [String]) -> [String] {
+    picks.compactMap { $0 >= 1 && $0 <= labels.count ? oneLine(labels[Int($0) - 1]) : nil }
+}
+
+/// A yard's short field where one line stands for it: its line breaks are
+/// spaces, as a card says an option in a line.
+func oneLine(_ text: String) -> String {
+    plain(text)
+        .split(whereSeparator: \.isNewline)
+        .map { $0.trimmingCharacters(in: .whitespaces) }
+        .filter { !$0.isEmpty }
+        .joined(separator: " ")
+}
+
+/// The options the answer that stands picked, in card order: every pick where
+/// there are several, else the one. A number the ask has no option for is
+/// left out.
+func standingPicks(_ ask: BeadAsk) -> [Int64] {
+    let picks = ask.picks.isEmpty ? (ask.option > 0 ? [ask.option] : []) : ask.picks
+    return picks.filter { $0 >= 1 && $0 <= Int64(ask.options.count) }
+}
+
+/// What an open card says of its ask's default, over the answer:
+/// `No answer by Tue 9 Dec 15:04: takes 2 · After Friday`. Nil where the ask
+/// names none, and where the time the yard gave cannot be read.
+func defaultLine(_ ask: BeadAsk, now: Date, zone: TimeZone) -> String? {
+    let by = dayClock(ask.defaultAt, now: now, zone: zone)
+    guard !ask.default.isEmpty, !by.isEmpty else { return nil }
+    let labels = pickLabels(ask.default, among: ask.options.map(\.label))
+    return "No answer by \(by): takes \(pickText(ask.default, labels: labels))"
+}
+
+/// What a card the yard took by default says in place of its answer:
+/// `Taken by default at 15:04: 2 · After Friday`, the time being the answer's
+/// own (`answered_at`), which is later than the ask's where the yard was not
+/// running at it. Said without the time where the yard gave none.
+func takenLine(_ ask: BeadAsk, now: Date, zone: TimeZone) -> String {
+    var line = "Taken by default"
+    let at = dayClock(ask.answeredAt, now: now, zone: zone)
+    if !at.isEmpty { line += " at \(at)" }
+    let picks = standingPicks(ask)
+    if !picks.isEmpty {
+        line += ": " + pickText(picks, labels: pickLabels(picks, among: ask.options.map(\.label)))
+    }
+    return line
 }
 
 /// The one name a login's input is asked for (`loginInputName` in yardr).
