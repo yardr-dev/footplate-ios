@@ -45,8 +45,11 @@ struct InboxState: Equatable, Sendable {
     var word: String? = nil
     var action: HeadAction? = nil
     var yards: [YardRow] = []
-    /// The selected yard's rows, newest letter first.
-    var rows: [Row] = []
+    /// The selected yard's rows in the groups the Crew list draws them in.
+    var sections = CrewSections()
+    /// Every row of the sections in the order they are drawn: the crew, the
+    /// linked yards, the people, the notes, the yard's.
+    var rows: [Row] { sections.rows }
     /// In place of the rows, for a yard not read yet since the app
     /// came to the front: `Nothing from laptop yet: yard away`.
     var nothing: String? = nil
@@ -239,7 +242,7 @@ final class InboxModel {
                     canPairAgainByQR: yard.sealedHow == "in place" && yard.yardChannelPublic != nil
                 )
             },
-            rows: board?.rows { at in stamp(at, now: now, zone: zone) } ?? [],
+            sections: board?.sections { at in stamp(at, now: now, zone: zone) } ?? CrewSections(),
             nothing: selected != nil && board == nil
                 ? "Nothing from \(selected!.title) yet" + (word.map { ": \($0)" } ?? "")
                 : nil,

@@ -5,7 +5,10 @@ import XCTest
 
 // The crew screens rendered in the simulator against fake-followed
 // state (design 3.5, the bead's screenshots): the inbox with unread
-// rows, one conversation and its composer (one box) empty, with a
+// rows, and in its three groups under their heads with the notes and the
+// yard's row on the foot (light, dark, at a large text size, and a long
+// list scrolled: footplate-ios-d7se), one conversation and its composer
+// (one box) empty, with a
 // picture picked, with three and with words, with a recording standing
 // and with the speech consent refused (footplate-ios-tedd; the microphone
 // is forced through the fake recognizer, so that the shots do not depend on
@@ -52,7 +55,17 @@ final class CrewScreenshotTests: XCTestCase {
             mailroom: mailroom, nav: nav,
             now: { now }, zone: { TimeZone(secondsFromGMT: 0)! }
         )
-        home.up(loaded())
+        // The list in its three groups (footplate-ios-d7se): ann is a user
+        // and no crew member, clerk@north a party of a linked yard, and jo,
+        // the person, has a note to themselves.
+        var grouped = loaded()
+        grouped.users.append(User(name: "ann"))
+        grouped.inbox.mail += [
+            Letter(seq: 41, at: "2026-10-08T09:33:00Z", from: "clerk@north", to: "jo", text: "The ledger closes at noon. Is yours shut?"),
+            Letter(seq: 42, at: "2026-10-08T09:20:00Z", from: "ann", to: "jo", text: "Can you cover the Friday shift?", read: true),
+            Letter(seq: 43, at: "2026-10-08T08:45:00Z", from: "jo", to: "jo", text: "Order sleepers for the siding.", read: true),
+        ]
+        home.up(grouped)
         // A picture the conversation draws: a rust shed wall, as
         // PNG bytes the fake yard holds under its hash.
         let shedFormat = UIGraphicsImageRendererFormat()
@@ -99,6 +112,54 @@ final class CrewScreenshotTests: XCTestCase {
         let notifier = Notifier(mailroom: mailroom, records: records, allowed: { true }, tell: { _ in })
         await notifier.refresh()
         try await render(CrewScreen(model: inbox, nav: nav, conversation: conversation, line: line, notifier: notifier), scene: scene, to: dir.appendingPathComponent("inbox.png"))
+        // Each group under its head, the notes and the yard's row on the foot
+        // under a hairline: light and dark, and at one large text size.
+        XCTAssertEqual(inbox.state.sections.groups.map(\.title), ["This yard's crew", "Linked yards", "People"])
+        XCTAssertEqual(inbox.state.sections.foot.map(\.name), ["jo", "yard"])
+        let groups = try await renderWindow(
+            CrewScreen(model: inbox, nav: nav, conversation: conversation, line: line, notifier: notifier),
+            scene: scene, to: dir.appendingPathComponent("inbox-groups.png")
+        )
+        try await shootAppearances(of: groups, named: "inbox-groups", in: dir)
+        // One head to a group, and the foot outside the list's scroll: SwiftUI's
+        // list is a collection view, whose section headers are the heads, and
+        // the foot's two rows (a touch target each at the least) are an inset
+        // under what it scrolls.
+        let list = try XCTUnwrap(verticalScroll(in: groups) as? UICollectionView, "the list's collection view")
+        XCTAssertEqual(list.visibleSupplementaryViews(ofKind: UICollectionView.elementKindSectionHeader).count, 3)
+        XCTAssertGreaterThanOrEqual(list.adjustedContentInset.bottom, groups.safeAreaInsets.bottom + 2 * 48)
+        groups.isHidden = true
+        let large = try await renderWindow(
+            CrewScreen(model: inbox, nav: nav, conversation: conversation, line: line, notifier: notifier)
+                .environment(\.dynamicTypeSize, .accessibility2),
+            scene: scene, style: .dark, to: dir.appendingPathComponent("inbox-groups-large-dark.png")
+        )
+        large.isHidden = true
+        // A long list scrolled: the foot stays in view under it, and so does
+        // the head of the group the list is in.
+        var long = grouped
+        long.users += [
+            "cal", "dee", "eli", "fay", "gus", "hal", "ida", "jed", "kit", "lou", "mae", "ned",
+            "ola", "pat", "quin", "rae", "sol", "tia", "una", "vic", "wes", "xan", "yee", "zed",
+        ].map { User(name: $0) }
+        home.up(long)
+        let longDeadline = ContinuousClock.now + .seconds(10)
+        while inbox.state.sections.people.count < 25, ContinuousClock.now <= longDeadline {
+            try await Task.sleep(for: .milliseconds(10))
+        }
+        XCTAssertEqual(inbox.state.sections.people.count, 25)
+        let longList = try await renderWindow(
+            CrewScreen(model: inbox, nav: nav, conversation: conversation, line: line, notifier: notifier),
+            scene: scene, style: .dark, to: dir.appendingPathComponent("inbox-groups-long-dark.png")
+        )
+        let scroll = try XCTUnwrap(verticalScroll(in: longList), "the list's scroll view")
+        // Long enough to scroll the 500 points below, with room to spare.
+        XCTAssertGreaterThan(scroll.contentSize.height, scroll.bounds.height + 500)
+        scroll.contentOffset.y = -scroll.adjustedContentInset.top + 500
+        try await Task.sleep(for: .milliseconds(400))
+        try snapshot(longList, to: dir.appendingPathComponent("inbox-groups-scrolled-dark.png"))
+        longList.isHidden = true
+        home.up(grouped)
         conversation.open(yard: "", with: "yardmaster")
         let convDeadline = ContinuousClock.now + .seconds(10)
         while conversation.state.letters.count < 4
@@ -604,6 +665,15 @@ final class CrewScreenshotTests: XCTestCase {
         var found = view.subviews.flatMap { horizontalScrolls(in: $0) }
         if let scroll = view as? UIScrollView, !(scroll is UITextView), scroll.bounds.height < 400 { found.append(scroll) }
         return found
+    }
+
+    /// The list's own scroll view: the one that fills the window.
+    private func verticalScroll(in view: UIView) -> UIScrollView? {
+        if let scroll = view as? UIScrollView, !(scroll is UITextView), scroll.bounds.height > 400 { return scroll }
+        for subview in view.subviews {
+            if let found = verticalScroll(in: subview) { return found }
+        }
+        return nil
     }
 
     /// The window drawn light and then dark, as `<name>-light.png` and

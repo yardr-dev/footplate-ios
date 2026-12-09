@@ -56,6 +56,11 @@ Under `Footplate/`:
   `DecisionModel`, `LineModel`), the inbox board (`Board`) and the
   boards' keeping (`Mailroom`, which reads each yard's queue open-only,
   and whole only where the Decide place shows the decided history).
+  The Crew place draws `Board.sections` (`CrewSections`): this yard's crew,
+  linked yards' parties and this yard's people each under a head, newest
+  letter first, and under the list, on a foot, the person's notes and the
+  yard's row. A linked yard's party has a row only once a letter names it:
+  the phone reads no `Peers`.
   An open ask whose `default` the yard sends is no wait
   (`OpenAsk.waitsOnPerson`): a count, a badge, a state word or a
   notification that calls the person reads `Board.waitingAsks`, never

@@ -1,8 +1,10 @@
 import SwiftUI
 
-// The crew place (design 3.5): the inbox rows newest letter first
-// with unread as words, in the place's own stack. Tapping a row
-// pushes its conversation.
+// The crew place (design 3.5): the inbox's rows in the groups the desktop's
+// chat list has them, each under its head, newest letter first with unread
+// as words, in the place's own stack; the person's notes and the yard's row
+// stand under the list on a foot of their own. Tapping a row pushes its
+// conversation.
 struct CrewScreen: View {
     @Bindable var model: InboxModel
     @Bindable var nav: Nav
@@ -24,6 +26,10 @@ struct CrewScreen: View {
                 content(model.state)
             }
             .yardPlace(inbox: model, nav: nav, title: "Crew")
+            // The list's ground, under the heads and the gaps between the
+            // groups too, as the other screens have it: the foot is the side
+            // ground, one step below it.
+            .background(ThemeColor.surfaceApp.color.ignoresSafeArea())
             .navigationDestination(for: ConversationRoute.self) { route in
                 // A chip tapped: the yard's line is read, the bead's
                 // card is read for the sheet, and the sheet opens
@@ -72,21 +78,68 @@ struct CrewScreen: View {
             Spacer()
         } else {
             List {
-                ForEach(Array(state.rows.enumerated()), id: \.element.name) { _, row in
-                    Button {
-                        model.open(row.name)
-                    } label: {
-                        inboxRow(row)
+                ForEach(state.sections.groups, id: \.title) { group in
+                    Section {
+                        ForEach(group.rows, id: \.name) { row in
+                            inboxButton(row)
+                                .listRowBackground(ThemeColor.surfaceApp.color)
+                                .listRowInsets(EdgeInsets(top: 0, leading: 20, bottom: 0, trailing: 20))
+                                .listRowSeparatorTint(ThemeColor.borderSubtle.color)
+                        }
+                    } header: {
+                        groupHead(group)
                     }
-                    .buttonStyle(.plain)
-                    .listRowBackground(ThemeColor.surfaceApp.color)
-                    .listRowInsets(EdgeInsets(top: 0, leading: 20, bottom: 0, trailing: 20))
-                    .listRowSeparatorTint(ThemeColor.borderSubtle.color)
                 }
             }
             .listStyle(.plain)
             .scrollContentBackground(.hidden)
+            // The foot stands outside the list's scroll, as the desktop's
+            // does, so that the notes and the yard's row stay in view
+            // however long the list is.
+            .safeAreaInset(edge: .bottom, spacing: 0) {
+                foot(state.sections.foot)
+            }
         }
+    }
+
+    /// A group's head: its title and how many rows it holds, quiet at the
+    /// meta size so that it reads apart from the names under it.
+    private func groupHead(_ group: CrewGroup) -> some View {
+        HStack(spacing: 8) {
+            Text(group.title)
+            Text("\(group.rows.count)")
+        }
+        .themeType(.meta)
+        .foregroundStyle(ThemeColor.textSecondary.color)
+        .textCase(nil)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .listRowInsets(EdgeInsets(top: 0, leading: 20, bottom: 0, trailing: 20))
+        .accessibilityElement(children: .combine)
+        .accessibilityAddTraits(.isHeader)
+    }
+
+    /// The person's notes and the yard's row, with no head, on the side
+    /// ground under a hairline.
+    private func foot(_ rows: [Row]) -> some View {
+        VStack(spacing: 0) {
+            Rectangle()
+                .fill(ThemeColor.borderSubtle.color)
+                .frame(height: 1)
+            ForEach(rows, id: \.name) { row in
+                inboxButton(row)
+                    .padding(.horizontal, 20)
+            }
+        }
+        .background(ThemeColor.surfaceSunken.color)
+    }
+
+    private func inboxButton(_ row: Row) -> some View {
+        Button {
+            model.open(row.name)
+        } label: {
+            inboxRow(row)
+        }
+        .buttonStyle(.plain)
     }
 
     private func inboxRow(_ row: Row) -> some View {

@@ -23,7 +23,8 @@ struct Row: Equatable, Sendable {
     var time: String = ""
     /// `3 unread`, or nil when nothing is.
     var unread: String? = nil
-    /// A crew member's state word under the name; nil for anyone else.
+    /// A crew member's state word under the name, `notes to self` on the
+    /// person's own row; nil for anyone else.
     var state: String? = nil
     /// The state word is `waiting on you`, drawn in the accent.
     var waiting: Bool = false
@@ -36,6 +37,54 @@ let yardRow = "yard"
 
 /// The state word of a crew member who has asked the person something.
 let waitingOnYou = "waiting on you"
+
+/// The state word of the person's own row, their conversation with themselves.
+let notesToSelf = "notes to self"
+
+/// One group of the Crew list, under its head.
+struct CrewGroup: Equatable, Sendable {
+    /// The head's words, the desktop chat list's.
+    var title: String
+    var rows: [Row]
+}
+
+/// The inbox's rows in the groups the Crew list draws them in, as the
+/// desktop's chat list has them (`Footplate::list_chat`): this yard's crew,
+/// the linked yards' people and this yard's people, each under its head,
+/// and under the list, on a foot of their own, the person's notes and the
+/// yard's row. Within a group the rows come newest letter first, those with
+/// no letter after them in the order the crew and the users have them.
+struct CrewSections: Equatable, Sendable {
+    var crew: [Row] = []
+    /// Parties of linked yards, `name@peer`. A row stands once a letter names
+    /// its party: the phone does not read the linked yards' rosters.
+    var linked: [Row] = []
+    /// This yard's users who are no crew member, and any other party a
+    /// letter names that holds no `@`, less the person.
+    var people: [Row] = []
+    /// The person's own conversation: nil where the yard names them no user
+    /// and no letter is to themselves.
+    var notes: Row? = nil
+    /// The yard's row, always last whatever its unread. Nil only in the
+    /// sections of a yard not read, which are empty.
+    var yard: Row? = nil
+
+    /// The groups the list draws, each under its head; one with no row
+    /// stands without it.
+    var groups: [CrewGroup] {
+        [
+            CrewGroup(title: "This yard's crew", rows: crew),
+            CrewGroup(title: "Linked yards", rows: linked),
+            CrewGroup(title: "People", rows: people),
+        ].filter { !$0.rows.isEmpty }
+    }
+
+    /// The rows under the list: the notes, then the yard's.
+    var foot: [Row] { [notes, yard].compactMap { $0 } }
+
+    /// Every row in the order they are drawn.
+    var rows: [Row] { crew + linked + people + foot }
+}
 
 extension OpenAsk {
     /// Whether the ask waits on the person. One whose `default` and
@@ -304,11 +353,14 @@ struct Board: Equatable, Sendable {
         return stateWord(member)
     }
 
-    /// The inbox's rows: one per correspondent, newest letter first,
-    /// those with no letter after them in the order the crew and the
-    /// users have them; the yard's row first when it has unread
-    /// notices, else last.
-    func rows(stamp: (String) -> String) -> [Row] {
+    /// The inbox's rows in the groups the Crew list draws: one per
+    /// correspondent, under the first group that fits it. A name in `crew` is
+    /// crew; the person's own is the notes; a party named `name@peer` of a
+    /// linked yard is linked; any other is a person. Within a group the
+    /// newest letter comes first, those with no letter after them in the
+    /// order the crew and the users have them. The yard's row is last
+    /// whatever its unread notices, which its row says.
+    func sections(stamp: (String) -> String) -> CrewSections {
         var names: [String] = []
         func add(_ name: String) {
             if !names.contains(name) { names.append(name) }
@@ -323,7 +375,7 @@ struct Board: Equatable, Sendable {
                 newest[party] = letter
             }
         }
-        let people = names.enumerated().map { (index, name) -> (index: Int, row: Row) in
+        let ordered = names.enumerated().map { (index, name) -> (index: Int, row: Row) in
             let letter = newest[name]
             let state = stateOf(name)
             return (index, Row(
@@ -340,15 +392,29 @@ struct Board: Equatable, Sendable {
             if aSeq != bSeq { return aSeq > bSeq }
             return a.index < b.index
         }.map(\.row)
+        let crewNames = Set(crew.map(\.name))
+        var sections = CrewSections()
+        for var row in ordered {
+            if crewNames.contains(row.name) {
+                sections.crew.append(row)
+            } else if row.name == me {
+                row.state = notesToSelf
+                sections.notes = row
+            } else if row.name.contains("@") {
+                sections.linked.append(row)
+            } else {
+                sections.people.append(row)
+            }
+        }
         let notice = notices.max { $0.seq < $1.seq }
         let unreadNotices = notices.count { !$0.read && $0.seq > noticeCursor }
-        let yard = Row(
+        sections.yard = Row(
             name: yardRow,
             line: notice.map { firstLine($0.text, 0) } ?? "",
             time: notice.map { stamp($0.at) } ?? "",
             unread: unreadNotices > 0 ? "\(unreadNotices) unread" : nil
         )
-        return unreadNotices > 0 ? [yard] + people : people + [yard]
+        return sections
     }
 
     /// The board of a state just read: the inbox's letters, unread

@@ -93,7 +93,9 @@ final class DemoTests: XCTestCase {
         XCTAssertNil(crew.word)
         XCTAssertNil(crew.nothing)
         XCTAssertEqual(crew.yards.map(\.name), ["demo"])
-        XCTAssertEqual(crew.rows.map(\.name), ["yard", "yardmaster", "signalman", "shunter", "guest"])
+        // The crew first, the person's own notes and the yard's row at the foot.
+        XCTAssertEqual(crew.rows.map(\.name), ["yardmaster", "signalman", "shunter", "guest", "yard"])
+        XCTAssertEqual(crew.sections.notes?.name, "guest")
         let master = crew.rows.first { $0.name == "yardmaster" }
         XCTAssertEqual(master?.unread, "2 unread")
         XCTAssertEqual(master?.state, "waiting on you")
