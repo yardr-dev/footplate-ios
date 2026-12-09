@@ -22,7 +22,9 @@ import XCTest
 // an ask's default is said on its open card and marks its option, a card
 // the yard took says so and Change sends a pick (none on a closed bead, and
 // a refused Change reads the card again), and the list keeps the asks that
-// name a default in two quiet groups outside its count, over a stand-in yard.
+// name a default in two quiet groups outside its count, over a stand-in yard,
+// the row of one the yard takes while the list is in front moving to the
+// second group with one whole read (footplate-ios-kddj).
 @MainActor
 final class DecisionModelTests: XCTestCase {
     private var fake: FakeYard!
@@ -1938,6 +1940,114 @@ final class DecisionModelTests: XCTestCase {
         let whole = await waitFor("the group", state: { list.state }) { !$0.defaulted.isEmpty }
         XCTAssertEqual(whole.defaulting, [])
         XCTAssertEqual(whole.defaulted.map(\.what), ["took 2 · Amber"])
+    }
+
+    // The yard takes an ask's default while the list is in front
+    // (footplate-ios-kddj): the ask leaves "Will take their default" with the
+    // open-only read the noted event makes, and the history, as the last whole
+    // read left it, does not have it yet. The list's key moves, so the place
+    // reads the whole queue once and the row is under "Taken by default" at
+    // once, not at the next whole read the place makes. An ask gone while the
+    // place is elsewhere, one the open list still holds (it lost its default)
+    // and one the history already holds (a whole read moved both halves)
+    // move no key.
+    func testAnAskTheYardTakesWhileTheListIsInFrontJoinsTakenByDefaultWithOneWholeRead() async {
+        let rows = (12...16).map { Self.ringRow(ask: Int64($0)) }
+        let bead = Bead(
+            id: "yd-ring", title: "Rings on the board", stage: "new",
+            asks: rows.map { row in
+                BeadAsk(
+                    ask: row.ask, question: row.question, options: Self.ringOptions,
+                    state: "open", default: row.default, defaultAt: row.defaultAt
+                )
+            }
+        )
+        let (followed, nav, card, list) = defaultYard(open: rows, beads: [bead])
+        var open = rows
+        var history: [DecidedAsk] = []
+        /// The yard took `ask`'s default at `at`: the history has it, and the
+        /// open asks the noted event reads do not.
+        func took(_ ask: Int64, at: String) {
+            open.removeAll { $0.ask == ask }
+            history.insert(DecidedAsk(
+                bead: "yd-ring", beadTitle: "Rings on the board", ask: ask, question: "Which ring colour for a late train?",
+                state: "answered", option: 2, optionLabel: "Amber", default: [2], defaultAt: "2026-10-08T13:00:00Z",
+                byDefault: true, answeredAt: at
+            ), at: 0)
+            followed.openAsksAgain = OpenQueue(open: open)
+            followed.asksAgain = Asks(open: open, decided: history)
+        }
+        func yardNotes(_ seq: Int64) {
+            followed.event(Event(seq: seq, kind: "noted", actor: "yard", at: "2026-10-08T11:31:00Z", bead: "yd-ring", data: [:]))
+        }
+
+        // The place appears: its one whole read, under the key it reads by.
+        XCTAssertEqual(list.reading, DecisionsReading(yard: "laptop", generation: 1))
+        await list.read()
+        XCTAssertEqual(followed.wholeAskReads, 1)
+        XCTAssertEqual(list.state.defaulting.map(\.ask), [12, 13, 14, 15, 16])
+        XCTAssertEqual(list.state.defaulted, [])
+
+        // The yard takes ask 12. The row has left the first group, and no
+        // history has it yet: the key moved, and no whole read was made.
+        took(12, at: "2026-10-08T11:31:00Z")
+        yardNotes(152)
+        _ = await waitFor("ask 12 gone from the open asks", state: { list.state.defaulting.map(\.ask) }) { $0 == [13, 14, 15, 16] }
+        XCTAssertEqual(list.state.defaulted, [], "in neither group until the history is read")
+        XCTAssertEqual(followed.wholeAskReads, 1, "a noted event alone reads no history")
+        XCTAssertEqual(list.reading, DecisionsReading(yard: "laptop", generation: 1, gone: 1))
+
+        // The place reads on its key, once: the row is under the second group.
+        await list.read()
+        XCTAssertEqual(followed.wholeAskReads, 2)
+        XCTAssertEqual(list.state.defaulted.map(\.ask), [12])
+        XCTAssertEqual(list.state.defaulted.map(\.what), ["took 2 · Amber"])
+        XCTAssertEqual(list.state.defaulting.map(\.ask), [13, 14, 15, 16])
+        XCTAssertEqual(list.reading, DecisionsReading(yard: "laptop", generation: 1, gone: 1), "the read moves nothing of the key")
+
+        // With Decide elsewhere nothing counts: the place's appearing reads.
+        nav.place = .crew
+        took(13, at: "2026-10-08T11:32:00Z")
+        yardNotes(153)
+        _ = await waitFor("ask 13 gone from the open asks", state: { list.state.defaulting.map(\.ask) }) { $0 == [14, 15, 16] }
+        XCTAssertNil(list.reading)
+        nav.place = .decide
+        XCTAssertEqual(list.reading, DecisionsReading(yard: "laptop", generation: 1, gone: 1), "the appearing is a change of the key already")
+        await list.read()
+        XCTAssertEqual(followed.wholeAskReads, 3)
+        XCTAssertEqual(list.state.defaulted.map(\.ask), [13, 12], "newest first")
+
+        // An ask the open list still holds is not gone: the yard drops ask 14's
+        // default, which leaves a plain wait, and no history is wanted.
+        let plain = OpenAsk(bead: "yd-ring", ask: 14, question: "Which ring colour for a late train?", asker: "yardmaster", since: "2026-10-08T09:30:00Z")
+        open = open.map { $0.ask == 14 ? plain : $0 }
+        followed.openAsksAgain = OpenQueue(open: open)
+        followed.asksAgain = Asks(open: open, decided: history)
+        yardNotes(154)
+        _ = await waitFor("ask 14 a wait", state: { list.state.open.map(\.ask) }) { $0 == [14] }
+        XCTAssertEqual(list.state.defaulting.map(\.ask), [15, 16])
+        XCTAssertEqual(list.reading, DecisionsReading(yard: "laptop", generation: 1, gone: 1))
+
+        // The card over Decide reads the whole queue itself when its ask
+        // leaves. It moves the row without a second list-triggered read.
+        _ = await shown(card, nav, "yd-ring", 15)
+        XCTAssertEqual(followed.wholeAskReads, 3, "opening a card does not read the list's history")
+        took(15, at: "2026-10-08T11:33:00Z")
+        yardNotes(155)
+        _ = await waitFor("the open card's whole read", state: { followed.wholeAskReads }) { $0 == 4 }
+        XCTAssertEqual(list.reading, DecisionsReading(yard: "laptop", generation: 1, gone: 1), "the card's read covers its own route")
+        XCTAssertEqual(list.state.defaulted.map(\.ask), [15, 13, 12])
+        card.leave()
+        nav.closeDecision(yard: "laptop", bead: "yd-ring", ask: 15)
+
+        // A whole read that finds ask 16 taken moves the open list and the
+        // history together: the ask is placed, and asks for no read.
+        took(16, at: "2026-10-08T11:34:00Z")
+        await list.read()
+        XCTAssertEqual(followed.wholeAskReads, 5)
+        XCTAssertEqual(list.state.defaulting.map(\.ask), [])
+        XCTAssertEqual(list.state.defaulted.map(\.ask), [16, 15, 13, 12])
+        XCTAssertEqual(list.reading, DecisionsReading(yard: "laptop", generation: 1, gone: 1))
     }
 
     // The list keeps the asks that name a default in two quiet groups under

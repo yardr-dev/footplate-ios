@@ -122,7 +122,9 @@ drops, which leaves a plain wait, is all of those again. The Decide list keeps
 these asks in two quiet groups of rows under the cards. `Will take their
 default` holds the open ones, soonest first, each with what the yard takes and
 when. `Taken by default` holds the ones the yard took in the last three days,
-newest first, until a pick of yours replaces the yard's. An open card of such an
+newest first, until a pick of yours replaces the yard's. A default the yard
+takes while the list is in front moves its row from the first group to the
+second at once. An open card of such an
 ask says under its options `No answer by 15:04: takes 2 · After Friday`, with
 the day first where the time is not today, and marks the option `default`,
 quietly, beside `recommended`. Nothing is preselected. A card the yard took says
@@ -146,7 +148,11 @@ is only saved.
 A letter that names an open ask, as `ask 3` or `ask 3 on yd-links`, has a
 preview of it under its words. The preview says that the ask waits on you and
 for how long, shows the first line of the question, and has one Open card
-button. The button opens the ask's card in Decide. Back from the card goes to
+button. An ask the yard will take the default of is no wait, so its preview
+does not say it waits: its head reads `ask 3 · asked 2h`, and the line the
+card says (`No answer by 15:04: takes 2`, with the numbers of the picks alone)
+stands under it, over the question. The button opens the ask's card in
+Decide. Back from the card goes to
 the Decide list, and the conversation waits in Crew. A secret ask is marked as
 one and shows no value. As on the desktop, a number two beads share, an ask
 already decided and one the yard does not list stay plain words. Nothing is

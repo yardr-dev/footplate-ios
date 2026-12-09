@@ -48,8 +48,9 @@ struct DecisionsScreen: View {
                 }
         }
         // The Decided lines are the whole queue's: read when the place
-        // appears, when the yard changes under it and when the yard
-        // reloads under it, not on each return from a card
+        // appears, when the yard changes under it, when the yard
+        // reloads under it and when an ask that named a default leaves its
+        // open list (the yard took it), not on each return from a card
         // (`DecisionsModel.reading`).
         .onChange(of: model.reading, initial: true) {
             Task { await model.read() }

@@ -6,15 +6,19 @@ import Foundation
 // the yard last listed them. The open cards move when the `noted` event's
 // open-only re-read says so, never before: a pick, a Later or a Decline is
 // the yard's to record. The decided are read whole (`UserAsks`) when the
-// place appears or reloads in front, after the person's own decision, and
-// when an open card's ask leaves the open list. A noted event alone never
-// reads the whole history again.
+// place appears or reloads in front, after the person's own decision, when
+// an open card's ask leaves the open list, and when an ask that named a
+// default leaves it while the place is in front (footplate-ios-kddj). A noted
+// event alone never reads the whole history again.
 // An ask that names a default is no wait (`OpenAsk.waitsOnPerson`): it is
 // no card and is in no count that calls the person. Two quiet groups of
 // rows stand under the cards for these, as the web's Decide list has them
 // (yardr-f3fs): the open asks the yard will take the default of, soonest
 // first, and the asks it took in the last three days, newest first, which
-// a person's own pick since takes out. A group with no row is left out.
+// a person's own pick since takes out. A group with no row is left out. The
+// yard taking a default while the list is in front moves its row from the
+// first group to the second at once: the open list says it is gone, and the
+// one whole read the departure causes says what became of it.
 
 /// One open ask that waits on the person as the Decisions list draws it, a
 /// card.
@@ -72,13 +76,15 @@ struct DecisionsState: Equatable, Sendable {
 /// last days, so that a person who was away finds each one.
 let takenDays = 3
 
-/// What the Decide place reads whole: the yard it is in front of, and
-/// how many of its loads have applied. A change of either is the reason
-/// to read, so a yard change and a reload share the one trigger path and
-/// its dedupe.
+/// What the Decide place reads whole: the yard it is in front of, how
+/// many of its loads have applied, and how many asks that named a default
+/// have been seen leaving the open list under it (`DecisionsModel.gone`). A
+/// change of any is the reason to read, so a yard change, a reload and a
+/// default the yard took share the one trigger path and its dedupe.
 struct DecisionsReading: Equatable, Sendable {
     var yard: String
     var generation: Int
+    var gone: Int = 0
 }
 
 @MainActor
@@ -93,6 +99,17 @@ final class DecisionsModel {
     /// of, as their beads said them: the open queue carries the numbers
     /// alone. An ask's options are written once, so a label kept stays true.
     private var optionLabels: [DecisionRoute: [String]] = [:]
+    /// The open asks that name a default, in every yard's board, as the last
+    /// board change left them (`boardChanged`): one that is here and that the
+    /// board's open list no longer holds is one the yard took, or another
+    /// client decided, since the history was last read.
+    private var seenDefaulting: Set<DecisionRoute> = []
+    /// How many times an ask that named a default was seen leaving the open
+    /// list with the place in front and the history not holding it: part of
+    /// `reading`, so that the place's one trigger reads the whole queue once
+    /// more and the ask's row moves to "Taken by default" at once, not at the
+    /// next whole read (footplate-ios-kddj).
+    private(set) var gone = 0
 
     init(
         records: Records,
@@ -106,6 +123,10 @@ final class DecisionsModel {
         self.nav = nav
         self.now = now
         self.zone = zone
+        seenDefaulting = openDefaults()
+        _ = mailroom.observeBoards { [weak self] in
+            self?.boardChanged()
+        }
     }
 
     var state: DecisionsState {
@@ -137,18 +158,55 @@ final class DecisionsModel {
         }
     }
 
-    /// The yard whose whole queue the place reads, and how many of its
-    /// loads have applied: the selected one, while Decide is the place in
-    /// front and the yard has a board to put the history on. A change of
-    /// it is the reason to read: the place appearing, the selected yard
-    /// changing under it, the yard's first board arriving while it is in
-    /// front, or the yard reloading under it (one whole read per
-    /// foreground with Decide in front, the same order as the appear
-    /// trigger). A card pushed over the list changes none, so coming back
+    /// The yard whose whole queue the place reads, how many of its loads
+    /// have applied and how many defaults were seen leaving its open list:
+    /// the selected one, while Decide is the place in front and the yard has
+    /// a board to put the history on. A change of it is the reason to read:
+    /// the place appearing, the selected yard changing under it, the yard's
+    /// first board arriving while it is in front, the yard reloading under it
+    /// (one whole read per foreground with Decide in front, the same order as
+    /// the appear trigger), or an ask that named a default leaving the open
+    /// list under it. A card pushed over the list changes none, so coming back
     /// from it reads nothing.
     var reading: DecisionsReading? {
         guard nav.place == .decide, let yard = records.kept.selected, mailroom.boards[yard] != nil else { return nil }
-        return DecisionsReading(yard: yard, generation: mailroom.loadGeneration(of: yard))
+        return DecisionsReading(yard: yard, generation: mailroom.loadGeneration(of: yard), gone: gone)
+    }
+
+    /// A board moved. An ask that named a default and is gone from the open
+    /// list while the place is in front was taken by the yard, or decided
+    /// elsewhere, and is in no group until the history says what became of
+    /// it: `gone` moves, so the place reads the whole queue once (as an open
+    /// card does where its ask leaves, `DecisionModel.boardChanged`). Not
+    /// counted: an ask the open list still holds (one that lost its default
+    /// is a plain wait), the card on top of Decide's stack (its own model reads
+    /// the history), and one the history already holds (a whole read moved both
+    /// halves at once, so the ask is placed). Asks gone while the place is
+    /// elsewhere need no count: its appearing reads.
+    private func boardChanged() {
+        let before = seenDefaulting
+        seenDefaulting = openDefaults()
+        let departed = before.subtracting(seenDefaulting)
+        guard !departed.isEmpty, let yard = reading?.yard, let board = mailroom.boards[yard] else { return }
+        let card = nav.decidePath.last
+        let unplaced = departed.contains { route in
+            route.yard == yard
+                && route != card
+                && !board.open.contains { $0.bead == route.bead && $0.ask == route.ask }
+                && !board.decided.contains { $0.bead == route.bead && $0.ask == route.ask }
+        }
+        if unplaced { gone += 1 }
+    }
+
+    /// The routes of the open asks that name a default, in every yard's board.
+    private func openDefaults() -> Set<DecisionRoute> {
+        var routes: Set<DecisionRoute> = []
+        for (yard, board) in mailroom.boards {
+            for ask in board.open where !ask.waitsOnPerson {
+                routes.insert(DecisionRoute(yard: yard, bead: ask.bead, ask: ask.ask))
+            }
+        }
+        return routes
     }
 
     /// Reads the whole queue of the yard the place is in front of, the
@@ -356,10 +414,17 @@ func standingPicks(_ ask: BeadAsk) -> [Int64] {
 /// `No answer by Tue 9 Dec 15:04: takes 2 · After Friday`. Nil where the ask
 /// names none, and where the time the yard gave cannot be read.
 func defaultLine(_ ask: BeadAsk, now: Date, zone: TimeZone) -> String? {
-    let by = dayClock(ask.defaultAt, now: now, zone: zone)
-    guard !ask.default.isEmpty, !by.isEmpty else { return nil }
-    let labels = pickLabels(ask.default, among: ask.options.map(\.label))
-    return "No answer by \(by): takes \(pickText(ask.default, labels: labels))"
+    defaultLine(picks: ask.default, at: ask.defaultAt, among: ask.options.map(\.label), now: now, zone: zone)
+}
+
+/// The same line from the pieces an ask carries, for where the options'
+/// labels are not read: the open queue names the picks and the time alone, so
+/// a letter's preview of such an ask says `No answer by 15:04: takes 2`, the
+/// numbers alone as the Decide row does until its labels arrive.
+func defaultLine(picks: [Int64], at: String, among labels: [String], now: Date, zone: TimeZone) -> String? {
+    let by = dayClock(at, now: now, zone: zone)
+    guard !picks.isEmpty, !by.isEmpty else { return nil }
+    return "No answer by \(by): takes \(pickText(picks, labels: pickLabels(picks, among: labels)))"
 }
 
 /// What a card the yard took by default says in place of its answer:

@@ -11,7 +11,9 @@ import Foundation
 // offers it to the system's Files dialog (footplate-ios-6frj). A chip
 // tapped opens its bead as a sheet over the conversation. A letter that
 // names an open ask (`ask 3`, `ask 3 on yd-x`) has a preview of it under
-// it, with a button to its card in Decide; nothing is answered here. The
+// it, with a button to its card in Decide; nothing is answered here. An ask
+// the yard will take the default of is no wait, and its preview says what the
+// yard will do in place of that it waits (footplate-ios-hndz). The
 // composer's microphone writes what the person says into the draft, heard
 // on the phone (footplate-ios-tedd): a recording is the model's, from the
 // tap to its stop, its cross, a send, a call, the app leaving or the screen
@@ -68,8 +70,9 @@ func placedImages(_ letter: Shown) -> [PlacedImage] {
 
 /// An open ask a letter names, as the preview under the letter shows it
 /// (footplate's `AskPreview`): that it waits on the person, which ask and
-/// how long, and the question's first line. The card stays in Decide: the
-/// preview answers nothing and draws no option.
+/// how long, and the question's first line; or, for an ask the yard will take
+/// the default of, which is no wait, what the yard will do. The card stays in
+/// Decide: the preview answers nothing and draws no option.
 struct AskPreview: Equatable, Sendable, Identifiable {
     var bead: String
     var ask: Int64
@@ -80,13 +83,20 @@ struct AskPreview: Equatable, Sendable, Identifiable {
     /// How long it has waited: `now`, `5m`, `2h`, `3d`; empty where the
     /// yard's time cannot be read.
     var waits: String
+    /// What the yard will do if nobody answers, as the open card says it
+    /// (`No answer by 15:04: takes 2`), drawn between the head and the
+    /// question: empty where the ask waits on the person
+    /// (`OpenAsk.waitsOnPerson`), and where the time cannot be read.
+    var defaultLine: String = ""
 
     var id: String { "\(bead) \(ask)" }
 
     /// What the preview says over the question, in the desktop's words:
     /// `Waiting on you · ask 3 · asked 7m`, a part without a word left out.
+    /// An ask the yard will take is no wait, so it is not said to be one:
+    /// `ask 3 · asked 7m`, with its line under it.
     var head: String {
-        ["Waiting on you", "\(kind) \(ask)", waits.isEmpty ? "" : "asked \(waits)"]
+        [defaultLine.isEmpty ? "Waiting on you" : "", "\(kind) \(ask)", waits.isEmpty ? "" : "asked \(waits)"]
             .filter { !$0.isEmpty }
             .joined(separator: " · ")
     }
@@ -258,19 +268,25 @@ func knownBeads(board: Board?, yard: String?, looked: [AskedBead: Bool]) -> Set<
 /// yard does not list name none, and their words stay plain. `ask 3 on
 /// yd-x` names that bead's ask alone. An ask named twice stands once. The
 /// board is read each time, so the next one, with the ask decided in it,
-/// takes its preview away.
-func askPreviews(in text: String, board: Board, now: Date) -> [AskPreview] {
+/// takes its preview away. An ask the yard will take the default of
+/// (`!waitsOnPerson`) has the line the card says of it, with the numbers of
+/// its picks alone: the board carries no option's label, and the preview reads
+/// no bead.
+func askPreviews(in text: String, board: Board, now: Date, zone: TimeZone) -> [AskPreview] {
     guard !board.open.isEmpty else { return [] }
     var previews: [AskPreview] = []
     for named in askRefs(text) {
         guard let ask = namedOpenAsk(named, in: board),
               !previews.contains(where: { $0.bead == ask.bead && $0.ask == ask.ask }) else { continue }
+        let line = ask.waitsOnPerson
+            ? nil : defaultLine(picks: ask.default, at: ask.defaultAt, among: [], now: now, zone: zone)
         previews.append(AskPreview(
             bead: ask.bead,
             ask: ask.ask,
             kind: ask.run != nil ? "run ask" : ask.secret != nil ? "secret ask" : "ask",
             question: questionLine(ask.question),
-            waits: waits(ask.since, now: now)
+            waits: waits(ask.since, now: now),
+            defaultLine: line ?? ""
         ))
     }
     return previews
@@ -443,7 +459,7 @@ final class ConversationModel {
                     case nil: return ShownImage(hash: file.hash, name: file.name)
                     }
                 },
-                asks: board.map { askPreviews(in: letter.text, board: $0, now: now) } ?? []
+                asks: board.map { askPreviews(in: letter.text, board: $0, now: now, zone: zone) } ?? []
             )
         }
         return ConversationState(

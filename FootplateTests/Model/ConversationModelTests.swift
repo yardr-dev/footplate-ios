@@ -12,7 +12,8 @@ import XCTest
 // tab alone. An open ask a letter names stands under it as a preview,
 // by footplate's rules: a number alone where one bead carries it, the
 // bead's own with `on`, once each, in the order named, and gone with
-// the board that decides it. A letter's pictures stand in rows keyed by
+// the board that decides it; one the yard will take the default of says what
+// the yard will do in place of that it waits. A letter's pictures stand in rows keyed by
 // their place, so one picture carried twice is two rows under two keys.
 // The composer's microphone (footplate-ios-tedd) is held over a fake
 // recognizer: the gate read as the composer appears, the first tap's line
@@ -344,6 +345,55 @@ final class ConversationModelTests: XCTestCase {
         XCTAssertEqual(asks.map(\.head), ["Waiting on you · secret ask 9 · asked now", "Waiting on you · run ask 10 · asked 2d"])
         // A part the yard gave no word for leaves the head.
         XCTAssertEqual(AskPreview(bead: "yd-s", ask: 25527, kind: "ask", question: "", waits: "").head, "Waiting on you · ask 25527")
+    }
+
+    /// An ask the yard will take the default of is no wait, and its preview
+    /// says what the yard will do in place of that it waits
+    /// (footplate-ios-hndz): its head without "Waiting on you", and under the
+    /// head the line the card says of it, with the numbers of the picks alone,
+    /// the board carrying no option's label. The pair is `waitsOnPerson`'s
+    /// rule: a default with no time, or a time with no default, is a plain
+    /// wait and reads as before.
+    func testAnAskTheYardWillTakeTheDefaultOfSaysWhatTheYardWillDoAndNotThatItWaits() async throws {
+        func ask(_ number: Int64, default picks: [Int64], at: String) -> OpenAsk {
+            OpenAsk(
+                bead: "yd-ring", ask: number, question: "Which ring colour?", asker: "yardmaster",
+                since: "2026-10-08T10:04:00Z", default: picks, defaultAt: at
+            )
+        }
+        try await openConversation([
+            mail(1, "ask 12, ask 13, ask 14, ask 15, ask 16 and ask 17 are on yd-ring."),
+        ], open: [
+            ask(12, default: [2], at: "2026-10-08T13:00:00Z"),
+            ask(13, default: [1, 3], at: "2026-10-09T09:15:00Z"),
+            ask(14, default: [2], at: ""),
+            ask(15, default: [], at: "2026-10-08T13:00:00Z"),
+            ask(16, default: [2], at: "not a time"),
+            openAsk("yd-ring", 17),
+        ])
+        let asks = model.state.letters[0].asks
+        XCTAssertEqual(asks.map(\.ask), [12, 13, 14, 15, 16, 17])
+        XCTAssertEqual(asks.map(\.head), [
+            "ask 12 · asked 7m",
+            "ask 13 · asked 7m",
+            "Waiting on you · ask 14 · asked 7m",
+            "Waiting on you · ask 15 · asked 7m",
+            // The yard's time cannot be read, so the card has no line to say
+            // and the preview none; the head is as it was.
+            "Waiting on you · ask 16 · asked 7m",
+            "Waiting on you · ask 17 · asked 7m",
+        ])
+        XCTAssertEqual(asks.map(\.defaultLine), [
+            "No answer by 13:00: takes 2",
+            "No answer by Fri 9 Oct 09:15: takes 1, 3",
+            "", "", "", "",
+        ])
+        XCTAssertEqual(asks[0].question, "Which ring colour?", "the question stands under the line, as it did under the head")
+        // A head without the words of a wait says no more than it has.
+        XCTAssertEqual(
+            AskPreview(bead: "yd-ring", ask: 12, kind: "run ask", question: "", waits: "", defaultLine: "No answer by 13:00: takes 2").head,
+            "run ask 12"
+        )
     }
 
     /// The next board takes the preview of an ask it decides, with nothing

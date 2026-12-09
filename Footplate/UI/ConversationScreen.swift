@@ -56,7 +56,8 @@ struct ConversationScrollTracking: Equatable {
 // Open on the line under the card. An open ask a letter names stands
 // under its files as a preview, the head faint, the question's first
 // line and one Open card, which opens the card in Decide: nothing is
-// answered here.
+// answered here. An ask the yard will take the default of says what the yard
+// will do, in the same faint text, between the head and the question.
 struct ConversationScreen: View {
     @Bindable var model: ConversationModel
     @Bindable var line: LineModel
@@ -661,13 +662,20 @@ struct ConversationScreen: View {
 
     /// An open ask the letter names, as the desktop draws it under a mail:
     /// what it asks, how long it has waited, the question's first line and
-    /// the one button, which opens the card in Decide. No ground and no
-    /// border of its own: the cards are Decide's alone.
+    /// the one button, which opens the card in Decide; for an ask the yard
+    /// will take the default of, the line that says what the yard will do
+    /// stands under the head, in its text. No ground and no border of its
+    /// own: the cards are Decide's alone.
     private func askPreview(_ ask: AskPreview) -> some View {
         VStack(alignment: .leading, spacing: 4) {
             Text(ask.head)
                 .themeType(.meta)
                 .foregroundStyle(ThemeColor.textSecondary.color)
+            if !ask.defaultLine.isEmpty {
+                Text(ask.defaultLine)
+                    .themeType(.meta)
+                    .foregroundStyle(ThemeColor.textSecondary.color)
+            }
             if !ask.question.isEmpty {
                 Text(ask.question)
                     .themeType(.body)

@@ -392,7 +392,9 @@ final class CrewScreenshotTests: XCTestCase {
     /// An open ask a letter names stands under it (footplate-ios-rsgt): the
     /// crew's letter naming two, one by its bead and one a secret ask; the
     /// person's own naming one, inside its bubble; and a letter that names
-    /// none, with none.
+    /// none, with none. One the yard will take the default of stands with the
+    /// line that says what the yard will do, in place of that it waits
+    /// (footplate-ios-hndz).
     func testALetterNamingAnOpenAskStandsWithItsPreview() async throws {
         let scene = try XCTUnwrap(
             UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }.first,
@@ -404,16 +406,24 @@ final class CrewScreenshotTests: XCTestCase {
             asker: "yardmaster", since: "2026-10-08T09:41:00Z",
             secret: Secret(source: "github", env: ["GITHUB_TOKEN"], line: "The GitHub token the pull request is opened with")
         )
+        let ring = OpenAsk(
+            bead: "yd-ring", beadTitle: "Rings on the board", ask: 12,
+            question: "Which ring colour for a late train?\nThe board shows a ring round a late train.",
+            asker: "yardmaster", since: "2026-10-08T10:00:00Z", default: [2], defaultAt: "2026-10-08T13:00:00Z"
+        )
         let (conversation, line) = try await openConversation([
             Letter(seq: 13, at: "2026-10-08T09:30:00Z", from: "yardmaster", to: "jo", text: "The shed is painted. Shall I land it?"),
             Letter(seq: 14, at: "2026-10-08T09:31:00Z", from: "yardmaster", to: "jo", text: "I put the link move to you as a card (ask 3 on yd-links), and the token for the pull request is ask 9."),
             Letter(seq: 15, at: "2026-10-08T09:32:00Z", from: "jo", to: "yardmaster", text: "Is ask 3 still open?"),
-        ], moreAsks: [secret])
-        XCTAssertEqual(conversation.state.letters.map { $0.asks.map(\.id) }, [[], ["yd-links 3", "yd-gate 9"], ["yd-links 3"]])
+            Letter(seq: 16, at: "2026-10-08T09:33:00Z", from: "yardmaster", to: "jo", text: "The ring colour is ask 12 on yd-ring. It has a default, so I go on with it if you do not answer."),
+        ], moreAsks: [secret, ring])
+        XCTAssertEqual(conversation.state.letters.map { $0.asks.map(\.id) }, [[], ["yd-links 3", "yd-gate 9"], ["yd-links 3"], ["yd-ring 12"]])
         XCTAssertEqual(
             conversation.state.letters[1].asks.map(\.head),
             ["Waiting on you · ask 3 · asked 7m", "Waiting on you · secret ask 9 · asked 2h"]
         )
+        XCTAssertEqual(conversation.state.letters[3].asks.map(\.head), ["ask 12 · asked 2h"])
+        XCTAssertEqual(conversation.state.letters[3].asks.map(\.defaultLine), ["No answer by 13:00: takes 2"])
         let dir = try shotsDirectory()
         let window = try await renderWindow(
             ConversationScreen(model: conversation, line: line, yard: "", with: "yardmaster"),
