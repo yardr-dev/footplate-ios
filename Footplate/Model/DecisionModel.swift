@@ -5,11 +5,12 @@ import Foundation
 private func refusalWords(_ error: ApiError) -> String { words(error) }
 
 // One decision (design 3.5, after Android's model/DecisionModel.kt),
-// read with `Bead`: the weighty lines first, the question, its context
-// (always, as desktop draws it), its own bead and the beads it is about,
-// each one row away from its description and notes (the own bead's from
-// the read that drew the card), the options with what each costs and
-// the recommended one, the words, and Pick, Later and Decline, with Ask
+// read with `Bead`: the weighty lines first, the ask line (the bead, the
+// ask, who asks and how long ago), the question, its context (always, as
+// desktop draws it), its own bead and the beads it is about, a button each
+// away (About and Activity: two sheets over the card, `DecisionSheet`),
+// the options with what each costs and the recommended one, which says why
+// under its own row, the words, and Pick, Later and Decline, with Ask
 // about this under them: the coordinator's conversation, its draft
 // started with the bead's id, as the bead card's Ask does. A pick that
 // passes the gate (3.4) goes with `weighed` only after the unlock was
@@ -66,6 +67,9 @@ struct Choice: Equatable, Sendable {
     /// Marked `default`, quietly, beside `recommended`: the option the yard
     /// takes if nobody answers by its time, or took.
     var defaulted: Bool = false
+    /// Why it is recommended, in the asker's words, under its consequence:
+    /// on the recommended option alone, and empty where the asker gave none.
+    var why: String = ""
 }
 
 /// A card whose ask the yard took by default: what it says in place of the
@@ -90,28 +94,60 @@ extension BeadAsk {
     var takenByDefault: Bool { byDefault && state == "answered" }
 }
 
-/// One bead a details row opens, with the row's state: shut until
-/// tapped, then the bead's description and its notes. The card's own
-/// bead is the first row, from the read that drew the card, so it has
-/// no loading or error of its own: a read that fails fails the card.
-/// Each bead the ask is about has a row after it, read once with the
-/// whole-bead call when first opened.
+/// One bead the card's sheets draw, with what is read of it: the
+/// description and the notes. The card's own bead is the first, from the read
+/// that drew the card, so it has no loading or error of its own: a read that
+/// fails fails the card. Each bead the ask is about has one after it, read
+/// once with the whole-bead call when its page in the About sheet opens
+/// (`readAbout`).
 struct AboutDetail: Equatable, Sendable {
     var id: String
     var title: String
     var stage: String
-    /// The row is open: the description and notes, their loading or
-    /// their error shows.
-    var expanded: Bool = false
     /// The bead's description. An about-bead's is read once and kept
     /// while the card is open; the card's own is replaced by every read
     /// of the card.
     var body: String? = nil
-    /// The bead's notes, newest last, read with the description.
+    /// The bead's notes, newest first (`activityNotes`), read with the
+    /// description.
     var notes: [CardNote] = []
     var loading: Bool = false
     /// Why the description was not read; the card stays usable.
     var error: String? = nil
+
+    /// The bead has a description to draw: one of words, as About draws it.
+    var hasBody: Bool {
+        !(body ?? "").trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+    }
+
+    /// Over the bead's page in About, as the desktop's section head says it:
+    /// `About yd-links · Move the links`, the title left out where it has none.
+    var head: String {
+        title.isEmpty ? "About \(id)" : "About \(id) · \(title)"
+    }
+
+    /// The bead as a row of `about`: `yd-train · Release train · new`, a part
+    /// the yard gave no word for left out.
+    var line: String {
+        [id, title, stage].filter { !$0.isEmpty }.joined(separator: " · ")
+    }
+}
+
+/// The sheet open over a card. About opens at a bead: the card's own, whose
+/// page is the root of the sheet, or one the ask is about, whose page is
+/// pushed on it at once, as a chip naming it in the context opens it. Activity
+/// is the card's own bead's notes.
+enum DecisionSheet: Equatable, Sendable, Identifiable {
+    case about(String)
+    case activity
+
+    /// One sheet at a time, whichever bead About is at.
+    var id: String {
+        switch self {
+        case .about: "about"
+        case .activity: "activity"
+        }
+    }
 }
 
 /// One part of an opened text: a diff or a text, headed by its title and
@@ -278,6 +314,9 @@ struct DecisionState: Equatable, Sendable {
     /// The QR screen of an approved pairing, in place of the card while
     /// it stands.
     var pairing: PairingScreen? = nil
+    /// Over the question: the bead and the ask, who asks and how long ago,
+    /// `yd-links · ask 3 · yardmaster · asked 2h` (`askLine`).
+    var askLine: String = ""
     var question: String = ""
     /// What an open card says of the yard's default, over the answer: `No
     /// answer by 20:23: takes 2 · Let it go`. Nil where the ask names none.
@@ -286,15 +325,19 @@ struct DecisionState: Equatable, Sendable {
     /// Nil on every other card.
     var taken: TakenDefault? = nil
     var context: [String] = []
-    /// One details row for the card's own bead, first, then one for each
-    /// bead the ask is about but for the card's own.
+    /// The card's own bead, first, then one for each bead the ask is about
+    /// but for the card's own: what the About and Activity sheets draw.
     var details: [AboutDetail] = []
-    /// The bead ids that chip in the context and the details: the rows'
-    /// own, each opening its row.
+    /// The bead ids that chip in the context and the sheets: the details',
+    /// each opening About at its bead.
     var knownBeads: Set<String> = []
+    /// The sheet open over the card; nil while none is.
+    var sheet: DecisionSheet? = nil
     var options: [Choice] = []
-    /// Why the recommended option, under the list.
-    var why: String = ""
+    /// What stands past the options where the ask recommends one they do not
+    /// hold (`recommendedLine`); nil where one of them is the recommended, or
+    /// none is.
+    var recommendedLine: String? = nil
     /// The option chosen, 0 while none is: Pick is enabled once one is.
     var chosen: Int64 = 0
     var words: String = ""
@@ -355,6 +398,19 @@ struct DecisionState: Equatable, Sendable {
 }
 
 extension DecisionState {
+    /// The About button stands: the card's own bead has a description, or the
+    /// ask is about other beads. Left out where its sheet would be empty, as
+    /// the desktop leaves its About section out.
+    var hasAbout: Bool {
+        details.first?.hasBody == true || details.count > 1
+    }
+
+    /// The card's own bead's notes, newest first: what Activity draws, and
+    /// counts in its button. Empty where there are none, and no button stands.
+    var activity: [CardNote] {
+        details.first?.notes ?? []
+    }
+
     /// The follow-ons drawn under option `number` of a question: the ones its
     /// pick runs.
     func follows(under number: Int64) -> [FollowRow] {
@@ -378,11 +434,10 @@ final class DecisionModel {
     private var openedAsk: Int64 = 0
     private var readAsk: BeadAsk? = nil
     /// The card's own bead as its last read gave it, ready to be the
-    /// first details row: its title, stage, description and notes. Set
+    /// first of the details: its title, stage, description and notes. Set
     /// with `readAsk` and replaced by every read, since the read brings
-    /// them whether or not the row is open, so an open row shows the
-    /// notes of the latest read. Whether the row is open stays in
-    /// `expandedDetails`, as for the others, and it starts shut.
+    /// them whether or not a sheet is open, so an open sheet shows the
+    /// notes of the latest read.
     private var readOwn: AboutDetail? = nil
     private var chosen: Int64 = 0
     private var wordsText: String = ""
@@ -391,19 +446,21 @@ final class DecisionModel {
     private var declining: Bool = false
     private var declineWordsText: String = ""
     private var sending: Bool = false
-    /// The details rows open, the descriptions and notes read and their
-    /// errors, by the bead each row is about. A read description and
-    /// its notes are kept while the card is open; a failed row's error
-    /// is forgotten when the row shuts, so opening it again reads anew.
-    private var expandedDetails: Set<String> = []
+    /// The sheet open over the card. Per ask and kept nowhere, like the
+    /// choice.
+    private var shownSheet: DecisionSheet? = nil
     /// The place in `run.files` of the file open over the card. A place,
     /// not a name: two files of an ask may bear one. Per ask and kept
-    /// nowhere, like the rows above.
+    /// nowhere, like the sheet above.
     private var shownText: Int? = nil
+    /// The descriptions, notes and errors of the beads the ask is about, by
+    /// bead, as `readAbout` read them. A read description and its notes are
+    /// kept while the card is open; a failed read's error is forgotten when
+    /// its page asks again.
     private var detailBodies: [String: String] = [:]
     /// Read with the body, so a bead with a body has its notes.
     private var detailNotes: [String: [CardNote]] = [:]
-    /// Identifies the read that owns each loading row, so a stale read
+    /// Identifies the read that owns each loading page, so a stale read
     /// cannot clear a newer read for the same bead.
     private var detailReads: [String: UUID] = [:]
     private var detailErrors: [String: String] = [:]
@@ -444,8 +501,8 @@ final class DecisionModel {
     private let nav: Nav
     private let conversation: ConversationModel
     private let unlock: any UnlockPrompt
-    /// The pictures the details rows' notes carry, asked for as each
-    /// bead is read.
+    /// The pictures the sheets' notes carry, asked for as each bead is
+    /// read.
     private let notePictures: NotePictures
     private let now: @Sendable () -> Date
     private let zone: @Sendable () -> TimeZone
@@ -523,12 +580,16 @@ final class DecisionModel {
         // and on a card it took, whose default is the ask's own.
         let defaults: [Int64] = ask.takenByDefault || (ask.isOpen && done == nil && !ask.defaultAt.isEmpty) ? ask.default : []
         let closed = readClosed || refusedClosed
+        // A recommendation past the last option names none of them, and stands
+        // as a line of its own past the list (a card of words alone has no list).
+        let recommendsUnlisted = !ask.options.isEmpty && ask.recommend > Int64(ask.options.count)
         return DecisionState(
             read: true,
             ask: openedAsk,
             weighty: weight.map(weightLine),
             door: pairs && approvable && done == nil ? pairDoor(sealed: sealed) : nil,
             pairing: pairingScreen(),
+            askLine: askLine(bead: bead, ask: openedAsk, asker: ask.asker, since: ask.since, now: now()),
             question: ask.question,
             defaultLine: ask.takenByDefault || defaults.isEmpty ? nil : defaultLine(ask, now: now(), zone: zone()),
             taken: ask.takenByDefault
@@ -537,13 +598,16 @@ final class DecisionModel {
             context: ask.context,
             details: details,
             knownBeads: Set(details.map(\.id)),
+            sheet: shownSheet,
             options: ask.options.enumerated().map { index, option in
-                Choice(
+                let recommended = ask.recommend == Int64(index + 1)
+                return Choice(
                     number: Int64(index + 1), label: option.label, consequence: option.consequence,
-                    recommended: ask.recommend == Int64(index + 1), defaulted: defaults.contains(Int64(index + 1))
+                    recommended: recommended, defaulted: defaults.contains(Int64(index + 1)),
+                    why: recommended ? ask.why : ""
                 )
             },
-            why: ask.recommend > 0 ? ask.why : "",
+            recommendedLine: recommendsUnlisted ? recommendedLine(why: ask.why) : nil,
             chosen: chosen,
             words: wordsText,
             proposes: proposes(ask),
@@ -576,6 +640,9 @@ final class DecisionModel {
         if same, active { return }
         activation += 1
         readTask?.cancel()
+        // A sheet is the card's own, never another's: it was shut with the card
+        // that left, and a card that opens has none up.
+        shownSheet = nil
         if !same {
             dropSitting()
             ran = nil
@@ -591,7 +658,6 @@ final class DecisionModel {
             declining = false
             declineWordsText = ""
             sending = false
-            expandedDetails = []
             shownText = nil
             detailBodies = [:]
             detailNotes = [:]
@@ -626,14 +692,12 @@ final class DecisionModel {
         // departure.
         answered = nil
         unlocking = nil
+        shownSheet = nil
         shownText = nil
         ran = nil
         dropSitting()
-        // A read finishing off-screen is discarded. Shut its empty row
-        // so reopening the card offers a fresh tap instead of a blank one.
-        for id in detailReads.keys where detailBodies[id] == nil {
-            expandedDetails.remove(id)
-        }
+        // A read finishing off-screen is discarded: the page that wanted it
+        // asks again where it opens again.
         detailReads = [:]
     }
 
@@ -671,42 +735,49 @@ final class DecisionModel {
         shownText = nil
     }
 
-    /// A details row tapped: shut where open, and where shut opened
-    /// with the bead's description and notes, read once with the
-    /// whole-bead call. A bead that fails to read shows its error on the
-    /// row and the card stays usable; shutting the row forgets the
-    /// error, so opening it again reads anew. A read description is kept
-    /// with its notes while the card is open: opening the row again
-    /// reads nothing more. The card's own bead is the one row with no
-    /// call: it opens on what the card's read holds, which every read of
-    /// the card replaces.
-    func toggleDetails(_ id: String) async {
+    /// A button, or a chip in the context, opens a sheet over the card. About
+    /// opens at a bead the card names: its own, or one the ask is about (any
+    /// other opens nothing); Activity where the card's own bead has notes, and
+    /// asks again for the pictures of them it missed. Nothing is called: the
+    /// own bead is what the card's read holds, and an about-bead is read by its
+    /// page (`readAbout`). One sheet at a time: a second replaces the first.
+    func show(_ sheet: DecisionSheet) {
         guard let target = screen(), let ask = readAsk else { return }
-        let own = id == target.bead
-        guard own || ask.about.contains(where: { $0.id == id }) else { return }
-        if expandedDetails.contains(id) {
-            expandedDetails.remove(id)
-            detailErrors.removeValue(forKey: id)
-            return
-        }
-        expandedDetails.insert(id)
-        if own {
-            if let followed = mailroom.followed(target.yard), let readOwn {
-                notePictures.fetch(readOwn.notes.flatMap(\.images), from: followed)
-            }
-            return
-        }
-        if detailBodies[id] != nil {
+        switch sheet {
+        case .about(let id):
+            guard id == target.bead || ask.about.contains(where: { $0.id == id }) else { return }
+        case .activity:
+            guard let own = readOwn, !own.notes.isEmpty else { return }
             if let followed = mailroom.followed(target.yard) {
-                notePictures.fetch((detailNotes[id] ?? []).flatMap(\.images), from: followed)
+                notePictures.fetch(own.notes.flatMap(\.images), from: followed)
             }
+        }
+        shownSheet = sheet
+    }
+
+    /// The sheet shut, by Done or a swipe down: the card as it was.
+    func closeSheet() {
+        shownSheet = nil
+    }
+
+    /// The page of a bead the ask is about opens in the About sheet: its
+    /// description and notes are read once with the whole-bead call, and kept
+    /// with the notes while the card is open, so the page opened again reads
+    /// nothing more but asks again for the pictures it missed. A bead that
+    /// fails to read says so on its page and the card stays usable; the error
+    /// is forgotten when the page asks again, so the next opening reads anew.
+    /// The card's own bead is the one page with no call: it is what the
+    /// card's read holds, which every read of the card replaces.
+    func readAbout(_ id: String) async {
+        guard let target = screen(), let ask = readAsk, id != target.bead,
+              ask.about.contains(where: { $0.id == id }),
+              let followed = mailroom.followed(target.yard)
+        else { return }
+        if detailBodies[id] != nil {
+            notePictures.fetch((detailNotes[id] ?? []).flatMap(\.images), from: followed)
             return
         }
         if detailReads[id] != nil { return }
-        guard let followed = mailroom.followed(target.yard) else {
-            expandedDetails.remove(id)
-            return
-        }
         let activation = self.activation
         let read = UUID()
         detailReads[id] = read
@@ -720,9 +791,9 @@ final class DecisionModel {
             let bead = try await followed.bead(id)
             guard active, self.activation == activation, screen() == target else { return }
             detailBodies[id] = bead.body
-            // The notes in the bead card's order, by seq with ties as
-            // served; their stamps are the card's and are not drawn here.
-            detailNotes[id] = cardDetails(bead, error: nil, now: now(), zone: zone()).notes
+            // The notes as Activity stands them, newest first, each with the
+            // time it was written.
+            detailNotes[id] = activityNotes(bead, now: now(), zone: zone())
             notePictures.fetch(bead.notes, from: followed)
         } catch let error as ApiError {
             guard active, self.activation == activation, screen() == target else { return }
@@ -1216,15 +1287,15 @@ final class DecisionModel {
                 }
                 readAsk = found
                 readClosed = bead.status == "closed"
-                // The read holds the bead whole, so its own details row is
-                // made here, its notes in the bead card's order as an
-                // about-bead's are, and no call is ever made for it.
+                // The read holds the bead whole, so its own details are
+                // made here, its notes newest first as an about-bead's are,
+                // and no call is ever made for them.
                 readOwn = AboutDetail(
                     id: target.bead,
                     title: bead.title,
                     stage: bead.stage,
                     body: bead.body,
-                    notes: cardDetails(bead, error: nil, now: now(), zone: zone()).notes
+                    notes: activityNotes(bead, now: now(), zone: zone())
                 )
                 notePictures.fetch(bead.notes, from: followed)
                 if errorText?.hasPrefix("The yard has no ask") == true { errorText = nil }
@@ -1240,14 +1311,13 @@ final class DecisionModel {
         }
     }
 
-    /// The card's details rows: its own bead first, from the last read,
-    /// then the beads the ask is about, each by what its row has read.
-    /// An ask that names its own bead gets that one row, built from the
-    /// read, not a second one from its about entry.
+    /// The card's details: its own bead first, from the last read, then the
+    /// beads the ask is about, each by what its page has read. An ask that
+    /// names its own bead gets that one, built from the read, not a second
+    /// one from its about entry.
     private func detailRows(of ask: BeadAsk, bead: String) -> [AboutDetail] {
         var rows: [AboutDetail] = []
         if var own = readOwn {
-            own.expanded = expandedDetails.contains(own.id)
             own.notes = own.notes.map(notePictures.shown)
             rows.append(own)
         }
@@ -1256,7 +1326,6 @@ final class DecisionModel {
                 id: about.id,
                 title: about.title,
                 stage: about.stage,
-                expanded: expandedDetails.contains(about.id),
                 body: detailBodies[about.id],
                 notes: (detailNotes[about.id] ?? []).map(notePictures.shown),
                 loading: detailReads[about.id] != nil,
@@ -1310,6 +1379,25 @@ private func weightOf(board: Board?, bead: String, askNumber: Int64, ask: BeadAs
 /// card the queue no longer holds has the bead's, if any.
 private func followsOf(board: Board?, bead: String, askNumber: Int64, ask: BeadAsk) -> [Follow] {
     board?.open.first { $0.bead == bead && $0.ask == askNumber }?.follows ?? ask.follows
+}
+
+/// What a card says over its question of whose ask it is, as the desktop's
+/// card says it (`ask_line`, `asked_age`): the bead and the ask, who asks, and
+/// how long ago, `yd-links · ask 3 · yardmaster · asked 2h`. A part the yard
+/// gave no word for (no asker, a time that cannot be read) is left out.
+func askLine(bead: String, ask: Int64, asker: String, since: String, now: Date) -> String {
+    let age = waits(since, now: now)
+    return ["\(bead) · ask \(ask)", asker, age.isEmpty ? "" : "asked \(age)"]
+        .filter { !$0.isEmpty }
+        .joined(separator: " · ")
+}
+
+/// What a card says past its options of a recommendation they do not hold, as
+/// the desktop's `recommended_line`: `recommended: <why>`, or the word alone
+/// where the asker gave no why. A recommendation one option holds is marked
+/// on that option, with its why under its words.
+func recommendedLine(why: String) -> String {
+    why.isEmpty ? "recommended" : "recommended: \(why)"
 }
 
 /// What an approval says of the follow-ons that went with it, in a line:

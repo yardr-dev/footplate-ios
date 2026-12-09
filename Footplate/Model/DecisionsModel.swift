@@ -1,9 +1,10 @@
 import Foundation
 
 // The decisions list (design 3.5, after Android's
-// model/DecisionsModel.kt): the selected yard's open asks as cards,
-// the weighty lines first on each, and the decided under them, each as
-// the yard last listed them. The open cards move when the `noted` event's
+// model/DecisionsModel.kt): the selected yard's open asks as cards, the
+// beads newest first as the desktop's Decide column stands them
+// (`decideOrder`), the weighty lines first on each, and the decided under
+// them, each as the yard last listed them. The open cards move when the `noted` event's
 // open-only re-read says so, never before: a pick, a Later or a Decline is
 // the yard's to record. The decided are read whole (`UserAsks`) when the
 // place appears or reloads in front, after the person's own decision, when
@@ -60,8 +61,9 @@ struct DecidedLine: Equatable, Sendable {
 }
 
 struct DecisionsState: Equatable, Sendable {
-    /// The open asks that wait on the person, oldest first: what the list
-    /// counts.
+    /// The open asks that wait on the person, the beads newest first and each
+    /// bead's asks in the order they were asked (`decideOrder`): what the
+    /// list counts.
     var open: [Card] = []
     /// The open asks the yard will take the default of, the soonest first.
     var defaulting: [DefaultRow] = []
@@ -233,7 +235,7 @@ final class DecisionsModel {
         let now = now()
         let zone = zone()
         return DecisionsState(
-            open: board.waitingAsks.map { card($0, now: now) },
+            open: decideOrder(board.waitingAsks).map { card($0, now: now) },
             defaulting: defaultingRows(board.open, yard: yard, now: now, zone: zone),
             defaulted: defaultedRows(board.decided, now: now, zone: zone),
             decided: board.decided.map {
@@ -257,6 +259,20 @@ final class DecisionsModel {
                 )
             }
     }
+}
+
+/// The asks that wait on the person in the order Decide stands them, as the
+/// desktop's `decide_cards` does: the beads by their newest ask, newest first,
+/// and each bead's own asks in the order they were asked, so that what came in
+/// last is at the top and a bead still opens on its first card. The yard
+/// serves them oldest first, and `Board.open` keeps that, for what counts
+/// them or tells of them.
+func decideOrder(_ asks: [OpenAsk]) -> [OpenAsk] {
+    var beads: [String] = []
+    for ask in asks.reversed() where !beads.contains(ask.bead) {
+        beads.append(ask.bead)
+    }
+    return beads.flatMap { bead in asks.filter { $0.bead == bead } }
 }
 
 /// A time the yard gave as a moment to order by; one that cannot be read

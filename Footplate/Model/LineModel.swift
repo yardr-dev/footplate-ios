@@ -892,15 +892,36 @@ func cardDetails(_ bead: Bead?, error: String?, now: Date, zone: TimeZone) -> Ca
     guard let bead else { return CardDetails(error: error) }
     let notes = bead.notes.enumerated()
         .sorted { ($0.element.seq, $0.offset) < ($1.element.seq, $1.offset) }
-        .map { entry in
-            let note = entry.element
-            return CardNote(
-                author: note.author, at: stamp(note.at, now: now, zone: zone), text: note.text,
-                images: note.files.filter(isImage).map { ShownImage(hash: $0.hash, name: $0.name) },
-                files: note.files.filter { !isImage($0) }.map(fileLine)
-            )
-        }
+        .map { cardNote($0.element, now: now, zone: zone) }
     return CardDetails(read: true, labels: bead.labels, body: bead.body, notes: notes, error: error)
+}
+
+/// A bead's notes as a decision's Activity stands them, and an about-bead's
+/// page under it, in the desktop's order (`feed_order`): newest first by when
+/// each was written, a note whose time cannot be read last, and notes of one
+/// time in the order the yard served them. The bead card keeps its own order
+/// (`cardDetails`, newest last by seq).
+func activityNotes(_ bead: Bead, now: Date, zone: TimeZone) -> [CardNote] {
+    bead.notes.enumerated()
+        .sorted { first, second in
+            switch (parseInstant(first.element.at), parseInstant(second.element.at)) {
+            case let (one?, other?) where one != other: return one > other
+            case (.some, nil): return true
+            case (nil, .some): return false
+            default: return first.offset < second.offset
+            }
+        }
+        .map { cardNote($0.element, now: now, zone: zone) }
+}
+
+/// One note as a card draws it: who wrote it and when, its words, the
+/// pictures to draw and the rest of its files by name.
+private func cardNote(_ note: BeadNote, now: Date, zone: TimeZone) -> CardNote {
+    CardNote(
+        author: note.author, at: stamp(note.at, now: now, zone: zone), text: note.text,
+        images: note.files.filter(isImage).map { ShownImage(hash: $0.hash, name: $0.name) },
+        files: note.files.filter { !isImage($0) }.map(fileLine)
+    )
 }
 
 /// The yard serves stages in travel order; the backlog is the one row

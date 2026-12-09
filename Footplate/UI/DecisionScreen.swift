@@ -1,14 +1,17 @@
 import SwiftUI
 import UIKit
 
-// The decide place and one decision (design 3.5): the open asks oldest
-// first, each a card — the only cards in the app — the weighty lines
+// The decide place and one decision (design 3.5): the open asks newest
+// first (the beads by their newest ask, each bead's asks in the order they
+// were asked), each a card — the only cards in the app — the weighty lines
 // first; then Decided, one line each. One decision is pushed onto the
-// place's stack: the weighty lines first, the question, its context
-// (always, its lines in place), its own bead and the beads it is about
-// (each a row opening that bead's description and notes), the options with
-// what each costs and the recommended one, the words, and Pick, Later and
-// Decline, with Ask about this under them while the ask is open. A run
+// place's stack: the weighty lines first, the ask line (the bead and the
+// ask, who asks, how long ago), the question, its context (always, its lines
+// in place), then About and Activity, two buttons that open its own bead in
+// sheets (its description, with the beads it is about each a page of theirs,
+// and its notes newest first), the options with what each costs and the
+// recommended one, which says why under its own row, the words, and Pick,
+// Later and Decline, with Ask about this under them while the ask is open. A run
 // ask is approved with Approve behind the unlock. A card the edge
 // cannot approve shows what it proposes and the command that answers
 // it on the yard's machine, with Copy, in place of Pick or Approve. A
@@ -259,6 +262,18 @@ struct DecisionScreen: View {
             .padding(.horizontal, 20)
             .padding(.vertical, 16)
         }
+        // The bead's About and Activity, one at a time over the card, shut by
+        // Done or a swipe down. On the scroll view and not beside the file's
+        // sheet below, which stands on the card's outer chain: two sheets on
+        // one view fight for the presentation.
+        .sheet(item: Binding(get: { model.state.sheet }, set: { if $0 == nil { model.closeSheet() } })) { sheet in
+            switch sheet {
+            case .about(let id):
+                AboutSheet(model: model, start: id)
+            case .activity:
+                ActivitySheet(model: model)
+            }
+        }
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
         .foregroundStyle(ThemeColor.textPrimary.color)
         .background(ThemeColor.surfaceApp.color.ignoresSafeArea())
@@ -293,15 +308,21 @@ struct DecisionScreen: View {
                 .foregroundStyle(ThemeColor.textAccent.color)
                 .accessibilityIdentifier("decision-door")
         }
+        // Which ask this is, to select and copy whole: the words to answer it by.
+        if !state.askLine.isEmpty {
+            Text(state.askLine)
+                .themeType(.meta)
+                .foregroundStyle(ThemeColor.textSecondary.color)
+                .textSelection(.enabled)
+                .accessibilityIdentifier("decision-ask-line")
+        }
         linkedText(state.question)
             .themeType(.title)
             .foregroundStyle(ThemeColor.textPrimary.color)
         if !state.context.isEmpty {
             contextLines(state)
         }
-        ForEach(Array(state.details.enumerated()), id: \.offset) { _, detail in
-            detailsRow(detail)
-        }
+        sheetButtons(state)
         let taken = state.taken
         let picking = state.elsewhere == nil && !state.approvable && !state.givable && state.done == nil && taken == nil
         let approving = state.approvable && state.done == nil
@@ -489,95 +510,46 @@ struct DecisionScreen: View {
         }
     }
 
-    /// Links in the context and the details: a chip opens its bead's
-    /// row, and a web address opens as before.
+    /// Links in the context: a chip opens About at its bead, and a web
+    /// address opens as before.
     private var detailLinks: OpenURLAction {
-        proseLinks(openBead: openDetails)
+        proseLinks(openBead: openAbout)
     }
 
-    /// A chip tapped: its bead's details row opens, where it is one and
-    /// shut.
-    private func openDetails(_ id: String) {
-        guard model.state.details.contains(where: { $0.id == id && !$0.expanded }) else { return }
-        Task { await model.toggleDetails(id) }
+    /// A chip tapped: the About sheet opens at its bead, where the card names
+    /// it (`DecisionModel.show`).
+    private func openAbout(_ id: String) {
+        model.show(.about(id))
     }
 
-    /// One bead the card shows, its own first and then each the ask is
-    /// about: shut, its row; tapped open, the bead's description in
-    /// place, drawn as a letter's words are, then its notes, or its
-    /// loading or its error.
-    private func detailsRow(_ detail: AboutDetail) -> some View {
-        VStack(alignment: .leading, spacing: 4) {
-            Button {
-                Task { await model.toggleDetails(detail.id) }
-            } label: {
-                HStack(spacing: 0) {
-                    VStack(alignment: .leading, spacing: 2) {
-                        Text("Details of \(detail.id)")
-                            .themeType(.label)
-                            .foregroundStyle(ThemeColor.textPrimary.color)
-                        if !detailsSecond(detail).isEmpty {
-                            Text(detailsSecond(detail))
-                                .themeType(.meta)
-                                .foregroundStyle(ThemeColor.textSecondary.color)
-                        }
+    /// About and Activity, secondary like Later and Decline and in one row,
+    /// after the context, where the bead's rows folded open: each opens the
+    /// card's own bead in a sheet, and is left out where its sheet would be
+    /// empty.
+    @ViewBuilder
+    private func sheetButtons(_ state: DecisionState) -> some View {
+        let notes = state.activity.count
+        if state.hasAbout || notes > 0 {
+            HStack(spacing: 12) {
+                if state.hasAbout {
+                    Button("About") {
+                        model.show(.about(bead))
                     }
-                    .frame(maxWidth: .infinity, alignment: .leading)
-                    Spacer(minLength: 8)
-                    Image(systemName: detail.expanded ? "chevron.up" : "chevron.down")
-                        .font(.system(size: 13, weight: .semibold))
-                        .foregroundStyle(ThemeColor.textSecondary.color)
+                    .buttonStyle(FootplateButtonStyle(primary: false))
+                    .accessibilityHint("Opens the bead's description and the beads it is about")
+                    .accessibilityIdentifier("decision-about")
                 }
-                .frame(minHeight: 48)
-                .contentShape(Rectangle())
-            }
-            .buttonStyle(.plain)
-            .accessibilityHint(detail.expanded ? "Shuts the bead's details" : "Opens the bead's details")
-            .accessibilityIdentifier("details/\(detail.id)")
-            if detail.expanded {
-                if detail.loading {
-                    ProgressView()
-                        .padding(.vertical, 4)
-                } else if let error = detail.error {
-                    Text(error)
-                        .themeType(.body)
-                        .foregroundStyle(ThemeColor.textError.color)
-                } else if let body = detail.body {
-                    if body.isEmpty {
-                        Text("No description.")
-                            .themeType(.body)
-                            .foregroundStyle(ThemeColor.textSecondary.color)
-                    } else {
-                        MessageText(text: body, beads: model.state.knownBeads)
-                            .environment(\.openURL, detailLinks)
-                            .textSelection(.enabled)
-                            .contextMenu {
-                                if let copy = copyableProse(body) {
-                                    Button("Copy description") {
-                                        UIPasteboard.general.string = copy
-                                    }
-                                }
-                            }
+                if notes > 0 {
+                    Button("Activity · \(notes)") {
+                        model.show(.activity)
                     }
-                    if !detail.notes.isEmpty {
-                        Text("Notes")
-                            .themeType(.section)
-                            .foregroundStyle(ThemeColor.textPrimary.color)
-                            .accessibilityAddTraits(.isHeader)
-                            .padding(.top, 8)
-                        ForEach(Array(detail.notes.enumerated()), id: \.offset) { _, note in
-                            NoteRow(note: note, beads: model.state.knownBeads, openBead: openDetails, showTime: false)
-                                .padding(.top, 8)
-                        }
-                    }
+                    .buttonStyle(FootplateButtonStyle(primary: false))
+                    .accessibilityHint("Opens the bead's notes, the newest first")
+                    .accessibilityIdentifier("decision-activity")
                 }
             }
+            .padding(.top, 4)
         }
-    }
-
-    /// A details row's second line: the bead's title with its stage.
-    private func detailsSecond(_ detail: AboutDetail) -> String {
-        [detail.title, detail.stage].filter { !$0.isEmpty }.joined(separator: " · ")
     }
 
     /// A row of a run card that opens a file, by its place among the
@@ -653,6 +625,10 @@ struct DecisionScreen: View {
                                     .themeType(.body)
                                     .foregroundStyle(ThemeColor.textSecondary.color)
                             }
+                            // The recommended option's reason, inside its own row.
+                            if !option.why.isEmpty {
+                                whyLine(option.why)
+                            }
                         }
                         .frame(maxWidth: .infinity, alignment: .leading)
                         // `recommended` calls in the accent; `default`, which
@@ -688,12 +664,29 @@ struct DecisionScreen: View {
                         .padding(.bottom, 8)
                 }
             }
-            if !state.why.isEmpty {
-                Text(state.why)
-                    .themeType(.body)
+            // A recommendation none of the options holds stands past them, as
+            // nothing else names it.
+            if let line = state.recommendedLine {
+                Text(line)
+                    .themeType(.meta)
                     .foregroundStyle(ThemeColor.textSecondary.color)
+                    .padding(.leading, enabled ? 60 : 0)
+                    .padding(.top, 4)
+                    .accessibilityIdentifier("decision-recommended")
             }
         }
+    }
+
+    /// `why` in the accent, two spaces, then the reason: the desktop's
+    /// `why_text`, at the meta size.
+    private func whyLine(_ why: String) -> some View {
+        (Text("why").foregroundStyle(ThemeColor.textAccent.color)
+            + Text("  \(why)").foregroundStyle(ThemeColor.textPrimary.color))
+            .themeType(.meta)
+            // Apart from the option under it: the row has no gap of its own.
+            .padding(.top, 2)
+            .padding(.bottom, 6)
+            .accessibilityIdentifier("decision-why")
     }
 
     /// Follow-on commands, each numbered, with "When option N is picked:"

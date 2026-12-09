@@ -5,10 +5,9 @@ import XCTest
 
 // The decision screens rendered in the simulator against
 // fake-followed state (design 3.5, the bead's screenshots): the
-// decisions list, a routine card with its context, its details rows
-// (its own bead's first, then the bead it is about) and its Ask about
-// this, the card's own bead expanded to its description and notes, one
-// of them carrying a picture, the other bead expanded the same, the
+// decisions list, a routine card with its ask line, its context, its About
+// and Activity buttons and its Ask about this, its About sheet (the card's
+// own bead's description, whole, over a fenced block that scrolls) and the
 // conversation Ask about this opens,
 // a weighty card with its own row shut and a Trojan weight line drawn
 // marked beside the plain one, a harness login's code card
@@ -20,7 +19,10 @@ import XCTest
 // A pairing card says the door its approval crosses, approving it shows the
 // QR screen of the pairing it opened, and End ends it (yardr-6maq 3.4).
 // An ask's default stays with these decision screens: its open and taken
-// cards, Change, and the two quiet groups, in dark and light.
+// cards, Change, and the two quiet groups, in dark and light, as do the list
+// of asks newest first and the card's sheets (About, an about bead pushed on it,
+// and Activity), its ask line, and the recommended option's why under its
+// row.
 // Hand-run for the bead note; the gate runs it too, and it only
 // asserts that each
 // screen renders non-empty at phone size. PNGs land in
@@ -112,52 +114,78 @@ final class DecisionScreenshotTests: XCTestCase {
         XCTAssertEqual(decision.state.knownBeads, ["yd-links", "yd-train"])
         XCTAssertEqual(messageBlocks(context[0])[0].marks.map(\.marks), [Marks(bold: true)])
         XCTAssertEqual(copyableProse(context[0]), context[0])
-        // The card's own bead has its row first, the bead the ask is
-        // about the second, both shut.
+        // Over the question stands the line that names the bead and the ask,
+        // who asks and how long ago; the own bead is first of the details and
+        // the bead the ask is about second, and no sheet is open.
+        XCTAssertEqual(decision.state.askLine, "yd-links · ask 3 · yardmaster · asked 2h")
         XCTAssertEqual(decision.state.details.map(\.id), ["yd-links", "yd-train"])
-        XCTAssertEqual(decision.state.details.map(\.expanded), [false, false])
-        // The own row opens to the description and notes its card's read
-        // brought; the shot is tall enough to show the options under it.
-        await decision.toggleDetails("yd-links")
-        XCTAssertEqual(decision.state.details.first?.expanded, true)
-        XCTAssertEqual(decision.state.details.first?.notes.map(\.author), ["builder", "yardmaster"])
+        XCTAssertNil(decision.state.sheet)
+        // Both buttons stand: the description is of words and the ask is about
+        // a bead (About), and the own bead has two notes (Activity · 2), the
+        // newest first.
+        XCTAssertTrue(decision.state.hasAbout)
+        XCTAssertEqual(decision.state.activity.map(\.author), ["yardmaster", "builder"])
         let description = try XCTUnwrap(decision.state.details.first?.body)
         XCTAssertEqual(messageBlocks(description).map(\.kind), [.text, .code])
         XCTAssertEqual(copyableProse(description), description)
         XCTAssertEqual(
-            copyableProse(decision.state.details.first?.notes.last?.text ?? ""),
+            copyableProse(decision.state.activity.first?.text ?? ""),
             "Checked: `links.yaml` is **valid**."
         )
-        // The second note's picture is asked for as the card is read and
-        // is drawn under its words once it has come.
+        // The newest note's picture is asked for as the card is read and is
+        // drawn under its words once it has come.
         let picturesDeadline = ContinuousClock.now + .seconds(10)
-        while decision.state.details.first?.notes.last?.images.first?.bytes == nil, ContinuousClock.now <= picturesDeadline {
+        while decision.state.activity.first?.images.first?.bytes == nil, ContinuousClock.now <= picturesDeadline {
             try await Task.sleep(for: .milliseconds(10))
         }
-        XCTAssertEqual(decision.state.details.first?.notes.last?.images, [ShownImage(hash: sha256Hex(png), name: "timetable.png", bytes: png)])
+        XCTAssertEqual(decision.state.activity.first?.images, [ShownImage(hash: sha256Hex(png), name: "timetable.png", bytes: png)])
+        // About opens over the card at the own bead: its description whole,
+        // the fenced block of it scrolling sideways on its own.
         let (markdownWindow, markdownHost) = host(
             DecisionScreen(model: decision, yard: "", bead: "yd-links", ask: 3),
             scene: scene, height: 1300
         )
+        // The card is up (the windows above have said they left it) before a
+        // button of it is pressed.
+        try await Task.sleep(for: .milliseconds(700))
+        decision.open(yard: "", bead: "yd-links", ask: 3)
+        decision.show(.about("yd-links"))
         let markdownDeadline = ContinuousClock.now + .seconds(10)
         while horizontalScrolls(in: markdownWindow).isEmpty, ContinuousClock.now <= markdownDeadline {
             try await Task.sleep(for: .milliseconds(10))
         }
+        XCTAssertNotNil(markdownHost.presentedViewController, "About did not open its sheet")
+        // The sheet's rise takes its time to settle.
+        try await Task.sleep(for: .milliseconds(700))
         XCTAssertEqual(horizontalScrolls(in: markdownWindow).count, 1, "the one fenced block scrolls")
-        try snapshot(markdownHost.view, in: markdownWindow, to: dir.appendingPathComponent("decision-markdown.png"), height: 1300)
+        try write(image(of: markdownWindow, in: markdownWindow), to: dir.appendingPathComponent("decision-markdown.png"), height: 1300)
+        // Another sheet replaces the one that is up, and the presentation holds
+        // through the swap: Activity in place of About, and then, as a chip in
+        // one of its notes opens it, About at the bead the ask is about.
+        decision.show(.activity)
+        try await Task.sleep(for: .milliseconds(1500))
+        XCTAssertEqual(decision.state.sheet, .activity)
+        XCTAssertNotNil(markdownHost.presentedViewController, "Activity did not replace About")
+        decision.show(.about("yd-train"))
+        try await Task.sleep(for: .milliseconds(1500))
+        XCTAssertEqual(decision.state.sheet, .about("yd-train"))
+        XCTAssertNotNil(markdownHost.presentedViewController, "About did not replace Activity")
+        try write(image(of: markdownWindow, in: markdownWindow), to: dir.appendingPathComponent("decision-chip-swap.png"), height: 1300)
+        decision.closeSheet()
+        let shut = ContinuousClock.now + .seconds(10)
+        while markdownHost.presentedViewController != nil, ContinuousClock.now <= shut {
+            try await Task.sleep(for: .milliseconds(10))
+        }
+        XCTAssertNil(markdownHost.presentedViewController, "shutting the sheet left it up")
         markdownWindow.isHidden = true
-        await decision.toggleDetails("yd-links")
-        await decision.toggleDetails("yd-train")
+        // The bead the ask is about is read when its page opens: its
+        // description and its notes, the newest first.
+        await decision.readAbout("yd-train")
         let train = try XCTUnwrap(decision.state.details.first { $0.id == "yd-train" })
-        XCTAssertTrue(train.expanded)
-        XCTAssertEqual(train.notes.map(\.author), ["builder", "reviewer"])
+        XCTAssertEqual(train.notes.map(\.author), ["reviewer", "builder"])
         let trainBody = try XCTUnwrap(train.body)
         XCTAssertTrue(messageBlocks(trainBody).first?.marks.contains { $0.marks.bold } == true)
         XCTAssertEqual(copyableProse(trainBody), trainBody)
-        try await render(
-            DecisionScreen(model: decision, yard: "", bead: "yd-links", ask: 3),
-            scene: scene, to: dir.appendingPathComponent("details.png")
-        )
         // Ask about this: the yardmaster's conversation on the crew
         // place, its draft started with the bead's id.
         decision.askCoordinator()
@@ -174,12 +202,13 @@ final class DecisionScreenshotTests: XCTestCase {
             DecisionScreen(model: decision, yard: "", bead: "yd-map", ask: 7),
             scene: scene, to: dir.appendingPathComponent("weighty.png")
         )
-        // A weighty card about nothing still has its own bead's row, shut,
-        // between its context and its options.
+        // A weighty card about nothing still has its own bead, which has no
+        // description and no note to open a sheet on: neither button stands.
         XCTAssertFalse(decision.state.weighty.isEmpty)
         XCTAssertEqual(decision.state.weighty.count, 2, "the shot's card carries the plain line and the Trojan one")
         XCTAssertEqual(decision.state.details.map(\.id), ["yd-map"])
-        XCTAssertEqual(decision.state.details.map(\.expanded), [false])
+        XCTAssertFalse(decision.state.hasAbout)
+        XCTAssertEqual(decision.state.activity, [])
         decision.leave()
         try await render(
             DecisionScreen(model: decision, yard: "", bead: "yd-login", ask: 34),
@@ -232,7 +261,7 @@ final class DecisionScreenshotTests: XCTestCase {
         XCTAssertEqual(markedSpans(of: trojanCommand).filter(\.mark).map(\.text), ["U+202E"])
         XCTAssertEqual(trojanCommand, trojanBeadCommand, "the command's bytes stay untouched")
         XCTAssertGreaterThan(
-            accentPixels(in: trojanRow, around: CGRect(x: 15, y: 165, width: 372, height: 30)),
+            accentPixels(in: trojanRow, around: CGRect(x: 15, y: 130, width: 372, height: 40)),
             5,
             "the command row draws its U+202E mark in the text accent"
         )
@@ -315,6 +344,7 @@ final class DecisionScreenshotTests: XCTestCase {
         XCTAssertEqual(decision.state.followsBelowCommand, [], "drawn under its option and nowhere else")
         decision.leave()
         try await renderDefaultScreens()
+        try await renderSheetScreens()
     }
 
     // An ask's default in the dark and the light looks (footplate-ios-zyqf):
@@ -460,6 +490,156 @@ final class DecisionScreenshotTests: XCTestCase {
             XCTAssertEqual(decision.state.taken?.changeable, false)
             decision.leave()
         }
+    }
+
+    // The list and the sheets of a decision in the dark and the light looks
+    // (footplate-ios-scqx): the list newest first (the beads by their newest
+    // ask, each bead's asks in the order they were asked), a card with its ask
+    // line over the question, About and Activity under its context and the
+    // recommended option's why under its own row, About over it, a bead the ask
+    // is about pushed on About, and Activity, its notes newest first; and a card
+    // whose recommendation none of its options holds, with its line past them.
+    // Hand-run for the bead note; the gate runs it too, and it asserts what each
+    // screen is made of and that each renders. PNGs land in
+    // `TEST_RUNNER_DECISION_SHOTS_DIR`.
+    private func renderSheetScreens() async throws {
+        let scene = try XCTUnwrap(
+            UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }.first,
+            "no window scene to render in"
+        )
+        let fake = FakeYard()
+        let records = Records(secret: MemoryShelf(), plain: MemoryShelf(), origin: fake.origin)
+        records.keepSession(account: fake.email, session: fake.session())
+        records.keepYard(PairedYard(name: "", yard: "south", user: "jo", device: "phone", token: "yardr-dev-south-1"))
+        records.noteNotificationsAsked()
+        let nav = Nav(place: .decide)
+        let home = FakeFollowed()
+        let mailroom = Mailroom()
+        mailroom.setFollowers(["": home])
+        let now = parseInstant("2026-10-08T11:30:00Z")!
+        let zone = TimeZone(secondsFromGMT: 0)!
+        let inbox = InboxModel(
+            pairer: Pairer(edge: try fake.edge(), records: records),
+            records: records, followers: { ["": home] }, mailroom: mailroom, nav: nav, now: { now }, zone: { zone }
+        )
+        let png = timetablePNG()
+        home.blobs[sha256Hex(png)] = png
+        home.beads = beads(carrying: png)
+        home.beads["yd-rec"] = Bead(id: "yd-rec", title: "Rings on the board", stage: "new", asks: [
+            BeadAsk(
+                ask: 5, asker: "yardmaster", since: "2026-10-08T10:50:00Z", question: "Which ring colour for a late train?",
+                context: ["The board shows a ring round a late train."],
+                options: [
+                    AskOption(label: "Red", consequence: "as loud as a fault"),
+                    AskOption(label: "Amber", consequence: "late, and not broken"),
+                    AskOption(label: "You decide", consequence: "leave it to yardmaster"),
+                ],
+                recommend: 5, why: "a late train is the first thing to see"
+            ),
+        ])
+        let picturesDir = FileManager.default.temporaryDirectory.appendingPathComponent("note-pictures-\(UUID().uuidString)")
+        defer { try? FileManager.default.removeItem(at: picturesDir) }
+        let notePictures = NotePictures(pictures: Pictures(directory: picturesDir))
+        var state = Loaded(
+            me: Me(user: "jo", saidBy: "phone", yard: "south"), head: 151, settings: Settings(), user: User(name: "jo"),
+            crew: [], users: [User(name: "jo")], inbox: Inbox(), notifications: Notifications(), asks: OpenQueue()
+        )
+        // As the yard serves them, oldest first: the list stands yd-tidy first,
+        // then yd-links with its two asks in the order they were asked, then
+        // yd-map.
+        state.asks = OpenQueue(open: [
+            OpenAsk(bead: "yd-links", beadTitle: "Move the links", ask: 3, question: "Move this yard's 64 links to the declared source now?", asker: "yardmaster", since: "2026-10-08T09:30:00Z"),
+            OpenAsk(bead: "yd-map", beadTitle: "Who wrote in", ask: 7, question: "Who is U024BE7LH on slack?", asker: "yardmaster", since: "2026-10-08T10:15:00Z"),
+            OpenAsk(bead: "yd-links", beadTitle: "Move the links", ask: 4, question: "Keep the old source's links until the release is out?", asker: "yardmaster", since: "2026-10-08T10:40:00Z"),
+            OpenAsk(bead: "yd-tidy", beadTitle: "Tidy the sidings", ask: 9, question: "Remove the merged worktrees now?", asker: "yardmaster", since: "2026-10-08T11:10:00Z"),
+        ])
+        home.up(state)
+        let decisions = DecisionsModel(records: records, mailroom: mailroom, nav: nav, now: { now }, zone: { zone })
+        let conversation = ConversationModel(mailroom: mailroom, now: { now }, zone: { zone })
+        let decision = DecisionModel(
+            mailroom: mailroom, records: records, nav: nav, conversation: conversation, unlock: FakeUnlock(),
+            notePictures: notePictures, now: { now }, zone: { zone }
+        )
+        let dir = ProcessInfo.processInfo.environment["DECISION_SHOTS_DIR"]
+            .map { URL(fileURLWithPath: $0) }
+            ?? FileManager.default.temporaryDirectory.appendingPathComponent("decision-shots")
+        try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
+
+        await decisions.read()
+        XCTAssertEqual(
+            decisions.state.open.map { "\($0.bead) \($0.ask)" }, ["yd-tidy 9", "yd-links 3", "yd-links 4", "yd-map 7"],
+            "the beads newest first by their newest ask, each bead's asks as they were asked"
+        )
+        XCTAssertEqual(decisions.state.open.map(\.meta), ["yardmaster · 20 min", "yardmaster · 2 h", "yardmaster · 50 min", "yardmaster · 1 h"])
+
+        // The card the sheets open over. Shown with the model before the screen
+        // stands, as the sheet is the model's value; the card's read is what
+        // About and Activity draw, and the bead the ask is about is read, as
+        // its page reads it as it opens.
+        func openCard(_ sheet: DecisionSheet?, bead: String = "yd-links", ask: Int64 = 3) async throws {
+            decision.leave()
+            // The screen that left says so a moment after, and the card opens
+            // after it.
+            try await Task.sleep(for: .milliseconds(300))
+            decision.open(yard: "", bead: bead, ask: ask)
+            let deadline = ContinuousClock.now + .seconds(10)
+            while !decision.state.read, ContinuousClock.now <= deadline {
+                try await Task.sleep(for: .milliseconds(10))
+            }
+            XCTAssertTrue(decision.state.read)
+            await decision.readAbout("yd-train")
+            // The newest note's picture is asked for as the card is read.
+            while decision.state.activity.first?.images.first?.bytes == nil, bead == "yd-links", ContinuousClock.now <= deadline {
+                try await Task.sleep(for: .milliseconds(10))
+            }
+            if let sheet { decision.show(sheet) }
+        }
+        for (style, look) in [(UIUserInterfaceStyle.dark, "dark"), (.light, "light")] {
+            func shot(_ view: some View, _ name: String, height: CGFloat = 874) async throws {
+                // A sheet rises in its own time: a longer settle than a screen's.
+                try await renderScreenshot(
+                    view, scene: scene, size: CGSize(width: 402, height: height), style: style,
+                    settle: .milliseconds(1500), to: dir.appendingPathComponent("decide-\(name)-\(look).png")
+                )
+            }
+            decision.leave()
+            try await shot(DecisionsScreen(inbox: inbox, model: decisions, decision: decision, nav: nav), "list")
+
+            // The card: its ask line, About and Activity · 2 after its context,
+            // the recommended option with its why under its own row.
+            try await openCard(nil)
+            let card = decision.state
+            XCTAssertEqual(card.askLine, "yd-links · ask 3 · yardmaster · asked 2h")
+            XCTAssertTrue(card.hasAbout)
+            XCTAssertEqual(card.activity.count, 2)
+            XCTAssertEqual(card.options.map(\.why), ["the test passed", "", ""])
+            XCTAssertNil(card.recommendedLine)
+            XCTAssertNil(card.sheet)
+            try await shot(DecisionScreen(model: decision, yard: "", bead: "yd-links", ask: 3), "card", height: 1000)
+
+            // About, at the card's own bead; the same sheet at a bead the ask
+            // is about, whose page stands on the first (a chip in the context
+            // opens it so); and Activity.
+            try await openCard(.about("yd-links"))
+            XCTAssertEqual(decision.state.sheet, .about("yd-links"))
+            try await shot(DecisionScreen(model: decision, yard: "", bead: "yd-links", ask: 3), "about")
+            try await openCard(.about("yd-train"))
+            XCTAssertEqual(decision.state.sheet, .about("yd-train"))
+            XCTAssertEqual(decision.state.details[1].notes.map(\.author), ["reviewer", "builder"])
+            try await shot(DecisionScreen(model: decision, yard: "", bead: "yd-links", ask: 3), "about-bead")
+            try await openCard(.activity)
+            XCTAssertEqual(decision.state.sheet, .activity)
+            XCTAssertEqual(decision.state.activity.first?.images.first?.bytes, png)
+            try await shot(DecisionScreen(model: decision, yard: "", bead: "yd-links", ask: 3), "activity")
+
+            // A recommendation no option holds stands past the options.
+            try await openCard(nil, bead: "yd-rec", ask: 5)
+            XCTAssertEqual(decision.state.recommendedLine, "recommended: a late train is the first thing to see")
+            XCTAssertEqual(decision.state.options.map(\.why), ["", "", ""])
+            XCTAssertEqual(decision.state.options.map(\.recommended), [false, false, false])
+            try await shot(DecisionScreen(model: decision, yard: "", bead: "yd-rec", ask: 5), "recommended", height: 980)
+        }
+        decision.leave()
     }
 
     // The pairing card before its approval, with the door its approval
@@ -870,7 +1050,8 @@ final class DecisionScreenshotTests: XCTestCase {
                 ],
                 asks: [
                     BeadAsk(
-                        ask: 3, question: "Move this yard's links to the declared source now?",
+                        ask: 3, asker: "yardmaster", since: "2026-10-08T09:30:00Z",
+                        question: "Move this yard's links to the declared source now?",
                         context: [
                             "The links file declares the new source; **64 links** still point at the old one.",
                             "yd-train leaves nightly with what is green.",

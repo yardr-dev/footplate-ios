@@ -144,7 +144,11 @@ final class DecisionModelTests: XCTestCase {
         XCTAssertEqual(state.question, "Who is U024BE7LH on slack?")
         XCTAssertEqual(state.options.map(\.label), ["jo", "Someone new", "Nobody — ignore this sender", "You decide"])
         XCTAssertTrue(state.options[0].recommended)
-        XCTAssertEqual(state.why, "jo wrote from this workspace before")
+        XCTAssertEqual(
+            state.options.map(\.why), ["jo wrote from this workspace before", "", "", ""],
+            "the why is the recommended option's alone"
+        )
+        XCTAssertNil(state.recommendedLine, "one of the options is the recommended")
         XCTAssertNil(state.elsewhere)
 
         // Pick with no option chosen does nothing.
@@ -1158,7 +1162,7 @@ final class DecisionModelTests: XCTestCase {
     func testLaterAndDeclineMoveTheCardToDecidedAtOnceAndTheEventAfterReadsTheOpenAsksAlone() async {
         let list = decisions()
         let first = await waitFor("the open asks", state: { list.state }) { $0.open.count == 3 }
-        XCTAssertEqual(first.open.map(\.bead), ["yd-links", "yd-map", "yd-tidy"])
+        XCTAssertEqual(first.open.map(\.bead), ["yd-tidy", "yd-map", "yd-links"], "the yard serves yd-links first, and the list stands it last")
         XCTAssertEqual(first.open[1].title, "Who wrote in")
         XCTAssertEqual(first.open[1].meta, "yardmaster · 2 h")
         XCTAssertEqual(first.open[1].weighty.count, 1)
@@ -1448,7 +1452,7 @@ final class DecisionModelTests: XCTestCase {
         let links = await opened("yd-links", 3)
         await noted(153, "yd-tidy", open: [Self.links, Self.map])
         _ = await waitFor("the open-only read to leave this card open", state: { list.state }) {
-            $0.open.map(\.bead) == ["yd-links", "yd-map"]
+            $0.open.map(\.bead) == ["yd-map", "yd-links"]
         }
         await Task.yield()
         XCTAssertEqual(calls("UserOpenAsks").count, 3)
@@ -1457,11 +1461,14 @@ final class DecisionModelTests: XCTestCase {
         links.leave()
     }
 
-    func testTheContextIsOnTheCardFromTheReadAndEveryAskHasItsOwn() async {
-        // Nothing is tapped to show it: the first state that reads the
-        // card has the context, as desktop's card draws it always.
+    func testTheAskLineAndTheContextAreOnTheCardFromTheReadAndEveryAskHasItsOwn() async {
+        // Nothing is tapped to show them: the first state that reads the
+        // card has the context, as desktop's card draws it always, and over
+        // the question the line that names the bead and the ask, who asks and
+        // how long ago (the clock is 11:30, the ask is from 09:30).
         let card = await opened("yd-links", 3)
         let first = card.state
+        XCTAssertEqual(first.askLine, "yd-links · ask 3 · yardmaster · asked 2h")
         XCTAssertEqual(first.context, ["The links file declares the new source; 64 links still point at the old one."])
         XCTAssertEqual(first.knownBeads, ["yd-links", "yd-train"])
 
@@ -1469,17 +1476,34 @@ final class DecisionModelTests: XCTestCase {
         // one when it is opened again after it.
         card.open(yard: "laptop", bead: "yd-map", ask: 7)
         let next = await waitFor("the next ask", state: { card.state }) { $0.read && $0.ask == 7 }
+        XCTAssertEqual(next.askLine, "yd-map · ask 7 · yardmaster · asked 2h")
         XCTAssertEqual(next.context, ["a delivery arrived from U024BE7LH in C1, who maps to nobody."])
         XCTAssertEqual(next.knownBeads, ["yd-map"], "an ask about nothing still chips its own bead")
         card.open(yard: "laptop", bead: "yd-links", ask: 3)
         let again = await waitFor("the first ask again", state: { card.state }) { $0.read && $0.ask == 3 }
+        XCTAssertEqual(again.askLine, first.askLine)
         XCTAssertEqual(again.context, first.context)
+
+        // A part the yard gave no word for is left out of the line, and the
+        // age is the desktop's: now, minutes, hours, days.
+        let now = fixedNow
+        XCTAssertEqual(askLine(bead: "yd-a", ask: 3, asker: "", since: "garbled", now: now), "yd-a · ask 3")
+        XCTAssertEqual(askLine(bead: "yd-a", ask: 3, asker: "jo", since: "", now: now), "yd-a · ask 3 · jo")
+        XCTAssertEqual(askLine(bead: "yd-a", ask: 3, asker: "jo", since: "2026-10-08T11:30:00Z", now: now), "yd-a · ask 3 · jo · asked now")
+        XCTAssertEqual(askLine(bead: "yd-a", ask: 3, asker: "jo", since: "2026-10-08T11:25:00Z", now: now), "yd-a · ask 3 · jo · asked 5m")
+        XCTAssertEqual(askLine(bead: "yd-a", ask: 3, asker: "jo", since: "2026-10-05T11:30:00Z", now: now), "yd-a · ask 3 · jo · asked 3d")
     }
 
-    func testADetailsRowExpandsToTheBeadsDescriptionAndNotesAndPickStillWorks() async throws {
-        // The card's own bead carries a picture the yard holds and a text
-        // file; the bead the ask is about carries a different picture
-        // which the yard holds only after a retry.
+    // About is the card's own bead's description and the beads the ask is
+    // about, each a page of its description and notes, read once when its page
+    // opens; Activity is the own bead's notes, newest first, with their count.
+    // The card's read holds the own bead whole, so neither sheet calls
+    // anything for it. A sheet is one model value, which a button or a chip
+    // opens, one at a time.
+    func testAboutHoldsTheBeadsBodyAndTheBeadsTheAskIsAboutAndActivityItsNotesNewestFirst() async throws {
+        // The card's own bead has two notes, the second carrying a picture the
+        // yard holds and a text file; the bead the ask is about carries a
+        // different picture which the yard holds only after a retry.
         let png = Data([0x89, 0x50, 0x4E, 0x47, 0x0D, 0x0A, 0x1A, 0x0A, 1, 2, 3])
         let shot = sha256Hex(png)
         let otherPNG = Data([0x89, 0x50, 0x4E, 0x47, 0x0D, 0x0A, 0x1A, 0x0A, 4, 5, 6])
@@ -1487,90 +1511,114 @@ final class DecisionModelTests: XCTestCase {
         fake.setBlob(yardName: "laptop", hash: shot, bytes: png)
         let canned = try XCTUnwrap(Canned.replies["Bead"])
         let ownFiles = #"[{"hash": "\#(shot)", "type": "image/png", "bytes": 11, "name": "links.png"}, {"hash": "\#(String(repeating: "ab", count: 32))", "type": "text/plain", "bytes": 4, "name": "notes.txt"}]"#
-        let own = canned.replacingOccurrences(
-            of: #""at": "2026-10-08T09:30:00Z"}], "asks""#,
-            with: #""at": "2026-10-08T09:30:00Z", "files": \#(ownFiles)}], "asks""#
-        )
+        let own = canned
+            .replacingOccurrences(
+                of: #""notes": [{"seq": 2,"#,
+                with: #""notes": [{"seq": 1, "kind": "note", "author": "builder", "text": "Started on the links.", "at": "2026-10-08T08:00:00Z"}, {"seq": 2,"#
+            )
+            .replacingOccurrences(
+                of: #""at": "2026-10-08T09:30:00Z"}], "asks""#,
+                with: #""at": "2026-10-08T09:30:00Z", "files": \#(ownFiles)}], "asks""#
+            )
         XCTAssertNotEqual(own, canned)
         fake.nextFor(yard: "laptop", path: "/user/call/Bead", FakeResponse.json(200, own))
         let card = await opened("yd-links", 3)
-        // The card's own bead is the first row and the bead the ask is
-        // about the second, both shut.
-        let shut = card.state.details
-        XCTAssertEqual(shut.map(\.id), ["yd-links", "yd-train"])
-        XCTAssertEqual(shut.map(\.title), ["Move the links", "Release train"])
-        XCTAssertEqual(shut.map(\.stage), ["new", "new"])
-        XCTAssertEqual(shut.map(\.expanded), [false, false])
-        XCTAssertEqual(shut[1].notes, [], "nothing of the bead the ask is about is read before its row is tapped")
+        // The card's own bead stands first and the bead the ask is about
+        // second, nothing of it read before its page opens.
+        let first = card.state
+        XCTAssertEqual(first.details.map(\.id), ["yd-links", "yd-train"])
+        XCTAssertEqual(first.details.map(\.title), ["Move the links", "Release train"])
+        XCTAssertEqual(first.details.map(\.stage), ["new", "new"])
+        XCTAssertEqual(first.details.map(\.head), ["About yd-links · Move the links", "About yd-train · Release train"])
+        XCTAssertEqual(first.details.map(\.line), ["yd-links · Move the links · new", "yd-train · Release train · new"])
+        XCTAssertEqual(first.details[1].notes, [], "nothing of the bead the ask is about is read before its page opens")
+        XCTAssertNil(first.details[1].body)
+        XCTAssertNil(first.sheet)
 
-        // The own row holds its description and notes from the read that
-        // drew the card, so it opens and shuts with no call of its own.
-        XCTAssertEqual(shut[0].body, "The links file declares the new source.")
-        XCTAssertEqual(shut[0].notes.map(\.author), ["yardmaster"])
-        XCTAssertEqual(shut[0].notes.map(\.text), ["the test passed on a copy"])
-        // Its note's picture is asked for as the card is read, and drawn
-        // once it has come; the text file is a line with its name.
-        let pictured = await waitFor("the own row's picture", state: { card.state.details[0].notes }) {
+        // About: the own bead's description is from the read that drew the card.
+        XCTAssertEqual(first.details[0].body, "The links file declares the new source.")
+        XCTAssertTrue(first.hasAbout)
+        XCTAssertFalse(first.details[0].loading)
+        XCTAssertNil(first.details[0].error)
+        // Activity: its notes, newest first, with their count; the picture of
+        // the second is asked for as the card is read and drawn once it has
+        // come, the text file is a line with its name.
+        XCTAssertEqual(first.activity.map(\.author), ["yardmaster", "builder"])
+        XCTAssertEqual(first.activity.map(\.text), ["the test passed on a copy", "Started on the links."])
+        XCTAssertEqual(first.activity.map(\.at), ["09:30", "08:00"])
+        let pictured = await waitFor("the own note's picture", state: { card.state.activity }) {
             $0.first?.images.first?.bytes != nil
         }
         XCTAssertEqual(pictured[0].images, [ShownImage(hash: shot, name: "links.png", bytes: png)])
         XCTAssertEqual(pictured[0].files, ["notes.txt"])
-        XCTAssertFalse(shut[0].loading)
-        XCTAssertNil(shut[0].error)
-        let reads = calls("Bead").count
-        await card.toggleDetails("yd-links")
-        XCTAssertEqual(card.state.details.map(\.expanded), [true, false])
-        await card.toggleDetails("yd-links")
-        XCTAssertEqual(card.state.details.map(\.expanded), [false, false])
-        XCTAssertEqual(calls("Bead").count, reads, "opening and shutting its row calls nothing")
 
+        // A sheet is one value of the model: Activity over the card, About at
+        // the own bead, and a chip naming the bead the ask is about opens
+        // About at that one. A second sheet replaces the first; a bead the
+        // card does not name opens nothing; nothing is called for any.
+        let reads = calls("Bead").count
+        card.show(.activity)
+        XCTAssertEqual(card.state.sheet, .activity)
+        card.show(.about("yd-links"))
+        XCTAssertEqual(card.state.sheet, .about("yd-links"), "one sheet at a time")
+        card.show(.about("yd-train"))
+        XCTAssertEqual(card.state.sheet, .about("yd-train"), "a chip opens About at its bead")
+        card.show(.about("yd-nowhere"))
+        XCTAssertEqual(card.state.sheet, .about("yd-train"), "a bead the card does not name opens nothing")
+        XCTAssertEqual(DecisionSheet.about("yd-train").id, DecisionSheet.about("yd-links").id, "About is one sheet whichever bead it is at")
+        XCTAssertNotEqual(DecisionSheet.about("yd-links").id, DecisionSheet.activity.id)
+        card.closeSheet()
+        XCTAssertNil(card.state.sheet)
+        await card.readAbout("yd-links")
+        await card.readAbout("yd-nowhere")
+        XCTAssertEqual(calls("Bead").count, reads, "the own bead is the card's read, and a bead the card does not name is none")
+
+        // The bead the ask is about is read when its page opens. The yard serves
+        // its notes out of order: the page stands them newest first, as
+        // Activity does, each with the time it was written.
         let body = "The release train leaves nightly. See https://example.com/train for the timetable."
-        // The yard serves the notes out of order: the row stands them
-        // newest last, as the bead card does.
         let notes = #"[{"seq": 2, "kind": "note", "author": "reviewer", "text": "Checked the timetable at https://example.com/timetable.", "at": "2026-10-08T10:00:00Z", "files": [{"hash": "\#(otherHash)", "type": "image/png", "bytes": 11, "name": "timetable.png"}]}, {"seq": 1, "kind": "note", "author": "builder", "text": "Started on the train.", "at": "2026-10-08T09:30:00Z"}]"#
         fake.nextFor(yard: "laptop", path: "/user/call/Bead", FakeResponse.json(200, #"{"result": {"id": "yd-train", "title": "Release train", "body": "\#(body)", "stage": "new", "labels": [], "notes": \#(notes), "asks": []}}"#))
-        await card.toggleDetails("yd-train")
-        let open = card.state.details
-        XCTAssertTrue(open[1].expanded)
-        XCTAssertFalse(open[1].loading)
-        XCTAssertNil(open[1].error)
-        XCTAssertEqual(open[1].body, body)
-        XCTAssertEqual(open[1].notes.map(\.author), ["builder", "reviewer"])
-        XCTAssertEqual(open[1].notes.map(\.text), ["Started on the train.", "Checked the timetable at https://example.com/timetable."])
+        await card.readAbout("yd-train")
+        let page = card.state.details
+        XCTAssertFalse(page[1].loading)
+        XCTAssertNil(page[1].error)
+        XCTAssertEqual(page[1].body, body)
+        XCTAssertEqual(page[1].notes.map(\.author), ["reviewer", "builder"])
+        XCTAssertEqual(page[1].notes.map(\.text), ["Checked the timetable at https://example.com/timetable.", "Started on the train."])
+        XCTAssertEqual(page[1].notes.map(\.at), ["10:00", "09:30"])
         XCTAssertEqual(calls("Bead").filter { $0["bead"] as? String == "yd-train" }.count, 1)
-        // The picture misses on its first read. Closing and reopening the
-        // cached row asks again without reading the bead again.
-        let missed = await waitFor("the second row's missing picture", state: { card.state.details[1].notes }) {
-            $0.last?.images.first?.missed == true
+        // The picture misses on its first read. The page asked for again
+        // asks again for it without reading the bead again.
+        let missed = await waitFor("the second page's missing picture", state: { card.state.details[1].notes }) {
+            $0.first?.images.first?.missed == true
         }
-        XCTAssertEqual(missed[1].images, [ShownImage(hash: otherHash, name: "timetable.png", missed: true)])
-        await card.toggleDetails("yd-train")
+        XCTAssertEqual(missed[0].images, [ShownImage(hash: otherHash, name: "timetable.png", missed: true)])
         fake.setBlob(yardName: "laptop", hash: otherHash, bytes: otherPNG)
-        await card.toggleDetails("yd-train")
-        let drawn = await waitFor("the second row's picture", state: { card.state.details[1].notes }) {
-            $0.last?.images.first?.bytes != nil
+        await card.readAbout("yd-train")
+        let drawn = await waitFor("the second page's picture", state: { card.state.details[1].notes }) {
+            $0.first?.images.first?.bytes != nil
         }
-        XCTAssertEqual(drawn[1].images, [ShownImage(hash: otherHash, name: "timetable.png", bytes: otherPNG)])
-        XCTAssertEqual(drawn[0], CardNote(author: "builder", at: "09:30", text: "Started on the train."))
+        XCTAssertEqual(drawn[0].images, [ShownImage(hash: otherHash, name: "timetable.png", bytes: otherPNG)])
+        XCTAssertEqual(drawn[1], CardNote(author: "builder", at: "09:30", text: "Started on the train."))
         XCTAssertEqual(fake.allRequests.filter { $0.path == "/user/blobs/\(shot)" }.count, 1)
         XCTAssertEqual(fake.allRequests.filter { $0.path == "/user/blobs/\(otherHash)" }.count, 2)
-        // The web address in the description is a link, as the
-        // context's are, and so is the one in a note.
+        // The web address in the description is a link, as the context's are,
+        // and so is the one in a note.
         XCTAssertEqual(linked(body).runs.compactMap { $0.link }, [try XCTUnwrap(URL(string: "https://example.com/train"))])
-        XCTAssertEqual(linked(open[1].notes[1].text).runs.compactMap { $0.link }, [try XCTUnwrap(URL(string: "https://example.com/timetable"))])
-
-        // A second tap shuts it; opening it again reads nothing more,
-        // and the notes come back with the description.
-        await card.toggleDetails("yd-train")
-        XCTAssertFalse(card.state.details[1].expanded)
-        await card.toggleDetails("yd-train")
-        XCTAssertTrue(card.state.details[1].expanded)
+        XCTAssertEqual(linked(drawn[0].text).runs.compactMap { $0.link }, [try XCTUnwrap(URL(string: "https://example.com/timetable"))])
+        // The description and notes are read once: the page opened again, and
+        // the sheet shut and opened, call nothing more.
+        card.show(.about("yd-train"))
+        card.closeSheet()
+        await card.readAbout("yd-train")
         XCTAssertEqual(card.state.details[1].body, body)
-        XCTAssertEqual(card.state.details[1].notes.map(\.author), ["builder", "reviewer"])
+        XCTAssertEqual(card.state.details[1].notes.map(\.author), ["reviewer", "builder"])
         XCTAssertEqual(calls("Bead").filter { $0["bead"] as? String == "yd-train" }.count, 1, "the description and notes are read once")
 
-        // Pick still works with the row open: the ask carries no
-        // weight, so no unlock stands in the way.
+        // Pick still works with a sheet open: the ask carries no weight, so no
+        // unlock stands in the way.
+        card.show(.activity)
         card.choose(1)
         await card.pick()
         XCTAssertEqual(calls("AnswerAsk").count, 1)
@@ -1578,31 +1626,37 @@ final class DecisionModelTests: XCTestCase {
         XCTAssertEqual(nav.decidePath, [])
     }
 
-    func testADetailsRowWhoseReadFailsShowsItsErrorAndLeavesTheCardUsable() async {
+    func testAnAboutPageWhoseReadFailsShowsItsErrorAndLeavesTheCardUsable() async {
         let card = await opened("yd-links", 3)
         fake.nextFor(yard: "laptop", path: "/user/call/Bead", FakeResponse.json(200, #"{"error": {"code": "error", "message": "the yard is tired"}}"#))
-        await card.toggleDetails("yd-train")
+        await card.readAbout("yd-train")
         let failed = card.state.details
-        XCTAssertTrue(failed[1].expanded)
         XCTAssertFalse(failed[1].loading)
         XCTAssertNil(failed[1].body)
         XCTAssertEqual(failed[1].notes, [])
         XCTAssertEqual(failed[1].error, "the yard is tired")
         XCTAssertNil(card.state.error, "the card itself shows no error")
-        // The card's own row is made of the card's read, which did not
-        // fail: the other row's failure leaves it whole.
+        // The card's own bead is made of the card's read, which did not
+        // fail: the other page's failure leaves it whole.
         XCTAssertEqual(failed[0].id, "yd-links")
         XCTAssertNil(failed[0].error)
         XCTAssertEqual(failed[0].body, "The links file declares the new source.")
 
-        // The card still picks with the failed row open.
+        // The page that opens again reads anew, and forgets the error as it does.
+        fake.nextFor(yard: "laptop", path: "/user/call/Bead", FakeResponse.json(200, #"{"result": {"id": "yd-train", "title": "Release train", "body": "The train leaves nightly.", "stage": "new", "labels": [], "notes": [], "asks": []}}"#))
+        await card.readAbout("yd-train")
+        XCTAssertNil(card.state.details[1].error)
+        XCTAssertEqual(card.state.details[1].body, "The train leaves nightly.")
+        XCTAssertEqual(calls("Bead").filter { $0["bead"] as? String == "yd-train" }.count, 2)
+
+        // The card still picks with the failed page read.
         card.choose(3)
         await card.pick()
         XCTAssertEqual(calls("AnswerAsk").count, 1)
         XCTAssertEqual(nav.decidePath, [])
     }
 
-    func testAnOldDetailsReadCannotClearTheReopenedCardsLoadingRead() async {
+    func testAnOldAboutReadCannotClearTheReopenedCardsLoadingRead() async {
         let followed = FakeFollowed()
         followed.beads["yd-links"] = Bead(id: "yd-links", asks: [
             BeadAsk(
@@ -1626,15 +1680,19 @@ final class DecisionModelTests: XCTestCase {
         _ = await waitFor("the held card", state: { heldModel.state }) { $0.read }
 
         followed.holdBeadReads("yd-train", count: 2)
-        let oldRead = Task { @MainActor in await heldModel.toggleDetails("yd-train") }
+        heldModel.show(.about("yd-train"))
+        let oldRead = Task { @MainActor in await heldModel.readAbout("yd-train") }
         _ = await waitFor("the first bead read", state: { followed.pendingBeadReadCount("yd-train") }) { $0 == 1 }
+        XCTAssertTrue(heldModel.state.details[1].loading)
 
+        // Leaving the card shuts its sheet and drops the read it was waiting on.
         heldModel.leave()
-        XCTAssertFalse(heldModel.state.details[1].expanded)
+        XCTAssertNil(heldModel.state.sheet)
         XCTAssertFalse(heldModel.state.details[1].loading)
         heldModel.open(yard: "laptop", bead: "yd-links", ask: 3)
+        XCTAssertNil(heldModel.state.sheet)
 
-        let currentRead = Task { @MainActor in await heldModel.toggleDetails("yd-train") }
+        let currentRead = Task { @MainActor in await heldModel.readAbout("yd-train") }
         _ = await waitFor("the reopened card's bead read", state: { followed.pendingBeadReadCount("yd-train") }) { $0 == 2 }
         XCTAssertTrue(heldModel.state.details[1].loading)
 
@@ -1651,35 +1709,69 @@ final class DecisionModelTests: XCTestCase {
         XCTAssertEqual(heldModel.state.details[1].notes.map(\.author), ["builder"])
     }
 
-    func testEveryCardHasItsOwnBeadsRowShutWhateverItsKind() async {
-        // None of these asks names a bead it is about, as most do not,
-        // and each is a card whose options a row open by default would
-        // push down: a weighty pick, a run, a login's code and an answer
-        // in words. The row is there on each, shut, and opens
-        // to the bead the card is on; the next card starts shut again.
-        let cards: [(bead: String, ask: Int64, title: String)] = [
-            ("yd-map", 7, "Who wrote in"),
-            ("yd-tidy", 9, "Tidy the sidings"),
-            ("yd-login", 34, "Claude Code sign-in"),
-            ("yd-words", 12, "A words answer"),
+    // Every card has its own bead whatever its kind, and a button stands only
+    // where its sheet has something to say: About for a description of words
+    // or a bead the ask is about, Activity for a note. The sheet a card had
+    // open is gone when another card opens.
+    func testEveryCardHasItsOwnBeadAndAButtonStandsOnlyWhereItsSheetHasSomething() async {
+        // None of these asks names a bead it is about, as most do not, and none
+        // has a description or a note: a weighty pick, a run, a login's code
+        // and an answer in words. The last has both, and a bead it is about.
+        let cards: [(bead: String, ask: Int64, title: String, about: Bool, notes: Int)] = [
+            ("yd-map", 7, "Who wrote in", false, 0),
+            ("yd-tidy", 9, "Tidy the sidings", false, 0),
+            ("yd-login", 34, "Claude Code sign-in", false, 0),
+            ("yd-words", 12, "A words answer", false, 0),
+            ("yd-links", 3, "Move the links", true, 1),
         ]
         let card = decision()
-        for (bead, ask, title) in cards {
+        for (bead, ask, title, about, notes) in cards {
             card.open(yard: "laptop", bead: bead, ask: ask)
             let state = await waitFor("the card \(bead)", state: { card.state }) { $0.read && $0.ask == ask }
-            XCTAssertEqual(state.details.map(\.id), [bead])
-            XCTAssertEqual(state.details.map(\.title), [title])
-            XCTAssertEqual(state.details.map(\.stage), ["new"])
-            XCTAssertEqual(state.details.map(\.expanded), [false], "\(bead) starts shut")
-            await card.toggleDetails(bead)
-            XCTAssertEqual(card.state.details.map(\.expanded), [true], "\(bead) opens")
+            XCTAssertEqual(state.details.first?.id, bead)
+            XCTAssertEqual(state.details.first?.title, title)
+            XCTAssertEqual(state.details.first?.stage, "new")
+            XCTAssertNil(state.sheet, "\(bead) starts with no sheet: the card before it had its own")
+            XCTAssertEqual(state.hasAbout, about, "\(bead): About stands where there is something to say")
+            XCTAssertEqual(state.activity.count, notes, "\(bead): Activity counts the notes")
+            // Activity opens only on notes; a chip opens About at the card's own
+            // bead where its description is empty too, and says so.
+            card.show(.activity)
+            XCTAssertEqual(card.state.sheet, notes > 0 ? .activity : nil, bead)
+            card.show(.about(bead))
+            XCTAssertEqual(card.state.sheet, .about(bead), bead)
         }
-        for (bead, _, _) in cards {
-            XCTAssertEqual(calls("Bead").filter { $0["bead"] as? String == bead }.count, 1, "\(bead): the card's read, none for its row")
+        for (bead, _, _, _, _) in cards {
+            XCTAssertEqual(calls("Bead").filter { $0["bead"] as? String == bead }.count, 1, "\(bead): the card's read, none for its sheets")
         }
+        card.leave()
+        XCTAssertNil(card.state.sheet, "leaving the card shuts its sheet")
+
+        // What each sheet would hold is what the button stands on: a
+        // description of words, or a bead the ask is about, makes About; a
+        // note makes Activity; a blank description and no bead is neither.
+        let note = BeadNote(seq: 1, kind: "note", author: "builder", text: "Started.", at: "2026-10-08T09:30:00Z")
+        let plain = BeadAsk(ask: 1, question: "Which?", options: [AskOption(label: "This")])
+        var named = plain
+        named.about = [AboutBead(id: "yd-train", title: "Release train", stage: "new")]
+        let (_, nav, held, _) = defaultYard(beads: [
+            Bead(id: "yd-body", title: "Body", body: "Words.", stage: "new", asks: [plain]),
+            Bead(id: "yd-notes", title: "Notes", stage: "new", notes: [note], asks: [plain]),
+            Bead(id: "yd-about", title: "About", stage: "new", asks: [named]),
+            Bead(id: "yd-blank", title: "Blank", body: " \n", stage: "new", asks: [plain]),
+        ])
+        let table: [(bead: String, about: Bool, notes: Int)] = [
+            ("yd-body", true, 0), ("yd-notes", false, 1), ("yd-about", true, 0), ("yd-blank", false, 0),
+        ]
+        for (bead, about, notes) in table {
+            let state = await shown(held, nav, bead, 1)
+            XCTAssertEqual(state.hasAbout, about, "\(bead): About")
+            XCTAssertEqual(state.activity.count, notes, "\(bead): Activity")
+        }
+        held.leave()
     }
 
-    func testAnAskAboutItsOwnBeadGetsOneRowThatFollowsTheCardsReads() async {
+    func testAnAskAboutItsOwnBeadGetsItsOneEntryAndActivityFollowsTheCardsReads() async {
         let started = BeadNote(seq: 1, kind: "note", author: "builder", text: "Started.", at: "2026-10-08T09:30:00Z")
         let ask = BeadAsk(
             ask: 3, question: "Move the links?", options: [AskOption(label: "Move")],
@@ -1702,27 +1794,28 @@ final class DecisionModelTests: XCTestCase {
         card.open(yard: "laptop", bead: "yd-links", ask: 3)
         _ = await waitFor("the card", state: { card.state }) { $0.read }
 
-        // The ask names the card's own bead and another: the own row once
+        // The ask names the card's own bead and another: the own bead once
         // and first, from the read, and the other after it.
         XCTAssertEqual(card.state.details.map(\.id), ["yd-links", "yd-train"])
-        XCTAssertEqual(card.state.details[0].notes.map(\.text), ["Started."])
-        await card.toggleDetails("yd-links")
-        XCTAssertEqual(card.state.details.map(\.expanded), [true, false])
+        XCTAssertEqual(card.state.activity.map(\.text), ["Started."])
+        card.show(.activity)
+        XCTAssertEqual(card.state.sheet, .activity)
 
-        // The bead moves on and the yard says so: the card reads again,
-        // and the open row shows the stage and notes of that read.
+        // The bead moves on and the yard says so: the card reads again, and the
+        // open sheet shows the stage and the notes of that read, the newest
+        // first.
         followed.beads["yd-links"] = Bead(
             id: "yd-links", title: "Move the links", body: "Move them.", stage: "review",
             notes: [started, BeadNote(seq: 2, kind: "note", author: "reviewer", text: "Looks right.", at: "2026-10-08T10:00:00Z")],
             asks: [ask]
         )
         followed.event(Event(seq: 152, kind: "stage", bead: "yd-links"))
-        let fresh = await waitFor("the card read again", state: { card.state }) { $0.details.first?.notes.count == 2 }
+        let fresh = await waitFor("the card read again", state: { card.state }) { $0.activity.count == 2 }
         XCTAssertEqual(fresh.details.map(\.id), ["yd-links", "yd-train"])
         XCTAssertEqual(fresh.details[0].stage, "review")
-        XCTAssertEqual(fresh.details[0].notes.map(\.text), ["Started.", "Looks right."])
-        XCTAssertEqual(fresh.details.map(\.expanded), [true, false], "an open row stays open across the read")
-        XCTAssertEqual(followed.beadAsked, ["yd-links", "yd-links"], "two reads of the card, none for its row or the other bead")
+        XCTAssertEqual(fresh.activity.map(\.text), ["Looks right.", "Started."])
+        XCTAssertEqual(fresh.sheet, .activity, "an open sheet stays open across the read")
+        XCTAssertEqual(followed.beadAsked, ["yd-links", "yd-links"], "two reads of the card, none for its sheets or the other bead")
     }
 
     func testAskingAboutTheCardOpensTheCoordinatorsConversationWithTheBeadFirst() async {
@@ -1926,7 +2019,7 @@ final class DecisionModelTests: XCTestCase {
         XCTAssertEqual(one.options.map(\.recommended), [true, false, false])
         XCTAssertEqual(one.chosen, 0, "the default preselects nothing, and neither does the recommendation")
         XCTAssertNil(one.taken)
-        XCTAssertEqual(one.why, "a late train is the first thing to see")
+        XCTAssertEqual(one.options.map(\.why), ["a late train is the first thing to see", "", ""])
         card.leave()
 
         // Several picks: every option the yard takes, in card order.
@@ -1949,6 +2042,41 @@ final class DecisionModelTests: XCTestCase {
         XCTAssertNil(dropped.defaultLine)
         XCTAssertEqual(dropped.options.map(\.defaulted), [false, false, false])
         XCTAssertEqual(dropped.options.map(\.recommended), [true, false, false], "the recommendation is as it was")
+    }
+
+    // The why of a recommendation stands on the recommended option alone, under
+    // its own row (the desktop's lever); a recommendation no option holds has a
+    // line of its own past the options, `recommended: <why>` or the word alone,
+    // where there are options to stand past; and no recommendation says no why.
+    func testTheWhyStandsOnTheRecommendedOptionAloneAndARecommendationNoOptionHoldsHasALineOfItsOwn() async {
+        let options = [AskOption(label: "Red"), AskOption(label: "Amber"), AskOption(label: "You decide")]
+        // (the ask's `recommend` and `why`, its options, what each option's why
+        // and the line past the options are)
+        let table: [(recommend: Int64, why: String, options: [AskOption], whys: [String], line: String?)] = [
+            (2, "late is not broken", options, ["", "late is not broken", ""], nil),
+            (2, "", options, ["", "", ""], nil),
+            (5, "the options held none of it", options, ["", "", ""], "recommended: the options held none of it"),
+            (5, "", options, ["", "", ""], "recommended"),
+            (0, "a why with nothing recommended", options, ["", "", ""], nil),
+            (1, "words alone have no list to stand past", [], [], nil),
+        ]
+        let (_, nav, card, _) = defaultYard(beads: [
+            Bead(id: "yd-rec", title: "Recommend", stage: "new", asks: table.enumerated().map { index, row in
+                BeadAsk(ask: Int64(index + 1), question: "Which?", options: row.options, recommend: row.recommend, why: row.why)
+            }),
+        ])
+        for (index, row) in table.enumerated() {
+            let state = await shown(card, nav, "yd-rec", Int64(index + 1))
+            XCTAssertEqual(state.options.map(\.why), row.whys, "ask \(index + 1)")
+            XCTAssertEqual(state.recommendedLine, row.line, "ask \(index + 1)")
+            XCTAssertEqual(
+                state.options.map(\.recommended), (1...3).map { Int64($0) == row.recommend }.prefix(row.options.count).map { $0 },
+                "ask \(index + 1): the mark is as it was"
+            )
+            card.leave()
+        }
+        XCTAssertEqual(recommendedLine(why: ""), "recommended")
+        XCTAssertEqual(recommendedLine(why: "because"), "recommended: because")
     }
 
     // A card the yard took says so with the time it was taken, offers Change,
@@ -2264,7 +2392,7 @@ final class DecisionModelTests: XCTestCase {
         let state = list.state
         // The waits: the plain ask and the one whose default has no time. The
         // count is theirs alone: it is what it was before any default.
-        XCTAssertEqual(state.open.map(\.ask), [3, 15])
+        XCTAssertEqual(state.open.map(\.ask), [15, 3], "newest first: yd-odd asked after yd-links")
         XCTAssertEqual(state.open.count, 2)
         // Soonest first, whatever the order the yard lists them in; the time
         // at the right is today's clock, and the day with it for another.
@@ -2290,13 +2418,43 @@ final class DecisionModelTests: XCTestCase {
         )
         await list.readLabels()
         XCTAssertEqual(followed.beadAsked.count, 3, "an ask whose labels are read is not read again")
-        XCTAssertEqual(list.state.open.map(\.ask), [3, 15], "reading labels counts nothing")
+        XCTAssertEqual(list.state.open.map(\.ask), [15, 3], "reading labels counts nothing")
 
         // A row opens its card, as a card of the list does.
         list.open(list.state.defaulted[1])
         XCTAssertEqual(nav.decidePath, [DecisionRoute(yard: "laptop", bead: "yd-find", ask: 6)])
         list.open(list.state.defaulting[0])
         XCTAssertEqual(nav.decidePath.last, DecisionRoute(yard: "laptop", bead: "yd-find", ask: 13))
+    }
+
+    // The list stands the asks that wait as the desktop's Decide column does:
+    // the beads newest first by their newest ask, and each bead's own asks in
+    // the order they were asked, so that a bead still opens on its first card.
+    // The yard serves them oldest first, the board keeps that order for what
+    // counts and tells of them, and an ask that names a default is no wait, so
+    // it takes no part in the order.
+    func testTheListStandsTheBeadsNewestFirstAndEachBeadsAsksInTheOrderTheyWereAsked() async {
+        func ask(_ bead: String, _ number: Int64) -> OpenAsk {
+            OpenAsk(bead: bead, beadTitle: bead, ask: number, question: "Question \(number)?", asker: "yardmaster", since: "2026-10-08T09:30:00Z")
+        }
+        // As served: a1, b4, a2, c7, b5, and the last of all is no wait.
+        let open = [
+            ask("yd-a", 1), ask("yd-b", 4), ask("yd-a", 2), ask("yd-c", 7), ask("yd-b", 5),
+            OpenAsk(
+                bead: "yd-q", beadTitle: "yd-q", ask: 9, question: "Quiet?", asker: "yardmaster",
+                since: "2026-10-08T09:30:00Z", default: [1], defaultAt: "2026-10-09T09:15:00Z"
+            ),
+        ]
+        var board = Board(me: "jo", head: 151)
+        board.open = open
+        XCTAssertEqual(board.waitingAsks.map(\.ask), [1, 4, 2, 7, 5], "the board keeps the order the yard serves")
+        XCTAssertEqual(decideOrder(board.waitingAsks).map(\.ask), [4, 5, 7, 1, 2])
+        XCTAssertEqual(decideOrder([]), [])
+
+        let (_, _, _, list) = defaultYard(open: open)
+        let state = list.state
+        XCTAssertEqual(state.open.map { "\($0.bead) \($0.ask)" }, ["yd-b 4", "yd-b 5", "yd-c 7", "yd-a 1", "yd-a 2"])
+        XCTAssertEqual(state.defaulting.map(\.ask), [9], "the ask with a default stands in its own group")
     }
 
     // An older yard sends none of the fields: its list is the cards and the

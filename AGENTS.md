@@ -71,6 +71,19 @@ Under `Footplate/`:
   runs it, and an approval or a pick says how many it drew as `shown`, which
   the yard holds it to; the count is taken from the rows drawn, at the press,
   and never read again after the unlock.
+  `DecisionsModel` stands the asks that wait as the desktop's Decide column
+  does (`decideOrder`): the beads newest first by their newest ask, each
+  bead's asks in the order they were asked; `Board.open` keeps the yard's
+  order for the counts and the notifications. A card says over its question
+  which ask it is (`askLine`), and its recommended option says why under its
+  own row (`Choice.why`; `recommendedLine` where no option holds the
+  recommendation). A card's bead opens in two sheets, one `DecisionSheet`
+  value of `DecisionModel` (a button, or a chip in the context, sets it; `open`
+  and `leave` clear it): About, the description whole and a page for each bead
+  the ask is about, read once by `readAbout`, and Activity, the own bead's
+  notes newest first (`activityNotes`, the desktop's `feed_order`); a button is
+  left out where its sheet would be empty (`DecisionState.hasAbout`,
+  `.activity`).
   `PairingSitting` holds the types and words
   of the QR screen of a pairing an approval opened (the door a pairing card
   says, the minutes left, why none is shown), and `DecisionModel` holds that
@@ -78,7 +91,7 @@ Under `Footplate/`:
   overview, a line's route map and a bead's card with the bead's
   details (the pictures of its notes among them, for the Media grid) and its web view link. The conversation's pictures (`Images` shrinks one for a letter,
   `Pictures` keeps the ones shown, by hash; `NotePictures` asks for the ones a
-  bead's notes carry, for the bead card and a decision's details), its other
+  bead's notes carry, for the bead card and a decision's sheets), its other
   files (`Files`: a row's words and size, the name a saved file goes under, and
   the file `ConversationModel.saveFile` writes as `<hash>/<name>` under
   `tmp/saves`, which the app empties at launch, for the Files dialog to
@@ -90,7 +103,8 @@ Under `Footplate/`:
   `ConversationModel` also holds the composer's dictation: the microphone's
   gate, a recording's state machine and the words it writes into the draft,
   over the `Speech/` seam.
-- `UI/`: SwiftUI screens (Pair, Sign in, Crew, Decide, Decision,
+- `UI/`: SwiftUI screens (Pair, Sign in, Crew, Decide, Decision and its
+  About and Activity sheets (`DecisionSheets`),
   Conversation, and the Lines place's Lines, Route map, Bead card and
   Media, the grid of a bead's note pictures with its full-size pager),
   the tabs (`YardTabs`, and `DemoTabs` with the demo's banner) and the

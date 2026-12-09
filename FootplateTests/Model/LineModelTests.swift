@@ -700,6 +700,35 @@ final class LineModelTests: XCTestCase {
             BlobRef(hash: goneHash, kind: "image/jpeg", bytes: 70, name: "gone.jpg"),
         ])
         XCTAssertEqual(media([newestWithPicture, newest, newer, older]).map(\.id), [3, 1, 2, 0])
+        // A decision's Activity stands the same notes the other way, as the
+        // desktop's `feed_order` does: newest first by when each was written
+        // (not by seq), notes of one time as the yard served them, and a note
+        // whose time cannot be read last.
+        func feed(_ notes: [BeadNote]) -> [String] {
+            activityNotes(
+                Bead(id: "yd-train", notes: notes),
+                now: parseInstant("2026-10-08T10:11:00Z")!, zone: TimeZone(secondsFromGMT: 0)!
+            ).map(\.text)
+        }
+        let tied = BeadNote(seq: 3, author: "builder", text: "Tied.", at: "2026-10-08T09:46:00Z")
+        let backdated = BeadNote(seq: 9, author: "builder", text: "Backdated.", at: "2026-10-07T08:00:00Z")
+        let timeless = BeadNote(seq: 1, author: "builder", text: "Timeless.", at: "garbled")
+        XCTAssertEqual(feed([older, newer, newest]), ["One more.", "Two shots and a page.", "A shot."])
+        XCTAssertEqual(feed([newer, tied]), ["Two shots and a page.", "Tied."], "notes of one time keep the order served")
+        XCTAssertEqual(feed([tied, newer]), ["Tied.", "Two shots and a page."])
+        XCTAssertEqual(feed([older, backdated]), ["A shot.", "Backdated."], "by the time written, whatever the seq")
+        XCTAssertEqual(feed([timeless, older, newer]), ["Two shots and a page.", "A shot.", "Timeless."], "no readable time stands last")
+        XCTAssertEqual(feed([BeadNote(seq: 2, text: "One", at: ""), BeadNote(seq: 1, text: "Two", at: "")]), ["One", "Two"])
+        XCTAssertEqual(feed([]), [])
+        // The notes keep what the bead card draws of them: the pictures and
+        // the rest of the files by name, and the time as the card says it.
+        let drawn = activityNotes(
+            Bead(id: "yd-train", notes: [older, newer]),
+            now: parseInstant("2026-10-08T10:11:00Z")!, zone: TimeZone(secondsFromGMT: 0)!
+        )
+        XCTAssertEqual(drawn.map(\.at), ["09:46", "7 Oct"])
+        XCTAssertEqual(drawn[0].images.map(\.name), ["shot.png", "gone.jpg"])
+        XCTAssertEqual(drawn[0].files, ["report.html"])
         XCTAssertEqual(media([BeadNote(seq: 1, author: "mckean", text: "Words.")]), [])
         XCTAssertEqual(media([BeadNote(seq: 1, author: "mckean", text: "A page.", files: [page])]), [])
         XCTAssertEqual(
