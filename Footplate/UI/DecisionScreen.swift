@@ -24,6 +24,12 @@ import UIKit
 // A pairing card says, under its weight, the door its approval crosses;
 // once approved, the QR screen of its pairing stands in the card's place
 // until the person leaves.
+// A card that carries follow-on commands draws each whole, numbered in the
+// order they run, with what it does and what it weighs: under a run card's
+// command after `then, on approval:`, and on a question under the option
+// whose pick runs it. The invisible characters of those lines are marked as a
+// run card's command is. An approval that answers what they did keeps the
+// card, which says in place of its buttons how many ran and how many wait.
 // An ask that names a default is no wait: its card says under the options
 // what the yard takes and when, and marks that option `default` quietly beside
 // `recommended`; the list draws it in a quiet group of rows under the cards.
@@ -234,6 +240,12 @@ struct DecisionScreen: View {
                     ApprovedPairingView(screen: pairing) {
                         Task { await model.endPairing() }
                     }
+                    if let done = state.done {
+                        Text(done)
+                            .themeType(.label)
+                            .foregroundStyle(ThemeColor.textPrimary.color)
+                            .padding(.top, 8)
+                    }
                 } else if state.read {
                     card(state)
                 }
@@ -305,6 +317,19 @@ struct DecisionScreen: View {
                 markedText(markedSpans(of: name), base: .textPrimary)
                     .themeType(.code)
             }
+        }
+        // What runs after the command once it is approved, each whole: the
+        // person approves them with it, and the yard holds the approval to
+        // how many were drawn here.
+        let below = state.followsBelowCommand
+        if !below.isEmpty {
+            Text("then, on approval:")
+                .themeType(.label)
+                .foregroundStyle(ThemeColor.textSecondary.color)
+                .padding(.top, 8)
+                .accessibilityAddTraits(.isHeader)
+            followRows(below)
+                .padding(.bottom, 8)
         }
         // A card the yard took by default shows its options only once Change
         // opens them, under its line.
@@ -653,11 +678,58 @@ struct DecisionScreen: View {
                 }
                 .buttonStyle(.plain)
                 .disabled(!enabled)
+                // What this option's pick runs after it stands under it, as a
+                // run card's follow-ons are drawn, in line with its words.
+                let under = state.follows(under: option.number)
+                if !under.isEmpty {
+                    followRows(under)
+                        .padding(.leading, enabled ? 60 : 0)
+                        .padding(.top, 4)
+                        .padding(.bottom, 8)
+                }
             }
             if !state.why.isEmpty {
                 Text(state.why)
                     .themeType(.body)
                     .foregroundStyle(ThemeColor.textSecondary.color)
+            }
+        }
+    }
+
+    /// Follow-on commands, each numbered, with "When option N is picked:"
+    /// where it names an option, the command whole in code type, what it does
+    /// and what it weighs. The yard's bytes: an invisible character in any
+    /// line shows as its mark, as in the command of the run card above them.
+    private func followRows(_ rows: [FollowRow]) -> some View {
+        VStack(alignment: .leading, spacing: 8) {
+            ForEach(rows, id: \.number) { row in
+                HStack(alignment: .firstTextBaseline, spacing: 8) {
+                    Text("\(row.number).")
+                        .themeType(.code)
+                        .foregroundStyle(ThemeColor.textSecondary.color)
+                    VStack(alignment: .leading, spacing: 4) {
+                        if row.option > 0 {
+                            Text("When option \(row.option) is picked:")
+                                .themeType(.meta)
+                                .foregroundStyle(ThemeColor.textSecondary.color)
+                        }
+                        markedText(markedSpans(of: row.command), base: .textPrimary)
+                            .themeType(.code)
+                        ForEach(Array(row.does.enumerated()), id: \.offset) { _, line in
+                            markedText(markedSpans(of: line), base: .textSecondary)
+                                .themeType(.body)
+                        }
+                        ForEach(Array(row.weighty.enumerated()), id: \.offset) { _, line in
+                            markedText(markedSpans(of: line), base: .textPrimary)
+                                .themeType(.label)
+                        }
+                    }
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                }
+                // One command, read as one: its number, the command, what it
+                // does and what it weighs.
+                .accessibilityElement(children: .combine)
+                .accessibilityIdentifier("follow/\(row.number)")
             }
         }
     }

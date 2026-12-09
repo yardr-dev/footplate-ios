@@ -203,6 +203,40 @@ extension Pairing: CustomStringConvertible, CustomDebugStringConvertible, Custom
     }
 }
 
+/// What an approval says of the follow-ons that went with it (`follows` of
+/// docs/api.md's `ApproveAsk`), there on a card that carried any: how many
+/// ran after the card's own command, the asks that still wait, each now a
+/// card of its own, and why the first of them was refused, in the yard's
+/// words. What the ones that ran answered is not read: the card showed each
+/// command whole before it was approved.
+struct FollowsRan: Equatable, Sendable {
+    var ran: Int = 0
+    var wait: [Int64] = []
+    var refused: String = ""
+}
+
+extension FollowsRan {
+    /// The `follows` of an approval's `result`, or nil where it holds none:
+    /// a card with no follow-ons answers none.
+    init?(result: [String: Any]?) {
+        guard let wire = result?["follows"] as? [String: Any] else { return nil }
+        self.init(
+            ran: (wire["ran"] as? [Any])?.count ?? 0,
+            wait: (wire["wait"] as? [Any])?.compactMap { ($0 as? NSNumber)?.int64Value } ?? [],
+            refused: wire["refused"] as? String ?? ""
+        )
+    }
+}
+
+/// What an approval answers, all of it: the pairing a `user device pair`
+/// card opened, which the yard answers once and reads back to no one, and
+/// what the card's follow-ons did. Each is nil where the answer holds none.
+/// The pairing prints as `Pairing` prints it, with no code and no QR.
+struct Approved: Equatable, Sendable {
+    var pairing: Pairing? = nil
+    var follows: FollowsRan? = nil
+}
+
 /// What signing in at the edge answers: the session token, the account
 /// it signed in as, and the account's handle, which the edge names its
 /// own yard by (empty where the answer holds none).
@@ -386,6 +420,28 @@ struct Run: Equatable, Sendable {
     var files: [RunFile] = []
 }
 
+/// One command that follows a card's own: a run ask the yard filed to follow
+/// its lead (`yardr bead ask --follows`), approved in the same call as the
+/// lead, or run by the pick of the option it names. While its lead waits it
+/// stands in `follows` beside `run` and is no card of its own; once the lead
+/// is answered, one still open is a card of its own and carries no `follows`.
+/// Its `does` lines are read, unlike the lead's, since a card draws them
+/// under the command.
+struct Follow: Equatable, Sendable {
+    /// The follow-on's own ask number.
+    var ask: Int64 = 0
+    /// Under a question, the option whose pick runs it; 0 under a run ask,
+    /// where the yard leaves it out.
+    var option: Int64 = 0
+    /// The command whole, as it is typed in a terminal: never cut.
+    var command: String = ""
+    var argv: [String] = []
+    /// What the command changes, in the yard's own lines.
+    var does: [String] = []
+    /// Its own weight, one entry a class; empty on a routine command.
+    var weight: [AskWeight] = []
+}
+
 /// One open question addressed to the user, as the queue lists it.
 struct OpenAsk: Equatable, Sendable {
     var bead: String
@@ -399,8 +455,13 @@ struct OpenAsk: Equatable, Sendable {
     var secret: Secret? = nil
     var run: Run? = nil
     var identity: Identity? = nil
-    /// One entry a class; empty on a routine card.
+    /// One entry a class; empty on a routine card. While the card waits it
+    /// holds every class of its `follows` too.
     var weight: [AskWeight] = []
+    /// The commands that follow the card's own, in the order they run: a run
+    /// ask's, or those of an option of a question, each naming its option.
+    /// Empty on a card that carries none, and on a yard from before them.
+    var follows: [Follow] = []
     /// The options, in card order, the yard takes if nobody answers by
     /// `defaultAt`, while it will take them. Absent on an ask that names none
     /// and on one whose default the yard dropped, which is a plain wait.
@@ -497,6 +558,9 @@ struct BeadAsk: Equatable, Sendable {
     var run: Run? = nil
     var identity: Identity? = nil
     var weight: [AskWeight] = []
+    /// The commands that follow the card's own while it waits, as `OpenAsk`
+    /// has them; empty once the ask is answered.
+    var follows: [Follow] = []
     /// Every option picked, in card order, where there are two or more
     /// (`option` is the first); absent for one pick and for no answer.
     var picks: [Int64] = []
@@ -1009,9 +1073,22 @@ extension Run: Codable {
     }
 }
 
+extension Follow: Codable {
+    enum CodingKeys: String, CodingKey { case ask, option, command, argv, does, weight }
+    init(from decoder: Decoder) throws {
+        let box = try decoder.container(keyedBy: CodingKeys.self)
+        ask = box.int64(.ask)
+        option = box.int64(.option)
+        command = box.string(.command)
+        argv = box.list(.argv, of: String.self)
+        does = box.list(.does, of: String.self)
+        weight = box.list(.weight, of: AskWeight.self)
+    }
+}
+
 extension OpenAsk: Codable {
     enum CodingKeys: String, CodingKey {
-        case bead, topic, ask, question, asker, since, secret, run, identity, weight
+        case bead, topic, ask, question, asker, since, secret, run, identity, weight, follows
         case `default`
         case beadTitle = "bead_title"
         case defaultAt = "default_at"
@@ -1029,6 +1106,7 @@ extension OpenAsk: Codable {
         run = box.optional(.run, of: Run.self)
         identity = box.optional(.identity, of: Identity.self)
         weight = box.list(.weight, of: AskWeight.self)
+        follows = box.list(.follows, of: Follow.self)
         `default` = box.list(.default, of: Int64.self)
         defaultAt = box.string(.defaultAt)
     }
@@ -1104,7 +1182,7 @@ extension AboutBead: Codable {
 
 extension BeadAsk: Codable {
     enum CodingKeys: String, CodingKey {
-        case ask, to, asker, since, question, context, options, recommend, why, about, state, option, words, secret, run, identity, weight, picks
+        case ask, to, asker, since, question, context, options, recommend, why, about, state, option, words, secret, run, identity, weight, follows, picks
         case `default`
         case defaultAt = "default_at"
         case byDefault = "by_default"
@@ -1129,6 +1207,7 @@ extension BeadAsk: Codable {
         run = box.optional(.run, of: Run.self)
         identity = box.optional(.identity, of: Identity.self)
         weight = box.list(.weight, of: AskWeight.self)
+        follows = box.list(.follows, of: Follow.self)
         picks = box.list(.picks, of: Int64.self)
         `default` = box.list(.default, of: Int64.self)
         defaultAt = box.string(.defaultAt)

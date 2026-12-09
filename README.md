@@ -113,6 +113,18 @@ Later and Decline, which opens the coordinator's conversation with the bead's
 id first in its draft. A run card shows the command, its description and each
 file it carries, each opened whole.
 
+A card may carry follow-on commands: run asks the yard filed to follow it, which
+run with it, in order. The card draws each under its own, after `then, on
+approval:`, numbered in the order they run, the command whole with what it does
+and, where it is weighty, its weight (the card's own weight holds theirs, so a
+pick of a question whose option carries a weighty one passes the unlock first).
+On a question each stands under the option whose pick runs it, as `When option 1
+is picked:`. An approval or a pick tells the yard how many it drew, and the yard
+refuses one that did not draw them all, in its own words, which the card shows
+as it shows any refusal. After an approval the card stays and says how many ran
+after it and how many wait, `Ran it, then 2 more` or `Ran it; 2 wait:` with the
+yard's reason; the ones that wait are cards of their own in the Decide list.
+
 An ask may name a default and a time: if nobody answers by then, the yard takes
 that option as its own answer, and the agent that asked goes on with it. Such
 an ask is no wait. It is not a card among the ones that wait, it is in no count

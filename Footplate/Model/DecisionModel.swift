@@ -34,6 +34,18 @@ private func refusalWords(_ error: ApiError) -> String { words(error) }
 // already sent. The sentences an older yard still sends (`does`, `back`)
 // and a depot pack's plan are read by no card. Approving it is the run
 // card's, and a strong one is refused from a device by the yard, not here.
+// A card may carry follow-on commands (`follows`: run asks the yard filed to
+// follow it, which run with it): each is drawn whole and numbered, in the
+// order they run, with what it does and what it weighs, below a run card's
+// command or under the option of a question whose pick runs it. An approval
+// or a pick says how many were drawn (`shown`), which the yard holds it to:
+// it refuses a card whose commands were not all shown, in its own words,
+// drawn as any other refusal. The count is read where the person presses,
+// from what the card draws, and kept through the unlock, never read again
+// after it. An approval whose answer says what the follow-ons did keeps the
+// card, which says so in its done line, `Ran it, then 2 more; 1 wait: <why>`;
+// the ones that wait are cards of their own. Any other approval, and every
+// pick, leaves.
 // A `user device pair` card says the door its approval crosses under its
 // weight, sealed or plain, before the approval is sent; approving it
 // answers the pairing it opened, once, and the card gives way to its QR
@@ -225,6 +237,34 @@ struct PackText: Equatable, Identifiable, Sendable {
     }
 }
 
+/// One of a card's follow-on commands as the screen draws it.
+struct FollowRow: Equatable, Sendable {
+    /// Its place among the card's follow-ons, from 1, in the order they run.
+    var number: Int
+    /// The option whose pick runs it; 0 under a run ask.
+    var option: Int64
+    /// The command whole, as typed in a terminal: never cut.
+    var command: String
+    /// What it changes, in the yard's own lines.
+    var does: [String]
+    /// A line for each class of its own weight, as the card's weighty lines.
+    var weighty: [String]
+}
+
+/// A card's follow-ons as rows, numbered as the yard sent them, which is the
+/// order they run.
+func followRows(_ follows: [Follow]) -> [FollowRow] {
+    follows.enumerated().map { index, follow in
+        FollowRow(
+            number: index + 1,
+            option: follow.option,
+            command: follow.command.isEmpty ? follow.argv.joined(separator: " ") : follow.command,
+            does: follow.does,
+            weighty: follow.weight.map(weightLine)
+        )
+    }
+}
+
 struct DecisionState: Equatable, Sendable {
     /// The bead was read: the card can be drawn.
     var read: Bool = false
@@ -261,6 +301,11 @@ struct DecisionState: Equatable, Sendable {
     /// What a card the edge cannot approve proposes, line by line: a run's
     /// command whole and its help line.
     var proposes: [String] = []
+    /// The commands that follow the card's own, whole and numbered in the
+    /// order they run: drawn below a run card's command, and on a question
+    /// under the option whose pick runs each. Their count is what an approval
+    /// or a pick says it showed.
+    var follows: [FollowRow] = []
     /// The name of each file the ask carries (`run.files`), in the yard's
     /// order: a row of the card each, which a tap opens by its place here.
     /// A name may stand twice; empty on a card that carries none.
@@ -307,6 +352,22 @@ struct DecisionState: Equatable, Sendable {
     var done: String? = nil
     /// Why the card was not read or a call did not go.
     var error: String? = nil
+}
+
+extension DecisionState {
+    /// The follow-ons drawn under option `number` of a question: the ones its
+    /// pick runs.
+    func follows(under number: Int64) -> [FollowRow] {
+        follows.filter { $0.option == number }
+    }
+
+    /// The follow-ons drawn below the card's command: all of a run card's, and
+    /// on a question the ones that name no option the card has, so that every
+    /// follow-on is drawn once, wherever it stands, and the count an approval
+    /// or a pick says it showed is the count drawn.
+    var followsBelowCommand: [FollowRow] {
+        follows.filter { row in !options.contains { $0.number == row.option } }
+    }
 }
 
 @MainActor
@@ -364,10 +425,18 @@ final class DecisionModel {
     private var sitting: Sitting? = nil
     /// Drops the pairing at its time. Holds the instant and no code.
     private var expiry: Task<Void, Never>? = nil
+    /// What an approval said of the card's follow-ons, standing in the card's
+    /// done line until the card is left or another opens.
+    private var ran: Ran? = nil
 
     private struct Sitting {
         var target: ScreenRef
         var screen: PairingScreen
+    }
+
+    private struct Ran {
+        var target: ScreenRef
+        var line: String
     }
 
     private let mailroom: Mailroom
@@ -435,6 +504,9 @@ final class DecisionModel {
                     ? became(decided, now: now(), zone: zone())
                     : nil
             }
+        // What the approval said of the follow-ons is what became of the ask,
+        // said at once and before the history says it was answered.
+        let said = ran.flatMap { $0.target == screen() ? $0.line : nil }
         let approvable = approvable(ask)
         let sealed = isSealed(yard)
         let givable = givable(ask, sealed: sealed)
@@ -475,6 +547,7 @@ final class DecisionModel {
             chosen: chosen,
             words: wordsText,
             proposes: proposes(ask),
+            follows: followRows(followsOf(board: board, bead: bead, askNumber: openedAsk, ask: ask)),
             files: files.map(\.name),
             text: shownText.flatMap { files.indices.contains($0) ? PackText(files[$0]) : nil },
             approvable: approvable,
@@ -491,7 +564,7 @@ final class DecisionModel {
             declining: declining,
             declineWords: declineWordsText,
             sending: sending,
-            done: done,
+            done: said ?? done,
             error: errorText
         )
     }
@@ -505,6 +578,7 @@ final class DecisionModel {
         readTask?.cancel()
         if !same {
             dropSitting()
+            ran = nil
             openedYard = yard
             openedBead = bead
             openedAsk = ask
@@ -553,6 +627,7 @@ final class DecisionModel {
         answered = nil
         unlocking = nil
         shownText = nil
+        ran = nil
         dropSitting()
         // A read finishing off-screen is discarded. Shut its empty row
         // so reopening the card offers a fresh tap instead of a blank one.
@@ -672,10 +747,13 @@ final class DecisionModel {
 
     /// Pick: straight to the yard where the pick passes no gate; else
     /// the unlock is asked first, or the ask's number typed back is
-    /// checked, and only then is the pick sent with `weighed`.
+    /// checked, and only then is the pick sent with `weighed`. It says how
+    /// many follow-on commands the card draws, taken here and kept through
+    /// the unlock.
     func pick() async {
         guard let screen = screen(), let ask = readAsk else { return }
         if sending || unlocking != nil { return }
+        let shown = shownCount(screen, ask)
         // A card the yard took by default is picked from its open Change,
         // and from no card whose bead is closed.
         if ask.takenByDefault, !changing || readClosed || refusedClosed { return }
@@ -692,32 +770,35 @@ final class DecisionModel {
         // an answer, not a pick, so it needs words but no weight gate.
         if ask.options.isEmpty {
             if wordsText.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty { return }
-            await send(target: screen, weighed: false)
+            await send(target: screen, weighed: false, shown: shown)
             return
         }
         if chosen == 0 { return }
         let board = mailroom.boards[screen.yard]
         let weight = weightOf(board: board, bead: screen.bead, askNumber: screen.ask, ask: ask)
         if !needsGate(weight: weight, identity: ask.identity, options: ask.options, option: chosen) {
-            await send(target: screen, weighed: false)
+            await send(target: screen, weighed: false, shown: shown)
             return
         }
         let label = ask.options.indices.contains(Int(chosen - 1)) ? ask.options[Int(chosen - 1)].label : ""
         await passingTheGate(screen, ask: ask, reason: pickReason(option: label, yard: title(screen.yard))) {
-            await send(target: screen, weighed: true)
+            await send(target: screen, weighed: true, shown: shown)
         }
     }
 
     /// Approve: a run ask, always behind the gate, with `weighed`. Where
     /// the phone has no screen lock the ask's number typed back stands for
-    /// the unlock, as a pick's.
+    /// the unlock, as a pick's. It says how many follow-on commands the card
+    /// draws, as a pick does.
     func approve() async {
         guard let screen = screen(), let ask = readAsk else { return }
-        // A pairing's QR screen stands where the card was: what it opened
-        // is approved already, and a second approval would be refused.
-        if sending || unlocking != nil || sitting != nil || !approvable(ask) { return }
+        // A pairing's QR screen stands where the card was, and so does what
+        // the follow-ons did: what they went with is approved already, and a
+        // second approval would be refused.
+        if sending || unlocking != nil || sitting != nil || ran != nil || !approvable(ask) { return }
+        let shown = shownCount(screen, ask)
         await passingTheGate(screen, ask: ask, reason: approveReason(what: approvalOf(ask), yard: title(screen.yard))) {
-            await sendApproval(target: screen, ask: ask)
+            await sendApproval(target: screen, ask: ask, shown: shown)
         }
     }
 
@@ -866,20 +947,21 @@ final class DecisionModel {
         }
     }
 
-    private func send(target: ScreenRef, weighed: Bool) async {
+    private func send(target: ScreenRef, weighed: Bool, shown: Int) async {
         let option = chosen
         let words = wordsText.trimmingCharacters(in: .whitespacesAndNewlines)
         await answerCall(target: target, failed: "Not answered") { followed in
-            try await followed.answer(bead: target.bead, ask: target.ask, option: option, words: words, weighed: weighed)
+            try await followed.answer(bead: target.bead, ask: target.ask, option: option, words: words, weighed: weighed, shown: shown)
         }
     }
 
-    private func sendApproval(target: ScreenRef, ask: BeadAsk) async {
+    private func sendApproval(target: ScreenRef, ask: BeadAsk, shown: Int) async {
         guard let run = ask.run else { return }
         // A pairing card's approval answers the pairing it opened, and the
-        // card gives way to its QR screen; any other leaves.
+        // card gives way to its QR screen; one that answers what its
+        // follow-ons did stays to say it; any other leaves.
         await answerCall(target: target, failed: "Not approved", isApproval: true, approving: run) { followed in
-            try await followed.approve(bead: target.bead, ask: target.ask, weighed: true)
+            try await followed.approve(bead: target.bead, ask: target.ask, weighed: true, shown: shown)
         }
     }
 
@@ -907,10 +989,11 @@ final class DecisionModel {
     /// where the card is a pairing card, or the yard answered a pairing of
     /// any card (its code is shown to this call alone, so a screen that
     /// dropped it would lose it), what it answers, or the lack of it,
-    /// takes the card's place as its QR screen and the card stays; any
-    /// other answered card leaves. An answer that arrives after the card
-    /// left the screen is dropped with it.
-    private func answerCall(target: ScreenRef, failed: String, isApproval: Bool = false, approving run: Run?, _ body: @escaping @MainActor (any Followed) async throws -> Pairing?) async {
+    /// takes the card's place as its QR screen and the card stays. Where it
+    /// answers what the card's follow-ons did, the card stays too, and says
+    /// so in place of its buttons. Any other answered card leaves. An
+    /// answer that arrives after the card left the screen is dropped with it.
+    private func answerCall(target: ScreenRef, failed: String, isApproval: Bool = false, approving run: Run?, _ body: @escaping @MainActor (any Followed) async throws -> Approved?) async {
         guard let followed = mailroom.followed(target.yard) else { return }
         let activation = self.activation
         sending = true
@@ -918,12 +1001,17 @@ final class DecisionModel {
         if isApproval { refusal = nil }
         defer { sending = false }
         do {
-            let opened = try await body(followed)
+            let answered = try await body(followed)
             readQueue(of: target.yard, covering: target)
             guard active, self.activation == activation, screen() == target else { return }
-            if let run, opened != nil || isDevicePairRun(run) {
+            let opened = answered?.pairing
+            let keepsForPairing = run.map { opened != nil || isDevicePairRun($0) } ?? false
+            if keepsForPairing, let run {
                 seat(opened, of: run, target: target)
-            } else {
+            }
+            if let follows = answered?.follows {
+                ran = Ran(target: target, line: ranLine(follows))
+            } else if !keepsForPairing {
                 nav.closeDecision(yard: target.yard, bead: target.bead, ask: target.ask)
             }
         } catch let error as ApiError {
@@ -1182,6 +1270,15 @@ final class DecisionModel {
         ask.run != nil && !refused
     }
 
+    /// How many follow-on commands the card draws now: what an approval or
+    /// a pick says it showed. It comes from the rows `state` draws, and is
+    /// taken at the press and carried through the unlock: a count read
+    /// again at answer time would count a command filed since the card was
+    /// drawn, which the yard's refusal of a short count exists to catch.
+    private func shownCount(_ screen: ScreenRef, _ ask: BeadAsk) -> Int {
+        followsOf(board: mailroom.boards[screen.yard], bead: screen.bead, askNumber: screen.ask, ask: ask).count
+    }
+
     /// The card offers its secret's fields on the phone: it is one
     /// `offersSecrets` offers, and the yard has not refused a giving of it.
     private func givable(_ ask: BeadAsk, sealed: Bool) -> Bool {
@@ -1205,6 +1302,29 @@ private func weightOf(board: Board?, bead: String, askNumber: Int64, ask: BeadAs
     board?.open.first { $0.bead == bead && $0.ask == askNumber }?.weight
         ?? board?.decided.first { $0.bead == bead && $0.ask == askNumber }?.weight
         ?? ask.weight
+}
+
+/// The card's follow-on commands, from the same places as its weight, which
+/// holds every class of theirs: the queue's, which is read again with it,
+/// else the bead's own. The yard keeps them on a waiting card alone, so a
+/// card the queue no longer holds has the bead's, if any.
+private func followsOf(board: Board?, bead: String, askNumber: Int64, ask: BeadAsk) -> [Follow] {
+    board?.open.first { $0.bead == bead && $0.ask == askNumber }?.follows ?? ask.follows
+}
+
+/// What an approval says of the follow-ons that went with it, in a line:
+/// `Ran it, then 2 more; 1 wait: <why the first was refused>`. The ones that
+/// wait are cards of their own, which the list shows, and the yard's words
+/// say why the first of them was refused.
+func ranLine(_ follows: FollowsRan) -> String {
+    var line = "Ran it"
+    if follows.ran > 0 { line += ", then \(follows.ran) more" }
+    if !follows.wait.isEmpty {
+        line += "; \(follows.wait.count) wait"
+        let why = follows.refused.trimmingCharacters(in: .whitespacesAndNewlines)
+        if !why.isEmpty { line += ": \(why)" }
+    }
+    return line
 }
 
 /// What a card the edge cannot approve proposes, as its lines: a run's

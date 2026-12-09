@@ -249,12 +249,36 @@ final class YardClientTests: XCTestCase {
                 XCTAssertEqual(ask.about.map(\.title), ["Release train"])
                 XCTAssertEqual(ask.about.map(\.stage), ["new"])
                 // An older yard says nothing of a default or of the bead's
-                // status: no default, and an open bead.
+                // status: no default, and an open bead. Nor does a card with
+                // no follow-on command say any.
                 XCTAssertEqual(ask.default, [])
                 XCTAssertEqual(ask.defaultAt, "")
                 XCTAssertFalse(ask.byDefault)
                 XCTAssertEqual(ask.picks, [])
+                XCTAssertEqual(ask.follows, [])
                 XCTAssertEqual(bead.status, "")
+            }),
+            // A run card's follow-on commands (`follows`, beside `run`): each
+            // its ask, its command whole and its argv, what it does and its own
+            // weight, in the order they run, and under a run ask no option.
+            // The card's own weight holds every class of theirs.
+            ("Bead", #"{"bead":"yd-chain"}"#, {
+                let ask = try await laptop.bead("yd-chain").asks[0]
+                XCTAssertEqual(ask.follows.map(\.ask), [32, 33])
+                XCTAssertEqual(ask.follows.map(\.option), [0, 0])
+                XCTAssertEqual(ask.follows[0].command, "yardr group set pr-reviewers model=opus")
+                XCTAssertEqual(ask.follows[0].argv, ["group", "set", "pr-reviewers", "model=opus"])
+                XCTAssertEqual(ask.follows[0].does, ["sets the model of the group pr-reviewers to opus"])
+                XCTAssertEqual(ask.follows[0].weight, [])
+                XCTAssertEqual(ask.follows[1].weight, [AskWeight(kind: "trust", line: "widens who the yard listens to: the group pr-reviewers may call the source github")])
+                XCTAssertEqual(ask.weight.map(\.kind), ["trust"])
+            }),
+            // A question's: under the option whose pick runs it.
+            ("Bead", #"{"bead":"yd-land"}"#, {
+                let ask = try await laptop.bead("yd-land").asks[0]
+                XCTAssertEqual(ask.follows.map(\.option), [1])
+                XCTAssertEqual(ask.follows.map(\.command), ["yardr depot tidy --merged"])
+                XCTAssertEqual(ask.follows[0].does, ["removes the worktrees of landed beads"])
             }),
             // A note's files are read as a letter's are: a note without any
             // reads as ever, another keeps each file's hash, kind, size and
@@ -330,6 +354,20 @@ final class YardClientTests: XCTestCase {
             }),
             ("ApproveAsk", #"{"bead":"yd-tidy","ask":9,"actor":"jo"}"#, {
                 try await laptop.approveAsk(bead: "yd-tidy", ask: 9, actor: "jo")
+            }),
+            // A card with follow-on commands says how many the screen drew,
+            // an approval and a pick alike, and only above 0.
+            ("ApproveAsk", #"{"bead":"yd-chain","ask":31,"actor":"jo","weighed":true,"shown":2}"#, {
+                try await laptop.approveAsk(bead: "yd-chain", ask: 31, actor: "jo", weighed: true, shown: 2)
+            }),
+            ("AnswerAsk", #"{"bead":"yd-land","ask":41,"option":1,"actor":"jo","shown":1}"#, {
+                try await laptop.answerAsk(bead: "yd-land", ask: 41, option: 1, words: "", actor: "jo", shown: 1)
+            }),
+            ("AnswerAsk", #"{"bead":"yd-map","ask":7,"option":2,"words":"hal","actor":"jo","weighed":true,"shown":3}"#, {
+                try await laptop.answerAsk(bead: "yd-map", ask: 7, option: 2, words: "hal", actor: "jo", weighed: true, shown: 3)
+            }),
+            ("ApproveAsk", #"{"bead":"yd-tidy","ask":9,"actor":"jo","weighed":true}"#, {
+                try await laptop.approveAsk(bead: "yd-tidy", ask: 9, actor: "jo", weighed: true, shown: 0)
             }),
             // A pairing card's approval answers the pairing it opened, once,
             // as the call's return: the QR string as the yard made it, whole.
@@ -425,6 +463,7 @@ final class YardClientTests: XCTestCase {
         XCTAssertEqual([ask.defaultAt, ask.answeredAt], ["2026-10-08T09:30:00Z", "2026-10-08T09:45:00Z"])
         XCTAssertTrue(ask.byDefault)
         XCTAssertTrue(ask.takenByDefault)
+        try checkFollowOnIsReadFromTheQueueAndWhatIsMissingReadsAsNothing()
     }
 
     // The open asks are read alone, and the whole queue only from a yard
@@ -442,9 +481,11 @@ final class YardClientTests: XCTestCase {
         XCTAssertEqual(fake.allRequests.map(\.path), [path, "/user/call/UserAsks"])
         XCTAssertNil(current.decided)
         XCTAssertEqual(current.open, whole.open, "open cards match a full read")
+        try await checkCardWithFollowOnsAndItsApprovalAreReadAsYardrServesThem()
 
         // An old yard, which remembers nothing between reads: each read is
         // the small refusal and then the whole queue, applied whole.
+        let beforeFallback = fake.allRequests.count
         fake.setAlways(yard: "laptop", path: path) { .refused("no such method UserOpenAsks") }
         for _ in 0..<2 {
             let old = try await laptop.userOpenAsks(name: "jo")
@@ -453,10 +494,10 @@ final class YardClientTests: XCTestCase {
             XCTAssertEqual(old.decided?.map(\.state), ["declined"])
         }
         XCTAssertEqual(
-            fake.allRequests.dropFirst(2).map(\.path),
+            fake.allRequests.dropFirst(beforeFallback).map(\.path),
             [path, "/user/call/UserAsks", path, "/user/call/UserAsks"]
         )
-        for request in fake.allRequests.dropFirst(2) {
+        for request in fake.allRequests.dropFirst(beforeFallback) {
             assertBody(request, #"{"name":"jo"}"#)
         }
 
@@ -506,6 +547,116 @@ final class YardClientTests: XCTestCase {
         XCTAssertEqual(bare?.code, "K7QM-2XPD")
         XCTAssertEqual(bare?.user, "")
         XCTAssertEqual(bare?.expires, parseInstant("2026-10-08T09:30:00.250Z"))
+        try await checkAnApprovalAnswersWhatItsFollowOnsDid(laptop: f.laptop)
+    }
+
+    // A card's follow-on commands are read from the queue's rows as from the
+    // bead's: a row with none, or with null, reads none; a follow-on's missing
+    // fields read as nothing; and what the yard sends beside them that no card
+    // draws (`back`, `back_by`) is passed over, as it is on a run.
+    private func checkFollowOnIsReadFromTheQueueAndWhatIsMissingReadsAsNothing() throws {
+        let asks = try JSONDecoder().decode(Asks.self, from: Data(#"""
+        {"open": [
+          {"bead": "yd-chain", "ask": 31, "question": "Apply?", "run": {"command": "yardr line apply yardr-packs"},
+           "follows": [
+             {"ask": 32, "command": "yardr group set pr-reviewers model=opus", "argv": ["group", "set", "pr-reviewers", "model=opus"],
+              "does": ["sets the model"], "back": "yardr group set pr-reviewers model=sonnet", "back_by": "the operator"},
+             {"ask": 33, "option": 2, "command": "yardr source grant github read", "argv": null, "does": null,
+              "weight": [{"class": "trust", "line": "widens who the yard listens to"}]}
+           ]},
+          {"bead": "yd-tidy", "ask": 9, "question": "Tidy?", "follows": null},
+          {"bead": "yd-links", "ask": 3, "question": "Move?"}
+        ]}
+        """#.utf8))
+        XCTAssertEqual(asks.open[0].follows, [
+            Follow(ask: 32, command: "yardr group set pr-reviewers model=opus", argv: ["group", "set", "pr-reviewers", "model=opus"], does: ["sets the model"]),
+            Follow(ask: 33, option: 2, command: "yardr source grant github read", weight: [AskWeight(kind: "trust", line: "widens who the yard listens to")]),
+        ])
+        XCTAssertEqual(asks.open[1].follows, [])
+        XCTAssertEqual(asks.open[2].follows, [])
+    }
+
+    // An approval answers what the card's follow-ons did, beside its pairing:
+    // how many ran, which asks wait, and why the first was refused, in the
+    // yard's words. `approveAsk` still answers the pairing alone; a card with
+    // no follow-ons answers none, and an answer that cannot be read as one
+    // answers none, with the approval standing.
+    private func checkAnApprovalAnswersWhatItsFollowOnsDid(laptop: YardClient) async throws {
+        func approved(_ answer: String) async throws -> Approved {
+            fake.nextFor(yard: "laptop", path: "/user/call/ApproveAsk", .json(200, answer))
+            return try await laptop.approval(bead: "yd-chain", ask: 31, actor: "jo", weighed: true, shown: 2)
+        }
+        let waiting = #"{"result": {"bead": "yd-chain", "ask": 31, "asker": "yardmaster", "argv": ["line", "apply"], "does": [], "result": "applied", "follows": {"ran": [{"bead": "yd-chain", "ask": 32, "argv": ["group", "set"], "result": "done"}], "wait": [33, 34], "refused": "ask 33 is stale"}}}"#
+        let stopped = try await approved(waiting)
+        XCTAssertEqual(stopped, Approved(pairing: nil, follows: FollowsRan(ran: 1, wait: [33, 34], refused: "ask 33 is stale")))
+        // `approveAsk` is the same call, reading the pairing alone.
+        fake.nextFor(yard: "laptop", path: "/user/call/ApproveAsk", .json(200, waiting))
+        let pairing = try await laptop.approveAsk(bead: "yd-chain", ask: 31, actor: "jo", weighed: true, shown: 2)
+        XCTAssertNil(pairing)
+        // The yard leaves out what is empty: all of them ran.
+        let all = try await approved(#"{"result": {"follows": {"ran": [{}, {}]}}}"#)
+        XCTAssertEqual(all.follows, FollowsRan(ran: 2, wait: [], refused: ""))
+        // A card with none answers none, and so does what is no object.
+        for none in [#"{"result": {"bead": "yd-tidy", "ask": 9}}"#, #"{"result": {"follows": null}}"#, #"{"result": {"follows": "ran"}}"#, "{}"] {
+            let answered = try await approved(none)
+            XCTAssertNil(answered.follows, none)
+            XCTAssertNil(answered.pairing, none)
+        }
+        // A pairing and follow-ons in one answer are both answered.
+        let both = try await approved(#"{"result": {"pairing": {"user": "jo", "device": "watch", "code": "K7QM-2XPD", "address": "https://x", "expires": "2026-10-08T09:30:00Z", "qr": "https://x#K7QM-2XPD"}, "follows": {"ran": [{}]}}}"#)
+        XCTAssertEqual(both.pairing?.code, "K7QM-2XPD")
+        XCTAssertEqual(both.follows, FollowsRan(ran: 1, wait: [], refused: ""))
+    }
+
+    // What yardr serves of a card with follow-on commands and of the approval of
+    // one, as it was served: captured from an isolated yard built from yardr
+    // 697274c10 (main after f18a9fdaf, yardr-tcvw), `UserOpenAsks` and the two
+    // answers of `ApproveAsk`, one where every command ran and one where the
+    // first follow-on had gone stale, with the yard's words for why. Nothing is
+    // cut but the bead's notes; the follow-ons stand under the lead as the
+    // queue lists them, and are no rows of their own.
+    private func checkCardWithFollowOnsAndItsApprovalAreReadAsYardrServesThem() async throws {
+        let f = try fixtures()
+        let weight = AskWeight(kind: "trust", line: "widens who the yard listens to: the yardmaster may run more of the operator's commands without asking: mail")
+        fake.nextFor(yard: "laptop", path: "/user/call/UserOpenAsks", .json(200, #"{"result": {"open": [{"bead": "notes-1nn2", "bead_title": "Give the review stage its reviewers", "topic": "", "ask": 1, "question": "Raise the session limit?", "asker": "yardmaster", "since": "2026-12-09T06:41:51.212832Z", "turn": 0, "run": {"argv": ["settings", "set", "max_sessions", "4"], "command": "yardr settings set max_sessions 4", "description": "Change a setting, as the operator; an empty value unsets it", "does": ["setting max_sessions becomes 4 (now: unset)."], "back": "yardr settings set max_sessions \"\"", "back_by": "only the operator"}, "weight": [{"class": "trust", "line": "widens who the yard listens to: the yardmaster may run more of the operator's commands without asking: mail"}], "follows": [{"ask": 2, "command": "yardr settings set operator_style show", "argv": ["settings", "set", "operator_style", "show"], "does": ["setting operator_style becomes show (now: unset)."]}, {"ask": 3, "command": "yardr settings set yardmaster_delegation mail", "argv": ["settings", "set", "yardmaster_delegation", "mail"], "does": ["setting yardmaster_delegation becomes mail (now: unset)."], "weight": [{"class": "trust", "line": "widens who the yard listens to: the yardmaster may run more of the operator's commands without asking: mail"}]}]}]}}"#))
+        let queue = try await f.laptop.userOpenAsks(name: "jo")
+        XCTAssertEqual(queue.open.map(\.ask), [1], "the follow-ons are no cards of their own while their lead waits")
+        XCTAssertEqual(queue.open[0].weight, [weight], "the card's weight holds the class of the weighty follow-on")
+        XCTAssertEqual(queue.open[0].follows, [
+            Follow(
+                ask: 2, command: "yardr settings set operator_style show", argv: ["settings", "set", "operator_style", "show"],
+                does: ["setting operator_style becomes show (now: unset)."]
+            ),
+            Follow(
+                ask: 3, command: "yardr settings set yardmaster_delegation mail", argv: ["settings", "set", "yardmaster_delegation", "mail"],
+                does: ["setting yardmaster_delegation becomes mail (now: unset)."], weight: [weight]
+            ),
+        ])
+        XCTAssertEqual(queue.open[0].run?.command, "yardr settings set max_sessions 4")
+
+        // A question's follow-on names the option whose pick runs it.
+        fake.nextFor(yard: "laptop", path: "/user/call/UserOpenAsks", .json(200, #"{"result": {"open": [{"bead": "notes-4fyr", "bead_title": "A question with a follow-on", "topic": "", "ask": 11, "question": "Raise the session limit, or leave it?", "asker": "yardmaster", "since": "2026-12-09T06:44:30.1Z", "turn": 0, "follows": [{"ask": 12, "option": 1, "command": "yardr settings set max_sessions 8", "argv": ["settings", "set", "max_sessions", "8"], "does": ["setting max_sessions becomes 8 (now: 6)."]}]}]}}"#))
+        let question = try await f.laptop.userOpenAsks(name: "jo")
+        XCTAssertEqual(question.open[0].follows.map(\.option), [1])
+        XCTAssertEqual(question.open[0].follows.map(\.ask), [12])
+
+        // Every command ran: `ran` holds the lead's follow-ons each as its own
+        // approval answers, and the yard leaves `wait` and `refused` out.
+        let ran = #"{"result": {"bead": "notes-1nn2", "ask": 1, "asker": "yardmaster", "argv": ["settings", "set", "max_sessions", "4"], "does": ["setting max_sessions becomes 4 (now: unset)."], "result": "max_sessions = 4", "command": "yardr settings set max_sessions 4", "follows": {"ran": [{"bead": "notes-1nn2", "ask": 2, "asker": "yardmaster", "argv": ["settings", "set", "operator_style", "show"], "does": ["setting operator_style becomes show (now: unset)."], "result": "operator_style = show", "command": "yardr settings set operator_style show"}, {"bead": "notes-1nn2", "ask": 3, "asker": "yardmaster", "argv": ["settings", "set", "yardmaster_delegation", "mail"], "does": ["setting yardmaster_delegation becomes mail (now: unset)."], "result": "yardmaster_delegation = mail", "command": "yardr settings set yardmaster_delegation mail"}]}}}"#
+        fake.nextFor(yard: "laptop", path: "/user/call/ApproveAsk", .json(200, ran))
+        let all = try await f.laptop.approval(bead: "notes-1nn2", ask: 1, actor: "jo", weighed: true, shown: 2)
+        XCTAssertEqual(all, Approved(pairing: nil, follows: FollowsRan(ran: 2, wait: [], refused: "")))
+        XCTAssertEqual(all.follows.map(ranLine), "Ran it, then 2 more")
+        XCTAssertEqual(fake.allRequests.last?.bodyObject()["shown"] as? Int, 2)
+
+        // The first follow-on had gone stale: the lead ran, nothing after it did,
+        // and it and the next wait, as cards of their own, with the yard's words.
+        let why = "ask 8 was written when setting yardmaster_delegation was another: it was changed since (setting_changed, 9 Dec 07:43, by ada). Nothing ran. Decline it; it is asked again if it is still wanted."
+        let stale = #"{"result": {"bead": "notes-vvwh", "ask": 7, "asker": "yardmaster", "argv": ["settings", "set", "max_sessions", "6"], "does": ["setting max_sessions becomes 6 (now: 4)."], "result": "max_sessions = 6", "command": "yardr settings set max_sessions 6", "follows": {"wait": [8, 9], "refused": "\#(why)"}}}"#
+        fake.nextFor(yard: "laptop", path: "/user/call/ApproveAsk", .json(200, stale))
+        let stopped = try await f.laptop.approval(bead: "notes-vvwh", ask: 7, actor: "jo", weighed: true, shown: 2)
+        XCTAssertEqual(stopped.follows, FollowsRan(ran: 0, wait: [8, 9], refused: why))
+        XCTAssertEqual(stopped.follows.map(ranLine), "Ran it; 2 wait: \(why)")
     }
 
     func testAYardOfItsOwnCarriesTheDeviceTokenAlone() async throws {
@@ -740,6 +891,17 @@ final class YardClientTests: XCTestCase {
             XCTAssertNil(made(method).last?["weighed"], method)
         }
         XCTAssertEqual(fake.requestCount - sent, 2, "one request each, with nothing left to learn")
+
+        // The count of follow-ons is no word to leave out with weighed: the call
+        // made again keeps it, as it keeps every name but the one refused.
+        fake.setTakes(yardName: "laptop", method: "ApproveAsk", ["bead", "ask", "actor", "shown"])
+        fake.setTakes(yardName: "laptop", method: "AnswerAsk", ["bead", "ask", "option", "words", "actor", "shown"])
+        try await client().approveAsk(bead: "yd-chain", ask: 31, actor: "jo", weighed: true, shown: 2)
+        try await client().answerAsk(bead: "yd-land", ask: 41, option: 1, words: "", actor: "jo", weighed: true, shown: 1)
+        XCTAssertEqual(made("ApproveAsk").suffix(2).map { $0["weighed"] as? Bool }, [true, nil], "tried, refused, tried again")
+        XCTAssertEqual(made("ApproveAsk").suffix(2).map { $0["shown"] as? Int }, [2, 2])
+        XCTAssertEqual(made("AnswerAsk").suffix(2).map { $0["weighed"] as? Bool }, [true, nil])
+        XCTAssertEqual(made("AnswerAsk").suffix(2).map { $0["shown"] as? Int }, [1, 1])
     }
 
     // Only a yard saying it takes no `weighed` has the call made again

@@ -113,6 +113,13 @@ final class SecrecyTests: XCTestCase {
         said.append(dumped)
         said.append(String(describing: PairingScreen(user: "jo", device: "watch", phase: .showing(pairing))))
         said.append(String(reflecting: [pairing]))
+        // What an approval answers holds it beside what its follow-ons did,
+        // and prints it no more than it is printed alone.
+        let approved = Approved(pairing: pairing, follows: FollowsRan(ran: 1, wait: [33], refused: "ask 33 is stale"))
+        said.append(contentsOf: [String(describing: approved), String(reflecting: approved), "\(approved)", "\(Optional(approved) as Any)"])
+        var dumpedApproval = ""
+        dump(approved, to: &dumpedApproval)
+        said.append(dumpedApproval)
         for text in said {
             XCTAssertFalse(text.contains("K7QM"), "\(text) holds the code")
             XCTAssertFalse(text.contains("2XPD"), "\(text) holds the code")

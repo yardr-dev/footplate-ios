@@ -32,8 +32,10 @@ Under `Footplate/`:
 - `App/`: app entry point and shared scene composition.
 - `API/`: the edge (Kratos sign-in, logout and session identity lookup,
   pairing), one paired yard's client and events stream, the wire types
-  (`Pairing` among them: what the approval of a pairing card answers once,
-  which nothing prints) and the refusal reading, over a transport seam that
+  (`Approved` among them: what an approval answers, the pairing of a pairing
+  card, which it answers once and nothing prints, and what the card's
+  follow-on commands did; `Follow` is one of those commands, which ride with
+  a card in its `follows`) and the refusal reading, over a transport seam that
   `URLSession` implements;
   `FootplateTests/FakeYard/` implements the same seam in the tests, and
   `Demo/` serves a made-up yard on it. `Channel.swift` and the bound
@@ -59,6 +61,11 @@ Under `Footplate/`:
   notification that calls the person reads `Board.waitingAsks`, never
   `Board.open`; `DecisionsModel` draws such asks, and the ones the yard took,
   as two quiet groups, and `DecisionModel` says a default on a card.
+  A card's `follows` are commands that run with it: `DecisionModel` draws
+  each, numbered, below the card's command or under the option whose pick
+  runs it, and an approval or a pick says how many it drew as `shown`, which
+  the yard holds it to; the count is taken from the rows drawn, at the press,
+  and never read again after the unlock.
   `PairingSitting` holds the types and words
   of the QR screen of a pairing an approval opened (the door a pairing card
   says, the minutes left, why none is shown), and `DecisionModel` holds that

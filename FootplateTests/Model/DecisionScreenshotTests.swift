@@ -57,7 +57,10 @@ final class DecisionScreenshotTests: XCTestCase {
         // the test.
         let png = timetablePNG()
         home.blobs[sha256Hex(png)] = png
-        home.beads = beads(carrying: png).merging(["yd-source": sourceBead(), "yd-trojan": trojanBead()]) { $1 }
+        home.beads = beads(carrying: png).merging([
+            "yd-source": sourceBead(), "yd-trojan": trojanBead(),
+            "yd-chain": chainedBead(), "yd-chain-hidden": chainedBead(hidden: true), "yd-land": landingBead(),
+        ]) { $1 }
         let picturesDir = FileManager.default.temporaryDirectory.appendingPathComponent("note-pictures-\(UUID().uuidString)")
         defer { try? FileManager.default.removeItem(at: picturesDir) }
         let notePictures = NotePictures(pictures: Pictures(directory: picturesDir))
@@ -244,6 +247,73 @@ final class DecisionScreenshotTests: XCTestCase {
         )
         decision.closeText()
         decision.leave()
+
+        // A run card with two follow-on commands (yardr-tcvw): its own command
+        // and help line, then `then, on approval:` and each of theirs, numbered,
+        // whole, with what it does and, on the second, its weight, which the
+        // card's own holds at the head.
+        let chained = DecisionScreen(model: decision, yard: "", bead: "yd-chain", ask: 81)
+        let clean = try await render(chained, scene: scene, to: dir.appendingPathComponent("follow-ons.png"), height: 1000)
+        XCTAssertEqual(decision.state.proposes, ["yardr line apply yardr-packs", "Applies the line yardr-packs to its depot"])
+        XCTAssertEqual(decision.state.follows.map(\.number), [1, 2])
+        XCTAssertEqual(decision.state.follows.map(\.weighty).map(\.count), [0, 1])
+        XCTAssertEqual(decision.state.weighty.count, 1, "the card's weight holds the follow-on's class")
+        XCTAssertEqual(decision.state.followsBelowCommand.count, 2)
+        decision.leave()
+
+        // The same card whose follow-ons hide an override in a command and a
+        // zero-width space in a line of what it does: each shows its mark in
+        // the accent, over the untouched bytes, as a run card's own command does.
+        let hidden = DecisionScreen(model: decision, yard: "", bead: "yd-chain-hidden", ask: 81)
+        let marked = try await render(hidden, scene: scene, to: dir.appendingPathComponent("follow-ons-marked.png"), height: 1000)
+        XCTAssertEqual(decision.state.follows.map(\.command), ["yardr group set pr-reviewers model=opus", "yardr source grant github read\u{202E} --group pr-reviewers"])
+        XCTAssertEqual(
+            decision.state.follows.flatMap { markedSpans(of: $0.command) + $0.does.flatMap { markedSpans(of: $0) } }.filter(\.mark).map(\.text),
+            ["U+200B", "U+202E"]
+        )
+        let everywhere = CGRect(x: 0, y: 0, width: 402, height: 1000)
+        XCTAssertGreaterThan(
+            accentPixels(in: marked, around: everywhere) - accentPixels(in: clean, around: everywhere), 100,
+            "the follow-ons' two marks are drawn in the text accent"
+        )
+        decision.leave()
+
+        // Approved, with the count of what the card drew: the yard says the first
+        // ran after it and the second waits, and why. The card stays and says so
+        // in place of its buttons, and nothing more is approved on it.
+        let why = "ask 83 was filed against a yard that has changed since: nothing of it ran"
+        home.followsAnswered = FollowsRan(ran: 1, wait: [83], refused: why)
+        try await render(chained, scene: scene, to: dir.appendingPathComponent("follow-ons-ran.png"), height: 1000) {
+            await decision.approve()
+            XCTAssertEqual(home.approvalsShown, [2])
+            XCTAssertEqual(decision.state.done, "Ran it, then 1 more; 1 wait: \(why)")
+            await decision.approve()
+            XCTAssertEqual(home.approvalsShown, [2], "what is approved is approved")
+        }
+        home.followsAnswered = nil
+        decision.leave()
+
+        // The yard refuses an approval whose count is short, in its own words,
+        // and runs nothing: the card says `Not approved:` and the words, as it
+        // says any refusal, with the command that answers it at the yard.
+        let short = "this card carries 2 more commands that were not shown here; approve it where they are shown, or update this client"
+        home.answerRefuse = .refused(code: "error", message: short)
+        try await render(chained, scene: scene, to: dir.appendingPathComponent("follow-ons-refused.png"), height: 1000) {
+            await decision.approve()
+            XCTAssertEqual(decision.state.refusal, short)
+            XCTAssertEqual(decision.state.elsewhere, "yardr bead answer yd-chain 81 --approve")
+            XCTAssertEqual(decision.state.follows.count, 2, "the card still draws what it carries")
+        }
+        home.answerRefuse = nil
+        decision.leave()
+
+        // A question whose first option carries a follow-on: drawn under that
+        // option, with its number and the option that runs it.
+        let landing = DecisionScreen(model: decision, yard: "", bead: "yd-land", ask: 91)
+        try await render(landing, scene: scene, to: dir.appendingPathComponent("follow-ons-question.png"), height: 1000)
+        XCTAssertEqual(decision.state.follows(under: 1).map(\.number), [1])
+        XCTAssertEqual(decision.state.followsBelowCommand, [], "drawn under its option and nowhere else")
+        decision.leave()
         try await renderDefaultScreens()
     }
 
@@ -420,7 +490,8 @@ final class DecisionScreenshotTests: XCTestCase {
                     argv: ["user", "device", "pair", "jo", "watch"], command: "yardr user device pair jo watch",
                     description: "Enrol a device by a short code, or a QR code, with no token to copy"
                 ),
-                weight: [AskWeight(kind: "trust", line: "widens who the yard listens to: a new device watch of jo speaks as them: whoever holds its token calls as jo until the device is removed")]
+                weight: [AskWeight(kind: "trust", line: "widens who the yard listens to: a new device watch of jo speaks as them: whoever holds its token calls as jo until the device is removed")],
+                follows: [Follow(ask: 66, command: "yardr user device list jo", argv: ["user", "device", "list", "jo"], does: ["lists jo's devices"])]
             ),
         ])]
         // A code with ten minutes and half of one to run, so the minutes read
@@ -430,6 +501,7 @@ final class DecisionScreenshotTests: XCTestCase {
             user: "jo", device: "watch", code: "K7QM-2XPD", address: "https://my.yardr.dev", yard: "jo/south",
             expires: ends, channelKey: key, qr: qr
         )
+        home.followsAnswered = FollowsRan(ran: 1, wait: [66], refused: "ask 66 is stale")
         let decision = DecisionModel(
             mailroom: mailroom, records: records, nav: nav,
             conversation: ConversationModel(mailroom: mailroom, now: { now }, zone: { TimeZone(secondsFromGMT: 0)! }),
@@ -478,6 +550,7 @@ final class DecisionScreenshotTests: XCTestCase {
         XCTAssertEqual(home.approvals.count, 1)
         let screen = try XCTUnwrap(decision.state.pairing)
         XCTAssertEqual(screen.phase, .showing(try XCTUnwrap(home.pairingAnswered)))
+        XCTAssertEqual(decision.state.done, "Ran it, then 1 more; 1 wait: ask 66 is stale")
         try await Task.sleep(for: .milliseconds(700))
         let drawn = image(of: hosting.view, in: window)
         try write(drawn, to: dir.appendingPathComponent("pair-qr.png"), height: 874)
@@ -569,10 +642,65 @@ final class DecisionScreenshotTests: XCTestCase {
         ])
     }
 
+    /// A run card with two follow-on commands, the second weighty, as the yard
+    /// serves it: the card's own weight holds every class of theirs. `hidden`
+    /// gives the first's help line a zero-width space and the second's command
+    /// an override, for the marks the card draws.
+    private func chainedBead(hidden: Bool = false) -> Bead {
+        let weight = AskWeight(kind: "trust", line: "widens who the yard listens to: the group pr-reviewers may call the source github")
+        let run = Run(argv: ["line", "apply", "yardr-packs"], command: "yardr line apply yardr-packs", description: "Applies the line yardr-packs to its depot")
+        return Bead(id: hidden ? "yd-chain-hidden" : "yd-chain", title: "Give the review stage its reviewers", stage: "new", asks: [
+            BeadAsk(
+                ask: 81, question: "Apply the line yardr-packs to depot yardr-packs?",
+                context: ["The line names the group pr-reviewers; the two commands after it fill it."],
+                run: run, weight: [weight],
+                follows: [
+                    Follow(
+                        ask: 82, command: "yardr group set pr-reviewers model=opus", argv: ["group", "set", "pr-reviewers", "model=opus"],
+                        does: [hidden ? "sets the model of the group\u{200B} pr-reviewers to opus" : "sets the model of the group pr-reviewers to opus"]
+                    ),
+                    Follow(
+                        ask: 83, command: hidden ? "yardr source grant github read\u{202E} --group pr-reviewers" : "yardr source grant github read --group pr-reviewers",
+                        argv: ["source", "grant", "github", "read", "--group", "pr-reviewers"],
+                        does: ["lets the group pr-reviewers make the read calls of the source github", "they read it with the yard's credential"],
+                        weight: [weight]
+                    ),
+                ]
+            ),
+        ])
+    }
+
+    /// A question whose first option carries a follow-on, run when that option
+    /// is picked and not otherwise.
+    private func landingBead() -> Bead {
+        Bead(id: "yd-land", title: "Land the departures cache", stage: "new", asks: [
+            BeadAsk(
+                ask: 91, question: "Land the departures cache today, or after Friday's release?",
+                options: [
+                    AskOption(label: "Land it today", consequence: "the cache reaches main tonight"),
+                    AskOption(label: "After Friday", consequence: "it waits in the yard until the release is out"),
+                    AskOption(label: youDecide, consequence: "leave it to yardmaster"),
+                ],
+                recommend: 1, why: "review found nothing to change",
+                follows: [Follow(ask: 92, option: 1, command: "yardr depot tidy --merged", argv: ["depot", "tidy", "--merged"], does: ["removes the worktrees of landed beads"])]
+            ),
+        ])
+    }
+
+    /// The view as it is drawn, after `act` where the test gives one: a press
+    /// made on the card once it is up, drawn as it leaves the card.
     @discardableResult
-    private func render(_ view: some View, scene: UIWindowScene, to file: URL, height: CGFloat = 874) async throws -> UIImage {
+    private func render(
+        _ view: some View, scene: UIWindowScene, to file: URL, height: CGFloat = 874, after act: (() async -> Void)? = nil
+    ) async throws -> UIImage {
         let (window, hosting) = host(view, scene: scene, height: height)
         try await Task.sleep(for: .milliseconds(700))
+        if let act {
+            await act()
+            await Task.yield()
+            hosting.view.setNeedsLayout()
+            hosting.view.layoutIfNeeded()
+        }
         let rendered = image(of: hosting.view, in: window)
         try write(rendered, to: file, height: height)
         window.isHidden = true

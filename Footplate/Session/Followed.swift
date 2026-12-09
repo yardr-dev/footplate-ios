@@ -67,15 +67,19 @@ protocol Followed: AnyObject {
     func line(depot: String) async throws -> DepotLine
 
     /// Picks `option` with `words` beside it; `weighed` only after a
-    /// passed gate on a weighty pick.
-    func answer(bead: String, ask: Int64, option: Int64, words: String, weighed: Bool) async throws
+    /// passed gate on a weighty pick. `shown` is how many of the card's
+    /// follow-on commands the screen drew when the person picked: the yard
+    /// holds a pick to the card's count.
+    func answer(bead: String, ask: Int64, option: Int64, words: String, weighed: Bool, shown: Int) async throws
 
-    /// Approves a run ask, with `weighed` after a passed gate. Where the
-    /// ask was a `user device pair` card, answers the pairing it opened:
-    /// the approval's one answer, which the yard reads back to no one, so
-    /// the caller holds it in a screen's memory and nowhere else.
+    /// Approves a run ask, with `weighed` after a passed gate, and `shown`
+    /// as `answer` has it. Where the ask was a `user device pair` card,
+    /// answers the pairing it opened: the approval's one answer, which the
+    /// yard reads back to no one, so the caller holds it in a screen's
+    /// memory and nowhere else. Where it carried follow-ons, answers which
+    /// of them ran and which wait.
     @discardableResult
-    func approve(bead: String, ask: Int64, weighed: Bool) async throws -> Pairing?
+    func approve(bead: String, ask: Int64, weighed: Bool, shown: Int) async throws -> Approved
 
     /// Ends the open pairing of the user this device is, as the screen
     /// that shows an approved pairing's code ends it.

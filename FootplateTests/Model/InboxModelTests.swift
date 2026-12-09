@@ -1458,11 +1458,17 @@ final class FakeFollowed: Followed {
     private var pendingFlowRead: CheckedContinuation<Flows, Never>?
     var answers: [(String, Int64, Int64, String, Bool)] = []
     var approvals: [(String, Int64, Bool)] = []
+    /// How many follow-on commands each of `answers` and `approvals` said
+    /// the card drew, in the same order.
+    var answersShown: [Int] = []
+    var approvalsShown: [Int] = []
     /// Whether its calls are sealed inside the yard's channel.
     var sealed = false
     /// What a run approval answers: the pairing a `user device pair`
-    /// card opened, nil on any other.
+    /// card opened, nil on any other, and what the card's follow-ons did,
+    /// nil on a card that carried none.
     var pairingAnswered: Pairing? = nil
+    var followsAnswered: FollowsRan? = nil
     /// How many times End was sent, and what refuses it.
     var endings = 0
     var endRefuse: ApiError? = nil
@@ -1712,15 +1718,17 @@ final class FakeFollowed: Followed {
         pendingFlowRead = nil
     }
 
-    func answer(bead: String, ask: Int64, option: Int64, words: String, weighed: Bool) async throws {
+    func answer(bead: String, ask: Int64, option: Int64, words: String, weighed: Bool, shown: Int) async throws {
         if let answerRefuse { throw answerRefuse }
         answers.append((bead, ask, option, words, weighed))
+        answersShown.append(shown)
     }
 
-    func approve(bead: String, ask: Int64, weighed: Bool) async throws -> Pairing? {
+    func approve(bead: String, ask: Int64, weighed: Bool, shown: Int) async throws -> Approved {
         if let answerRefuse { throw answerRefuse }
         approvals.append((bead, ask, weighed))
-        return pairingAnswered
+        approvalsShown.append(shown)
+        return Approved(pairing: pairingAnswered, follows: followsAnswered)
     }
 
     func endPairing() async throws {

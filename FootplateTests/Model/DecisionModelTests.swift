@@ -190,7 +190,10 @@ final class DecisionModelTests: XCTestCase {
         XCTAssertEqual(body["option"] as? Int, 1)
         XCTAssertEqual(body["actor"] as? String, "jo")
         XCTAssertEqual(body["weighed"] as? Bool, true)
+        XCTAssertNil(body["shown"], "a card with no follow-ons says nothing of them")
         XCTAssertEqual(nav.decidePath, [])
+        card.leave()
+        await checkQuestionFollowOns()
     }
 
     func testWithoutAScreenLockTheNumberTypedBackStandsForTheUnlock() async {
@@ -238,6 +241,7 @@ final class DecisionModelTests: XCTestCase {
         XCTAssertTrue(unlock.reasons.isEmpty, "no prompt was asked")
         XCTAssertEqual(calls("AnswerAsk").map { $0["option"] as? Int }, [3, 4])
         XCTAssertTrue(calls("AnswerAsk").allSatisfy { $0["weighed"] == nil }, "weighed is sent only after a passed gate")
+        XCTAssertTrue(calls("AnswerAsk").allSatisfy { $0["shown"] == nil }, "no follow-ons are drawn, and none is said to be")
     }
 
     func testARunAskIsApprovedBehindTheUnlock() async {
@@ -249,6 +253,7 @@ final class DecisionModelTests: XCTestCase {
         // not drawn: the card is its command and its help line.
         XCTAssertEqual(state.proposes, ["yardr depot tidy --merged", "removes the worktrees of landed beads"])
         XCTAssertEqual(state.files, [], "no other run card opens a text")
+        XCTAssertEqual(state.follows, [], "no other run card carries a follow-on")
         XCTAssertNil(state.door, "no other run card says a door")
         XCTAssertNil(state.pairing)
         // A run ask is approved, not picked, and wants nothing chosen.
@@ -265,12 +270,15 @@ final class DecisionModelTests: XCTestCase {
         await card.approve()
         XCTAssertEqual(calls("ApproveAsk").count, 1)
         XCTAssertEqual(calls("ApproveAsk")[0]["weighed"] as? Bool, true)
+        XCTAssertNil(calls("ApproveAsk")[0]["shown"], "a card with no follow-ons says nothing of them")
         XCTAssertEqual(nav.decidePath, [])
+        card.leave()
+        await checkRunCardWithFollowOns()
 
         // Without a screen lock the number typed back stands for the
         // unlock, wanted at once since a run wants nothing picked.
+        let approvalsBeforeTypeBack = calls("ApproveAsk").count
         unlock.gateValue = .typeBack
-        card.leave()
         let typed = await opened("yd-tidy", 9)
         XCTAssertTrue(typed.state.typeBack)
         typed.typed("8")
@@ -278,21 +286,24 @@ final class DecisionModelTests: XCTestCase {
         XCTAssertEqual(typed.state.error, "ask 9's number was not typed back, so nothing was done")
         typed.typed("9")
         await typed.approve()
-        XCTAssertEqual(calls("ApproveAsk").count, 2)
+        XCTAssertEqual(calls("ApproveAsk").count, approvalsBeforeTypeBack + 1)
 
         // A yard from before yardr v0.15.0 takes no weighed: after the same
         // unlock the call is made again without it and goes through, with
         // no refusal or command in the card's place.
+        let approvalsBeforeOldYard = calls("ApproveAsk").count
         fake.setTakes(yardName: "laptop", method: "ApproveAsk", ["bead", "ask", "actor"])
         typed.leave()
         let older = await opened("yd-tidy", 9)
         older.typed("9")
         await older.approve()
-        // The two before went with weighed; this one with it, refused, and
-        // again without.
-        XCTAssertEqual(calls("ApproveAsk").map { $0["weighed"] as? Bool }, [true, true, true, nil])
+        // Its first attempt includes `weighed`, the old yard refuses it, and
+        // the retry leaves it out.
+        let oldYardApprovals = Array(calls("ApproveAsk").dropFirst(approvalsBeforeOldYard))
+        XCTAssertEqual(oldYardApprovals.map { $0["weighed"] as? Bool }, [true, nil])
         XCTAssertNil(older.state.error)
         XCTAssertEqual(nav.decidePath, [])
+        older.leave()
     }
 
     // A pairing card (yardr-6maq 3.4) says the door its approval crosses under
@@ -303,6 +314,10 @@ final class DecisionModelTests: XCTestCase {
     // the screen shows no code after; leaving drops it, and the card comes
     // back as it was.
     func testAPairingCardSaysItsDoorAndItsApprovalSeatsTheQRScreenUntilTheCardIsLeft() async throws {
+        await noted(152, "yd-pair", open: [Self.row(of: "yd-pair", follows: [[
+            "ask": 66, "command": "yardr user device list jo", "argv": ["user", "device", "list", "jo"],
+            "does": ["lists jo's devices"],
+        ]])])
         let card = await opened("yd-pair", 65)
         let state = card.state
         XCTAssertTrue(state.approvable)
@@ -320,7 +335,9 @@ final class DecisionModelTests: XCTestCase {
         let qr = "https://mac.example.net#K7QM-2XPD"
         let ends = parseInstant("2026-10-08T11:40:00Z")!
         let opens = Pairing(user: "jo", device: "watch", code: "K7QM-2XPD", address: "https://mac.example.net", expires: ends, qr: qr)
-        fake.nextFor(yard: "laptop", path: "/user/call/ApproveAsk", .json(200, Canned.pairingApproved(expires: "2026-10-08T11:40:00Z", qr: qr)))
+        let why = "ask 66 is stale"
+        let answer = #"{"result": {"bead": "yd-pair", "ask": 65, "asker": "yardmaster", "argv": ["user", "device", "pair", "jo", "watch"], "result": "a pairing was opened", "pairing": {"user": "jo", "device": "watch", "code": "K7QM-2XPD", "address": "https://mac.example.net", "expires": "2026-10-08T11:40:00Z", "qr": "\#(qr)"}, "follows": {"ran": [{"ask": 66}], "wait": [66], "refused": "\#(why)"}}}"#
+        fake.nextFor(yard: "laptop", path: "/user/call/ApproveAsk", .json(200, answer))
         unlock.promptResults = [true]
         await card.approve()
         XCTAssertEqual(calls("ApproveAsk").count, 1)
@@ -332,6 +349,8 @@ final class DecisionModelTests: XCTestCase {
         XCTAssertEqual(seated.phase, .showing(opens))
         XCTAssertFalse(seated.ending)
         XCTAssertNil(seated.refusal)
+        XCTAssertEqual(card.state.done, "Ran it, then 1 more; 1 wait: \(why)", "the QR and the follow-on outcome both stay on the card")
+        XCTAssertEqual(calls("ApproveAsk")[0]["shown"] as? Int, 1)
         // What was opened is approved: a second approval is not sent.
         await card.approve()
         XCTAssertEqual(calls("ApproveAsk").count, 1)
@@ -478,6 +497,159 @@ final class DecisionModelTests: XCTestCase {
         XCTAssertEqual(refused.state.refusal, "a pairing already stands: jo's")
         XCTAssertNil(refused.state.door, "a refused card is answered on the yard's machine, and says no door")
         refused.leave()
+    }
+
+    // A run card that carries follow-on commands (yardr-tcvw): its own command
+    // and then each of theirs, numbered in the order they run, with what each
+    // does and weighs; the card's own weight holds every class of theirs.
+    // Approving it says how many were drawn, which the yard holds the approval
+    // to. Where the yard answers what they did, the card stays and says so, and
+    // nothing more is approved on it; the yard's refusal of a count that is not
+    // the card's is drawn as any refusal is, with the command that answers it.
+    private func checkRunCardWithFollowOns() async {
+        let approvalsBefore = calls("ApproveAsk").count
+        let unlocksBefore = unlock.reasons.count
+        await noted(152, "yd-chain", open: [Self.row(of: "yd-chain")])
+        let card = await opened("yd-chain", 31)
+        let state = card.state
+        XCTAssertTrue(state.approvable)
+        // Three commands: the card's own, and the two that follow it.
+        XCTAssertEqual(state.proposes, ["yardr line apply yardr-packs", "Applies the line yardr-packs to its depot"])
+        XCTAssertEqual(state.follows.map(\.number), [1, 2])
+        XCTAssertEqual(state.follows.map(\.command), [
+            "yardr group set pr-reviewers model=opus", "yardr source grant github read --group pr-reviewers",
+        ])
+        XCTAssertEqual(state.follows[0].does, ["sets the model of the group pr-reviewers to opus"])
+        XCTAssertEqual(state.follows[1].does, ["lets the group pr-reviewers make the read calls of the source github", "they read it with the yard's credential"])
+        // The second is weighty and says so on its own row; the card's weight
+        // holds it and heads the card.
+        let weighty = "WEIGHTY · trust: widens who the yard listens to: the group pr-reviewers may call the source github"
+        XCTAssertEqual(state.follows.map(\.weighty), [[], [weighty]])
+        XCTAssertEqual(state.weighty, [weighty])
+        XCTAssertEqual(state.follows.map(\.option), [0, 0], "under a run ask none names an option")
+        XCTAssertEqual(state.followsBelowCommand, state.follows, "a run card draws every one below its command")
+        XCTAssertNil(state.done)
+
+        // The yard's answer: the first ran, the second waits, and why.
+        let why = "ask 33 was filed against a yard that has changed since: nothing of it ran"
+        fake.nextFor(yard: "laptop", path: "/user/call/ApproveAsk", .json(200, Self.approved(ran: 1, wait: [33], refused: why)))
+        await card.approve()
+        XCTAssertEqual(Array(unlock.reasons.dropFirst(unlocksBefore)), ["approve yardr line apply yardr-packs in laptop"])
+        XCTAssertEqual(calls("ApproveAsk").count, approvalsBefore + 1)
+        XCTAssertEqual(calls("ApproveAsk")[approvalsBefore]["weighed"] as? Bool, true)
+        XCTAssertEqual(calls("ApproveAsk")[approvalsBefore]["shown"] as? Int, 2)
+        XCTAssertEqual(card.state.done, "Ran it, then 1 more; 1 wait: \(why)")
+        XCTAssertEqual(nav.decidePath, [DecisionRoute(yard: "laptop", bead: "yd-chain", ask: 31)], "the card stays to say what ran")
+        XCTAssertNil(card.state.error)
+        // What is approved is approved: a second press sends nothing.
+        await card.approve()
+        XCTAssertEqual(calls("ApproveAsk").count, approvalsBefore + 1)
+        // The line is the screen's, and goes with it: the card opened again
+        // says what the yard's history says of it, as any card does.
+        card.leave()
+        let again = await opened("yd-chain", 31)
+        XCTAssertNil(again.state.done)
+        again.leave()
+        nav.closeDecision(yard: "laptop", bead: "yd-chain", ask: 31)
+
+        // The yard refuses an approval whose count is not the card's, in its
+        // words, or as a conflict where the card carries fewer now; nothing
+        // ran, and the card gives the command that answers it on the yard's
+        // machine in place of Approve.
+        let short = "this card carries 2 more commands that were not shown here; approve it where they are shown, or update this client"
+        let fewer = "ask 31 carries 1 follow-on commands now, not the 2 shown: read the card again: stale"
+        for (code, words) in [("error", short), ("conflict", fewer)] {
+            fake.nextFor(yard: "laptop", path: "/user/call/ApproveAsk", .refused(words, code: code))
+            let refused = await opened("yd-chain", 31)
+            await refused.approve()
+            XCTAssertEqual(refused.state.refusal, words, code)
+            XCTAssertEqual(refused.state.elsewhere, "yardr bead answer yd-chain 31 --approve", code)
+            XCTAssertFalse(refused.state.approvable, code)
+            XCTAssertNil(refused.state.done, code)
+            XCTAssertEqual(refused.state.follows.count, 2, "\(code): the card still draws what it carries")
+            XCTAssertEqual(calls("ApproveAsk").last?["shown"] as? Int, 2, code)
+            refused.leave()
+        }
+        nav.closeDecision(yard: "laptop", bead: "yd-chain", ask: 31)
+        checkWhatAnApprovalSaysOfItsFollowOns()
+    }
+
+    // A question one of whose options carries a follow-on draws it under that
+    // option, from the bead's own read where the queue holds no row. A pick says
+    // how many follow-ons the whole card draws, whichever option it picks, since
+    // the yard holds a pick to the card's count; a weighty one passes the unlock
+    // first and says that too. A follow-on that names no option the card has is
+    // drawn below, so every one is drawn once and the count is the count drawn.
+    private func checkQuestionFollowOns() async {
+        let answersBefore = calls("AnswerAsk").count
+        let unlocksBefore = unlock.reasons.count
+        let card = await opened("yd-land", 41)
+        let state = card.state
+        XCTAssertEqual(state.follows.map(\.number), [1])
+        XCTAssertEqual(state.follows.map(\.option), [1])
+        XCTAssertEqual(state.follows(under: 1).map(\.command), ["yardr depot tidy --merged"])
+        XCTAssertEqual(state.follows(under: 2), [])
+        XCTAssertEqual(state.followsBelowCommand, [], "drawn under its option, and nowhere else")
+        XCTAssertEqual(state.weighty, [])
+
+        // No weight: no unlock, and the count of the card goes with the pick,
+        // for the option that runs it and for one that does not.
+        card.choose(1)
+        await card.pick()
+        XCTAssertEqual(unlock.reasons.count, unlocksBefore, "a routine follow-on asks no unlock")
+        XCTAssertEqual(nav.decidePath, [], "a pick leaves")
+        let second = await opened("yd-land", 41)
+        second.choose(2)
+        await second.pick()
+        let routineAnswers = Array(calls("AnswerAsk").dropFirst(answersBefore))
+        XCTAssertEqual(routineAnswers.map { $0["option"] as? Int }, [1, 2])
+        XCTAssertEqual(routineAnswers.map { $0["shown"] as? Int }, [1, 1])
+        XCTAssertTrue(routineAnswers.allSatisfy { $0["weighed"] == nil })
+
+        // The queue's row holds the card's weight with the follow-on's class: the
+        // pick passes the unlock and goes with weighed and the count.
+        let trust = [["class": "trust", "line": "widens who the yard listens to: the group pr-reviewers may call the source github"]]
+        await noted(153, "yd-land", open: [Self.row(of: "yd-land", weight: trust)])
+        let weighed = await opened("yd-land", 41)
+        weighed.choose(1)
+        unlock.promptResults = [false]
+        await weighed.pick()
+        XCTAssertEqual(Array(unlock.reasons.dropFirst(unlocksBefore)), ["pick Land it today in laptop"])
+        XCTAssertEqual(calls("AnswerAsk").count, answersBefore + 2, "a cancelled unlock sends nothing")
+        unlock.promptResults = [true]
+        await weighed.pick()
+        XCTAssertEqual(calls("AnswerAsk").count, answersBefore + 3)
+        XCTAssertEqual(calls("AnswerAsk")[answersBefore + 2]["weighed"] as? Bool, true)
+        XCTAssertEqual(calls("AnswerAsk")[answersBefore + 2]["shown"] as? Int, 1)
+
+        // Where it names no option the card has, it is drawn below the command.
+        var odd = DecisionState()
+        odd.options = [Choice(number: 1, label: "Land it", consequence: ""), Choice(number: 2, label: "Wait", consequence: "")]
+        odd.follows = followRows([Follow(ask: 5, option: 2, command: "a"), Follow(ask: 6, option: 9, command: "b"), Follow(ask: 7, command: "c")])
+        XCTAssertEqual(odd.follows(under: 1).map(\.number), [])
+        XCTAssertEqual(odd.follows(under: 2).map(\.number), [1])
+        XCTAssertEqual(odd.followsBelowCommand.map(\.number), [2, 3])
+        XCTAssertEqual(
+            odd.follows(under: 1).count + odd.follows(under: 2).count + odd.followsBelowCommand.count,
+            odd.follows.count, "each is drawn once"
+        )
+    }
+
+    // What an approval says of its follow-ons is one line, with the yard's
+    // words for why the first that waits was refused. A command filed to follow
+    // a card is read as the yard serves it; one with no argv or no command
+    // is still a row, and the row is the command it can be typed as.
+    private func checkWhatAnApprovalSaysOfItsFollowOns() {
+        XCTAssertEqual(ranLine(FollowsRan(ran: 2)), "Ran it, then 2 more")
+        XCTAssertEqual(ranLine(FollowsRan(ran: 1, wait: [33, 34], refused: "ask 33 is stale")), "Ran it, then 1 more; 2 wait: ask 33 is stale")
+        XCTAssertEqual(ranLine(FollowsRan(ran: 0, wait: [32], refused: "  not now\n")), "Ran it; 1 wait: not now")
+        XCTAssertEqual(ranLine(FollowsRan(ran: 0, wait: [32])), "Ran it; 1 wait")
+        XCTAssertEqual(ranLine(FollowsRan()), "Ran it")
+        let rows = followRows([Follow(ask: 9, command: "", argv: ["group", "set", "g"]), Follow(ask: 10, option: 2, command: "yardr x", does: ["d"], weight: [AskWeight(kind: "code", line: "l")])])
+        XCTAssertEqual(rows, [
+            FollowRow(number: 1, option: 0, command: "group set g", does: [], weighty: []),
+            FollowRow(number: 2, option: 2, command: "yardr x", does: ["d"], weighty: ["WEIGHTY · code: l"]),
+        ])
     }
 
     // A run ask's card (yardr-8dbf): its command as typed, its help line and a
@@ -2203,6 +2375,43 @@ final class DecisionModelTests: XCTestCase {
         ]
         let data = try! JSONSerialization.data(withJSONObject: ["result": bead], options: [.sortedKeys, .withoutEscapingSlashes])
         return String(decoding: data, as: UTF8.self)
+    }
+
+    /// The queue's row (`UserOpenAsks`) of the ask a canned bead carries,
+    /// made from it so the two cannot drift: the ask's own fields, its
+    /// `follows` and `weight` among them, under the bead's id and title; the
+    /// weight the test gives in place of the bead's, where it gives one.
+    private static func row(of bead: String, weight: [[String: Any]]? = nil, follows: [[String: Any]]? = nil) -> String {
+        let whole = try! JSONSerialization.jsonObject(with: Data(Canned.beads[bead]!.utf8)) as! [String: Any]
+        let card = whole["result"] as! [String: Any]
+        let ask = (card["asks"] as! [[String: Any]])[0]
+        var row: [String: Any] = ["bead": bead, "bead_title": card["title"] as! String]
+        for key in ["ask", "question", "asker", "since", "run", "follows", "weight"] {
+            row[key] = ask[key]
+        }
+        if let weight { row["weight"] = weight }
+        if let follows { row["follows"] = follows }
+        return String(decoding: try! JSONSerialization.data(withJSONObject: row, options: [.sortedKeys, .withoutEscapingSlashes]), as: UTF8.self)
+    }
+
+    /// What approving `yd-chain` answers (docs/api.md's `ApproveAsk`): the
+    /// card's own command, and what its follow-ons did, as the yard words it:
+    /// `ran` of them each as the answer is, the asks that wait, and why the
+    /// first was refused. Each is left out where empty, as the yard leaves it.
+    private static func approved(ran: Int, wait: [Int64], refused: String) -> String {
+        let one: [String: Any] = [
+            "bead": "yd-chain", "ask": 32, "asker": "yardmaster", "argv": ["group", "set", "pr-reviewers", "model=opus"],
+            "does": [String](), "result": "group pr-reviewers: model opus",
+        ]
+        var follows: [String: Any] = [:]
+        if ran > 0 { follows["ran"] = Array(repeating: one, count: ran) }
+        if !wait.isEmpty { follows["wait"] = wait }
+        if !refused.isEmpty { follows["refused"] = refused }
+        let result: [String: Any] = [
+            "bead": "yd-chain", "ask": 31, "asker": "yardmaster", "argv": ["line", "apply", "yardr-packs"], "does": [String](),
+            "result": "line yardr-packs applied", "command": "yardr line apply yardr-packs", "follows": follows,
+        ]
+        return String(decoding: try! JSONSerialization.data(withJSONObject: ["result": result], options: [.sortedKeys, .withoutEscapingSlashes]), as: UTF8.self)
     }
 
     /// What a source credential's value reaches, in the yard's words (the

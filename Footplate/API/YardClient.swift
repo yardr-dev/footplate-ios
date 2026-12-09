@@ -321,29 +321,43 @@ final class YardClient: Sendable {
     /// Picks `option` with `words` beside it (left out where empty).
     /// `weighed` is the phone's word that its person saw the card's
     /// weight and passed the unlock: sent only where it is true, and
-    /// not to a yard that takes none (`call`).
-    func answerAsk(bead: String, ask: Int64, option: Int64, words: String, actor: String, weighed: Bool = false) async throws {
+    /// not to a yard that takes none (`call`). `shown` is how many of the
+    /// card's follow-on commands the screen put in front of the person, the
+    /// ones of every option, and the yard refuses a pick whose count is not
+    /// the card's: sent only above 0, as a card with none takes none.
+    func answerAsk(bead: String, ask: Int64, option: Int64, words: String, actor: String, weighed: Bool = false, shown: Int = 0) async throws {
         var args: [String: Any] = ["bead": bead, "ask": ask, "option": option, "actor": actor]
         if !words.isEmpty { args["words"] = words }
         if weighed { args["weighed"] = true }
+        if shown > 0 { args["shown"] = shown }
         _ = try await call(method: "AnswerAsk", args: args)
     }
 
     /// Approves a run ask: the yard runs the command the ask holds, as
     /// its operator. No `run.ask` values are sent; a card that asks
     /// for any is refused by the yard, which a later bead shows the
-    /// yard command for. `weighed` as in `answerAsk`. A `user device
-    /// pair` card's approval answers the pairing it opened, once and to
-    /// this call alone, and that is the value returned: the yard reads
+    /// yard command for. `weighed` and `shown` as in `answerAsk`. A `user
+    /// device pair` card's approval answers the pairing it opened, once and
+    /// to this call alone, and that is the value returned: the yard reads
     /// it back to no one, nothing here keeps or prints it, and every
     /// other approval returns nil. A pairing the answer holds in a
     /// shape that cannot be shown is nil too, and the approval stands.
+    /// `approval` is this call with the rest of the answer.
     @discardableResult
-    func approveAsk(bead: String, ask: Int64, actor: String, weighed: Bool = false) async throws -> Pairing? {
+    func approveAsk(bead: String, ask: Int64, actor: String, weighed: Bool = false, shown: Int = 0) async throws -> Pairing? {
+        try await approval(bead: bead, ask: ask, actor: actor, weighed: weighed, shown: shown).pairing
+    }
+
+    /// `approveAsk`, with the whole of its answer: the pairing, and where
+    /// the card carried follow-ons, which ran after it and which wait.
+    @discardableResult
+    func approval(bead: String, ask: Int64, actor: String, weighed: Bool = false, shown: Int = 0) async throws -> Approved {
         var args: [String: Any] = ["bead": bead, "ask": ask, "actor": actor]
         if weighed { args["weighed"] = true }
+        if shown > 0 { args["shown"] = shown }
         let reply = try await call(method: "ApproveAsk", args: args)
-        return Pairing(result: reply.whole["result"] as? [String: Any])
+        let result = reply.whole["result"] as? [String: Any]
+        return Approved(pairing: Pairing(result: result), follows: FollowsRan(result: result))
     }
 
     /// Ends the open pairing of `user`, who is this device's own: the

@@ -603,12 +603,12 @@ extension Follower: Followed {
         try await client.line(depot: depot)
     }
 
-    func answer(bead: String, ask: Int64, option: Int64, words: String, weighed: Bool) async throws {
-        try await client.answerAsk(bead: bead, ask: ask, option: option, words: words, actor: me(), weighed: weighed)
+    func answer(bead: String, ask: Int64, option: Int64, words: String, weighed: Bool, shown: Int) async throws {
+        try await client.answerAsk(bead: bead, ask: ask, option: option, words: words, actor: me(), weighed: weighed, shown: shown)
     }
 
-    func approve(bead: String, ask: Int64, weighed: Bool) async throws -> Pairing? {
-        try await client.approveAsk(bead: bead, ask: ask, actor: me(), weighed: weighed)
+    func approve(bead: String, ask: Int64, weighed: Bool, shown: Int) async throws -> Approved {
+        try await client.approval(bead: bead, ask: ask, actor: me(), weighed: weighed, shown: shown)
     }
 
     /// The phone's own user, as `/user/me` answered, and never the name
