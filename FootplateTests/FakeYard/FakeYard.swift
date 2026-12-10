@@ -886,6 +886,15 @@ final class FakeYard: HTTPTransport, @unchecked Sendable {
                     : "argument \"\(stray)\": \(method) has none of that name (it takes \(list))"
                 return FakeResponse.refused(message)
             }
+            if method == "AnswerAsk" {
+                let option = (body["option"] as? NSNumber)?.int64Value ?? 0
+                let picks = (body["picks"] as? [Any])?.compactMap { ($0 as? NSNumber)?.int64Value } ?? []
+                if option != 0, !picks.isEmpty {
+                    let ask = (body["ask"] as? NSNumber)?.int64Value ?? 0
+                    let list = picks.map(String.init).joined(separator: ", ")
+                    return FakeResponse.refused("answer \(ask): an option or picks, not both: option \(option) beside picks \(list)")
+                }
+            }
             // The open pairing of the device's own user ends, as the yard's
             // DevicePairCloseSelf ends it; none open, or another user's,
             // is no pairing, in the yard's words.

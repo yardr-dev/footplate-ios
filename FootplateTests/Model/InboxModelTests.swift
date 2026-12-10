@@ -1553,6 +1553,8 @@ final class FakeFollowed: Followed {
     /// How many follow-on commands each of `answers` and `approvals` said
     /// the card drew, in the same order.
     var answersShown: [Int] = []
+    /// The `picks` each of `answers` sent, in the same order.
+    var answersPicks: [[Int64]] = []
     var approvalsShown: [Int] = []
     /// Whether its calls are sealed inside the yard's channel.
     var sealed = false
@@ -1810,10 +1812,11 @@ final class FakeFollowed: Followed {
         pendingFlowRead = nil
     }
 
-    func answer(bead: String, ask: Int64, option: Int64, words: String, weighed: Bool, shown: Int) async throws {
+    func answer(bead: String, ask: Int64, option: Int64, words: String, weighed: Bool, shown: Int, picks: [Int64]) async throws {
         if let answerRefuse { throw answerRefuse }
         answers.append((bead, ask, option, words, weighed))
         answersShown.append(shown)
+        answersPicks.append(picks)
     }
 
     func approve(bead: String, ask: Int64, weighed: Bool, shown: Int) async throws -> Approved {

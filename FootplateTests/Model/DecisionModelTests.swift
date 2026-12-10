@@ -2128,8 +2128,8 @@ final class DecisionModelTests: XCTestCase {
         await again.card.pick()
         XCTAssertEqual(again.followed.answers.map(\.2), [2])
 
-        // Several picks: the line names each, and the phone answers one pick,
-        // the first that stands.
+        // Several picks: the line names each, and when the ask has `several`
+        // set, Change starts with every standing pick ticked and sends them all.
         let manyTaken = DecidedAsk(
             bead: "yd-find", ask: 6, question: "Which of the findings go first?", state: "answered", option: 1,
             picks: [1, 3], pickLabels: ["The race", "The flake"], default: [1, 3], byDefault: true, answeredAt: "2026-10-07T16:23:00Z"
@@ -2140,6 +2140,19 @@ final class DecisionModelTests: XCTestCase {
         XCTAssertEqual(many.options.map(\.defaulted), [true, false, true])
         several.card.toggleChange()
         XCTAssertEqual(several.card.state.chosen, 1)
+
+        var findSeveralTaken = Self.findTaken
+        findSeveralTaken.asks[0].several = true
+        let severalChange = defaultYard(decided: [manyTaken], beads: [findSeveralTaken])
+        _ = await shown(severalChange.card, severalChange.nav, "yd-find", 6)
+        XCTAssertEqual(severalChange.card.state.ticked, [], "nothing ticked while Change is shut")
+        severalChange.card.toggleChange()
+        XCTAssertEqual(severalChange.card.state.ticked, [1, 3], "Change starts with every standing pick ticked")
+        XCTAssertEqual(severalChange.card.state.chosen, 0)
+        await severalChange.card.pick()
+        XCTAssertEqual(severalChange.followed.answersPicks, [[1, 3]])
+        XCTAssertEqual(severalChange.followed.answers.map(\.2), [0])
+        severalChange.card.leave()
 
         // An answer a person gave (the yard's mark is gone) is a plain decided
         // card, as it was.
@@ -2472,6 +2485,85 @@ final class DecisionModelTests: XCTestCase {
         XCTAssertEqual(list.unlabelled, [])
         await list.readLabels()
         XCTAssertEqual(followed.beadAsked, [])
+    }
+
+    // An ask that takes several picks (`several`): every recommended option
+    // starts ticked and marked recommended, the why stands once under the
+    // first, You decide clears the others and another clears You decide,
+    // nothing ticked sends nothing, 2+ picks go as `picks` without `option`,
+    // one pick goes as `option` without `picks`, and a decided row names every
+    // pick with its label.
+    func testASeveralAskTicksItsRecommendedBoxesAndAnswersWithPicks() async {
+        let card = await opened("yd-several", 51)
+        let state = card.state
+        XCTAssertTrue(state.several)
+        XCTAssertEqual(state.chosen, 0)
+        XCTAssertEqual(state.ticked, [1, 3])
+        XCTAssertEqual(state.options.map(\.recommended), [true, false, true, false, false])
+        XCTAssertEqual(
+            state.options.map(\.why), ["both affect the release", "", "", "", ""],
+            "the why stands once, under the first recommended option"
+        )
+
+        // Pick straight away answers with picks [1, 3] and no option.
+        await card.pick()
+        XCTAssertEqual(calls("AnswerAsk").count, 1)
+        XCTAssertEqual(calls("AnswerAsk")[0]["picks"] as? [Int], [1, 3])
+        XCTAssertNil(calls("AnswerAsk")[0]["option"], "option is left out beside picks")
+        card.leave()
+
+        // Toggling: You decide (5) clears the others; ticking another (2) clears
+        // You decide; unticking all leaves nothing ticked and Pick sends nothing,
+        // even after a re-read of the bead; one tick sends `option` and no `picks`.
+        let again = await opened("yd-several", 51)
+        again.choose(5)
+        XCTAssertEqual(again.state.ticked, [5], "You decide clears the others")
+        again.choose(2)
+        XCTAssertEqual(again.state.ticked, [2], "another option clears You decide")
+        again.choose(2)
+        XCTAssertEqual(again.state.ticked, [], "unticking the last leaves nothing ticked")
+        await again.pick()
+        XCTAssertEqual(calls("AnswerAsk").count, 1, "nothing ticked sends nothing")
+        await noted(152, "yd-several", open: [Self.links])
+        XCTAssertEqual(again.state.ticked, [], "a re-read keeps the person's empty set")
+        again.choose(2)
+        await again.pick()
+        XCTAssertEqual(calls("AnswerAsk").count, 2)
+        XCTAssertEqual(calls("AnswerAsk")[1]["option"] as? Int, 2)
+        XCTAssertNil(calls("AnswerAsk")[1]["picks"], "one tick sends option alone")
+        again.leave()
+
+        // A weighty several ask passes the gate and sends weighed with picks.
+        let weightyJSON = #"{"result": {"id": "yd-several-w", "title": "Weighty several", "body": "", "stage": "new", "labels": [], "notes": [], "asks": [{"ask": 52, "to": "jo", "asker": "yardmaster", "since": "2026-10-08T09:30:00Z", "question": "Which?", "context": [], "options": [{"label": "First"}, {"label": "Second"}, {"label": "You decide"}], "several": true, "recommend": 1, "recommended": [1, 2], "state": "open", "weight": [{"class": "trust", "line": "changes trust"}]}]}}"#
+        fake.nextFor(yard: "laptop", path: "/user/call/Bead", .json(200, weightyJSON))
+        unlock.promptResults = [false, true]
+        let gated = await opened("yd-several-w", 52)
+        await gated.pick()
+        XCTAssertEqual(calls("AnswerAsk").count, 2, "cancelled unlock sends nothing")
+        XCTAssertEqual(unlock.reasons.last, "pick First, Second in laptop")
+        await gated.pick()
+        XCTAssertEqual(calls("AnswerAsk").count, 3)
+        XCTAssertEqual(calls("AnswerAsk")[2]["picks"] as? [Int], [1, 2])
+        XCTAssertNil(calls("AnswerAsk")[2]["option"])
+        XCTAssertEqual(calls("AnswerAsk")[2]["weighed"] as? Bool, true)
+        gated.leave()
+
+        // A decided row names every pick with its label; a one-pick row stays
+        // as it was.
+        let both = DecidedAsk(
+            bead: "yd-several", ask: 51, question: "Which findings should we fix before the release?",
+            state: "answered", option: 1, optionLabel: "The race in the queue",
+            picks: [1, 3], pickLabels: ["The race in the queue", "The stale cache"]
+        )
+        let one = DecidedAsk(
+            bead: "yd-links", ask: 3, question: "Move them?",
+            state: "answered", option: 1, optionLabel: "Move them now"
+        )
+        let listYard = defaultYard(decided: [both, one])
+        XCTAssertEqual(
+            listYard.list.state.decided.map(\.what),
+            ["answered: 1, 3 · The race in the queue; The stale cache", "answered: Move them now"]
+        )
     }
 
     private func loaded(coordinator: String = "yardmaster") -> Loaded {

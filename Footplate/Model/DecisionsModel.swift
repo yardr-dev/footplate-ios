@@ -364,6 +364,9 @@ func waits(_ since: String, now: Date) -> String {
 func became(_ ask: DecidedAsk, now: Date, zone: TimeZone) -> String {
     switch ask.state {
     case "answered":
+        if ask.picks.count > 1 {
+            return "answered: \(pickText(ask.picks, labels: ask.pickLabels.map(oneLine)))"
+        }
         if ask.option == 0, !ask.words.isEmpty { return "answered: \(ask.words)" }
         if !ask.optionLabel.isEmpty { return "answered: \(ask.optionLabel)" }
         return "answered"
@@ -524,6 +527,12 @@ func pickCommand(bead: String, ask: Int64, option: Int64) -> String {
     "yardr bead answer \(bead) \(ask) \(option) [words]"
 }
 
+/// The command that picks every option in `picks` on the yard's machine.
+func picksCommand(bead: String, ask: Int64, picks: [Int64]) -> String {
+    let list = picks.map(String.init).joined(separator: ",")
+    return "yardr bead answer \(bead) \(ask) \(list) [words]"
+}
+
 /// The command that answers a card on the yard's machine, in place of
 /// Pick, Approve or Give: a secret ask the phone does not offer, or one
 /// the yard refused — a run approval's, a pick's with its option, or a
@@ -531,7 +540,7 @@ func pickCommand(bead: String, ask: Int64, option: Int64) -> String {
 /// the yard is reached sealed: a sealed secret is given on the phone until
 /// the yard refuses it. The bare `yardr bead answer <bead> <ask>` is never
 /// shown: the CLI refuses it without a mode.
-func elsewhereCommand(bead: String, ask: BeadAsk, chosen: Int64, refused: Bool, sealed: Bool) -> String? {
+func elsewhereCommand(bead: String, ask: BeadAsk, chosen: Int64, picks: [Int64] = [], refused: Bool, sealed: Bool) -> String? {
     if answeredElsewhere(ask.secret, sealed: sealed) {
         return secretCommand(bead: bead, ask: ask.ask)
     }
@@ -541,6 +550,9 @@ func elsewhereCommand(bead: String, ask: BeadAsk, chosen: Int64, refused: Bool, 
     }
     if ask.run != nil {
         return approveCommand(bead: bead, ask: ask.ask, run: ask.run)
+    }
+    if !picks.isEmpty {
+        return picksCommand(bead: bead, ask: ask.ask, picks: picks)
     }
     if chosen > 0 {
         return pickCommand(bead: bead, ask: ask.ask, option: chosen)

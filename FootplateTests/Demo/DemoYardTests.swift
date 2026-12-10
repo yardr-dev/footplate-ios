@@ -210,6 +210,16 @@ final class DemoYardTests: XCTestCase {
         var words = demoYard()
         XCTAssertTrue(words.answer(bead: "yd-4k2m", ask: 3, option: 0, words: "Friday morning"))
         XCTAssertEqual(words.asks.decided.first.map { became($0, now: fixed, zone: .gmt) }, "answered: Friday morning")
+
+        // Several picks record every pick and its label, with option as the first.
+        var several = demoYard()
+        XCTAssertTrue(several.answer(bead: "yd-4k2m", ask: 3, option: 0, picks: [3, 1], words: ""))
+        let picked = try XCTUnwrap(several.asks.decided.first)
+        XCTAssertEqual(picked.option, 1)
+        XCTAssertEqual(picked.picks, [1, 3])
+        XCTAssertEqual(picked.optionLabel, "Land it today")
+        XCTAssertEqual(picked.pickLabels, ["Land it today", "You decide"])
+        XCTAssertEqual(several.bead("yd-4k2m")?.asks.first?.picks, [1, 3])
     }
 
     func testAFileIsKeptByItsHashAndCarriedByTheLetter() throws {

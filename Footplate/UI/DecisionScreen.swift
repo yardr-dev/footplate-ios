@@ -112,7 +112,7 @@ struct DecisionsScreen: View {
                                 Text(line.what)
                                     .themeType(.meta)
                                     .foregroundStyle(ThemeColor.textSecondary.color)
-                                    .lineLimit(1)
+                                    .lineLimit(2)
                             }
                             .frame(maxWidth: .infinity, alignment: .leading)
                             .padding(.horizontal, 4)
@@ -396,11 +396,14 @@ struct DecisionScreen: View {
                 if state.typeBack {
                     field("No screen lock: type \(state.ask) back to pick", text: $typedField, mono: true) { model.typed($0) }
                 }
-                Button(wordsOnly ? "Answer" : "Pick") {
+                let ready = wordsOnly
+                    ? !wordsField.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+                    : (state.several ? !state.ticked.isEmpty : state.chosen != 0)
+                Button(pickTitle(state, wordsOnly: wordsOnly)) {
                     Task { await model.pick() }
                 }
                 .buttonStyle(FootplateButtonStyle(primary: true))
-                .disabled((wordsOnly ? wordsField.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty : state.chosen == 0) || state.sending || state.unlocking != nil)
+                .disabled(!ready || state.sending || state.unlocking != nil)
             }
             if approving {
                 if state.typeBack {
@@ -463,11 +466,12 @@ struct DecisionScreen: View {
                 if state.typeBack {
                     field("No screen lock: type \(state.ask) back to pick", text: $typedField, mono: true) { model.typed($0) }
                 }
-                Button("Pick") {
+                let ready = state.several ? !state.ticked.isEmpty : state.chosen != 0
+                Button(pickTitle(state)) {
                     Task { await model.pick() }
                 }
                 .buttonStyle(FootplateButtonStyle(primary: true))
-                .disabled(state.chosen == 0 || state.sending || state.unlocking != nil)
+                .disabled(!ready || state.sending || state.unlocking != nil)
             }
         } else {
             Text(defaultStands)
@@ -600,18 +604,39 @@ struct DecisionScreen: View {
         }
     }
 
+    /// The Pick button's label: `Answer` on a words-only ask, `Pick 1, 3` on an
+    /// ask that takes several with boxes ticked, and `Pick` otherwise.
+    private func pickTitle(_ state: DecisionState, wordsOnly: Bool = false) -> String {
+        if wordsOnly { return "Answer" }
+        if state.several, !state.ticked.isEmpty {
+            return "Pick \(state.ticked.sorted().map(String.init).joined(separator: ", "))"
+        }
+        return "Pick"
+    }
+
     private func options(_ state: DecisionState, enabled: Bool) -> some View {
         VStack(alignment: .leading, spacing: 0) {
             if !state.options.isEmpty {
                 Spacer().frame(height: 4)
             }
+            if state.several, !state.options.isEmpty, state.done == nil {
+                Text("Pick one or more")
+                    .themeType(.meta)
+                    .foregroundStyle(ThemeColor.textSecondary.color)
+                    .padding(.bottom, 4)
+                    .accessibilityIdentifier("decision-several-hint")
+            }
             ForEach(Array(state.options.enumerated()), id: \.offset) { _, option in
+                let selected = state.several ? state.ticked.contains(option.number) : state.chosen == option.number
+                let icon = state.several
+                    ? (selected ? "checkmark.square.fill" : "square")
+                    : (selected ? "largecircle.fill.circle" : "circle")
                 Button {
                     model.choose(option.number)
                 } label: {
                     HStack(alignment: .center, spacing: 12) {
                         if enabled {
-                            Image(systemName: state.chosen == option.number ? "largecircle.fill.circle" : "circle")
+                            Image(systemName: icon)
                                 .font(.system(size: 20))
                                 .foregroundStyle(ThemeColor.textAccent.color)
                                 .frame(width: 48, height: 48)

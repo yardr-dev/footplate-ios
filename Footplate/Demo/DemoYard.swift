@@ -501,10 +501,10 @@ struct DemoYard: Sendable {
         return ref
     }
 
-    /// Picks `option` (0: none), with `words` beside it. False where the
-    /// ask is not open.
-    mutating func answer(bead: String, ask: Int64, option: Int64, words: String) -> Bool {
-        decide(bead: bead, ask: ask, state: "answered", option: option, words: words)
+    /// Picks `option` (0: none), or every option in `picks` on an ask that
+    /// takes several, with `words` beside it. False where the ask is not open.
+    mutating func answer(bead: String, ask: Int64, option: Int64, picks: [Int64] = [], words: String) -> Bool {
+        decide(bead: bead, ask: ask, state: "answered", option: option, picks: picks, words: words)
     }
 
     /// Puts the ask aside until tomorrow. False where it is not open.
@@ -530,25 +530,32 @@ struct DemoYard: Sendable {
     /// Moves an open ask to the decided, as the yard lists it, on the
     /// card and on the line: the bead waits for nobody then.
     private mutating func decide(
-        bead id: String, ask: Int64, state: String, option: Int64 = 0, words: String = "", returnAt: String = ""
+        bead id: String, ask: Int64, state: String, option: Int64 = 0, picks: [Int64] = [], words: String = "", returnAt: String = ""
     ) -> Bool {
         guard let index = open.firstIndex(where: { $0.bead == id && $0.ask == ask }) else { return false }
         let asked = open.remove(at: index)
         let card = beads[id]?.asks.first { $0.ask == ask }
+        let ordered = picks.isEmpty ? (option > 0 ? [option] : []) : Array(Set(picks)).sorted()
+        let firstOption = ordered.first ?? option
+        let manyPicks = ordered.count >= 2 ? ordered : []
+        let labels = card.map { card in
+            manyPicks.compactMap { card.options.indices.contains(Int($0) - 1) ? card.options[Int($0) - 1].label : nil }
+        } ?? []
         let label = card.flatMap { card in
-            card.options.indices.contains(Int(option) - 1) ? card.options[Int(option) - 1].label : nil
+            card.options.indices.contains(Int(firstOption) - 1) ? card.options[Int(firstOption) - 1].label : nil
         } ?? ""
         decided.insert(
             DecidedAsk(
                 bead: id, beadTitle: asked.beadTitle, topic: asked.topic, ask: ask, question: asked.question,
-                asker: asked.asker, since: asked.since, state: state, option: option, optionLabel: label,
-                words: words, by: Self.user, returnAt: returnAt
+                asker: asked.asker, since: asked.since, state: state, option: firstOption, optionLabel: label,
+                words: words, by: Self.user, returnAt: returnAt, picks: manyPicks, pickLabels: labels
             ),
             at: 0
         )
         if var bead = beads[id], let at = bead.asks.firstIndex(where: { $0.ask == ask }) {
             bead.asks[at].state = state
-            bead.asks[at].option = option
+            bead.asks[at].option = firstOption
+            bead.asks[at].picks = manyPicks
             bead.asks[at].words = words
             beads[id] = bead
         }

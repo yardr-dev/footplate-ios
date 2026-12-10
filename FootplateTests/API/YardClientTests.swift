@@ -256,7 +256,19 @@ final class YardClientTests: XCTestCase {
                 XCTAssertFalse(ask.byDefault)
                 XCTAssertEqual(ask.picks, [])
                 XCTAssertEqual(ask.follows, [])
+                XCTAssertFalse(ask.several)
+                XCTAssertEqual(ask.recommended, [])
                 XCTAssertEqual(bead.status, "")
+            }),
+            // An ask that takes several picks (`several`, `recommended`, beside
+            // `recommend`, which stays the first).
+            ("Bead", #"{"bead":"yd-several"}"#, {
+                let ask = try await laptop.bead("yd-several").asks[0]
+                XCTAssertTrue(ask.several)
+                XCTAssertEqual(ask.recommend, 1)
+                XCTAssertEqual(ask.recommended, [1, 3])
+                XCTAssertEqual(ask.why, "both affect the release")
+                XCTAssertEqual(ask.options.count, 5)
             }),
             // A run card's follow-on commands (`follows`, beside `run`): each
             // its ask, its command whole and its argv, what it does and its own
@@ -366,6 +378,14 @@ final class YardClientTests: XCTestCase {
             ("AnswerAsk", #"{"bead":"yd-map","ask":7,"option":2,"words":"hal","actor":"jo","weighed":true,"shown":3}"#, {
                 try await laptop.answerAsk(bead: "yd-map", ask: 7, option: 2, words: "hal", actor: "jo", weighed: true, shown: 3)
             }),
+            // Several picks send `picks` without `option` when 2 or more, and
+            // `option` alone without `picks` for one (so an older yard takes it).
+            ("AnswerAsk", #"{"bead":"yd-several","ask":51,"picks":[1,3],"actor":"jo"}"#, {
+                try await laptop.answerAsk(bead: "yd-several", ask: 51, option: 0, words: "", actor: "jo", picks: [1, 3])
+            }),
+            ("AnswerAsk", #"{"bead":"yd-several","ask":51,"option":2,"actor":"jo"}"#, {
+                try await laptop.answerAsk(bead: "yd-several", ask: 51, option: 0, words: "", actor: "jo", picks: [2])
+            }),
             ("ApproveAsk", #"{"bead":"yd-tidy","ask":9,"actor":"jo","weighed":true}"#, {
                 try await laptop.approveAsk(bead: "yd-tidy", ask: 9, actor: "jo", weighed: true, shown: 0)
             }),
@@ -431,7 +451,8 @@ final class YardClientTests: XCTestCase {
         let asks = try JSONDecoder().decode(Asks.self, from: Data(#"""
         {"open": [
           {"bead": "yd-links", "bead_title": "Move the links", "ask": 73, "question": "Which name does the new tool take?",
-           "asker": "yardmaster", "since": "2026-10-08T09:00:00Z", "default": [1, 3], "default_at": "2026-10-08T09:30:00Z"},
+           "asker": "yardmaster", "since": "2026-10-08T09:00:00Z", "default": [1, 3], "default_at": "2026-10-08T09:30:00Z",
+           "several": true, "recommended": [1, 3]},
           {"bead": "yd-links", "ask": 74, "question": "Plain?", "asker": "yardmaster", "since": "2026-10-08T09:00:00Z"}
         ], "decided": [
           {"bead": "yd-links", "ask": 72, "question": "Which flag?", "state": "answered", "option": 1, "option_label": "retain",
@@ -443,22 +464,29 @@ final class YardClientTests: XCTestCase {
         """#.utf8))
         XCTAssertEqual(asks.open.map(\.default), [[1, 3], []])
         XCTAssertEqual(asks.open.map(\.defaultAt), ["2026-10-08T09:30:00Z", ""])
+        XCTAssertEqual(asks.open.map(\.several), [true, false])
+        XCTAssertEqual(asks.open.map(\.recommended), [[1, 3], []])
         XCTAssertEqual(asks.open.map(\.waitsOnPerson), [false, true])
         XCTAssertEqual(asks.decided.map(\.byDefault), [true, false])
         XCTAssertEqual(asks.decided[0].answeredAt, "2026-10-08T09:45:00Z")
         XCTAssertEqual(asks.decided[0].picks, [1, 2])
         XCTAssertEqual(asks.decided[0].pickLabels, ["retain", "drop"])
+        XCTAssertEqual(asks.decided[1].picks, [])
+        XCTAssertEqual(asks.decided[1].pickLabels, [])
         XCTAssertEqual(asks.decided[1].default, [2], "a person answered first: the default is the ask's own, taken by nobody")
         XCTAssertEqual(asks.decided[1].answeredAt, "")
 
         let bead = try JSONDecoder().decode(Bead.self, from: Data(#"""
         {"id": "yd-links", "title": "Move the links", "stage": "merged", "status": "closed", "asks": [
-          {"ask": 72, "options": [{"label": "retain"}, {"label": "drop"}], "state": "answered", "option": 1, "picks": [1, 2],
+          {"ask": 72, "options": [{"label": "retain"}, {"label": "drop"}], "several": true, "recommend": 1, "recommended": [1, 2],
+           "state": "answered", "option": 1, "picks": [1, 2],
            "default": [1, 2], "default_at": "2026-10-08T09:30:00Z", "by_default": true, "answered_at": "2026-10-08T09:45:00Z"}
         ]}
         """#.utf8))
         XCTAssertEqual(bead.status, "closed")
         let ask = bead.asks[0]
+        XCTAssertTrue(ask.several)
+        XCTAssertEqual(ask.recommended, [1, 2])
         XCTAssertEqual([ask.default, ask.picks], [[1, 2], [1, 2]])
         XCTAssertEqual([ask.defaultAt, ask.answeredAt], ["2026-10-08T09:30:00Z", "2026-10-08T09:45:00Z"])
         XCTAssertTrue(ask.byDefault)

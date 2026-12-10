@@ -468,6 +468,12 @@ struct OpenAsk: Equatable, Sendable {
     var `default`: [Int64] = []
     /// When the yard takes `default`; present with it.
     var defaultAt: String = ""
+    /// True when the ask takes one or more picks (`yardr bead ask --several`);
+    /// absent on a plain one-pick ask.
+    var several: Bool = false
+    /// Every recommended option in card order when two or more are recommended;
+    /// absent otherwise.
+    var recommended: [Int64] = []
 }
 
 /// One that is open no more, newest first.
@@ -548,6 +554,12 @@ struct BeadAsk: Equatable, Sendable {
     var options: [AskOption] = []
     /// The recommended option's number; 0 when nothing is recommended.
     var recommend: Int64 = 0
+    /// True when the ask takes one or more picks (`yardr bead ask --several`);
+    /// absent on a plain one-pick ask.
+    var several: Bool = false
+    /// Every recommended option in card order when two or more are recommended
+    /// (`recommend` stays the first); absent otherwise.
+    var recommended: [Int64] = []
     var why: String = ""
     var about: [AboutBead] = []
     /// `open`, `answered`, `put aside`, `declined` or `taken back`.
@@ -1088,7 +1100,7 @@ extension Follow: Codable {
 
 extension OpenAsk: Codable {
     enum CodingKeys: String, CodingKey {
-        case bead, topic, ask, question, asker, since, secret, run, identity, weight, follows
+        case bead, topic, ask, question, asker, since, secret, run, identity, weight, follows, several, recommended
         case `default`
         case beadTitle = "bead_title"
         case defaultAt = "default_at"
@@ -1109,6 +1121,8 @@ extension OpenAsk: Codable {
         follows = box.list(.follows, of: Follow.self)
         `default` = box.list(.default, of: Int64.self)
         defaultAt = box.string(.defaultAt)
+        several = box.bool(.several)
+        recommended = box.list(.recommended, of: Int64.self)
     }
 }
 
@@ -1182,7 +1196,7 @@ extension AboutBead: Codable {
 
 extension BeadAsk: Codable {
     enum CodingKeys: String, CodingKey {
-        case ask, to, asker, since, question, context, options, recommend, why, about, state, option, words, secret, run, identity, weight, follows, picks
+        case ask, to, asker, since, question, context, options, recommend, several, recommended, why, about, state, option, words, secret, run, identity, weight, follows, picks
         case `default`
         case defaultAt = "default_at"
         case byDefault = "by_default"
@@ -1198,6 +1212,8 @@ extension BeadAsk: Codable {
         context = box.list(.context, of: String.self)
         options = box.list(.options, of: AskOption.self)
         recommend = box.int64(.recommend)
+        several = box.bool(.several)
+        recommended = box.list(.recommended, of: Int64.self)
         why = box.string(.why)
         about = box.list(.about, of: AboutBead.self)
         state = box.string(.state)

@@ -166,7 +166,12 @@ final class DemoTransport: HTTPTransport, @unchecked Sendable {
             return result(withYard { $0.line(args.text("depot")) })
         case "AnswerAsk":
             let (bead, ask) = (args.text("bead"), args.number("ask"))
-            return withYard({ $0.answer(bead: bead, ask: ask, option: args.number("option"), words: args.text("words")) })
+            let option = args.number("option")
+            let picks = args.numbers("picks")
+            if option != 0, !picks.isEmpty {
+                return refused("invalid", "An answer takes option or picks, not both.")
+            }
+            return withYard({ $0.answer(bead: bead, ask: ask, option: option, picks: picks, words: args.text("words")) })
                 ? done : notOpen
         case "DeferAsk":
             return withYard({ $0.putAside(bead: args.text("bead"), ask: args.number("ask")) }) ? done : notOpen
@@ -267,5 +272,9 @@ private extension Dictionary where Key == String, Value == Any {
 
     func number(_ key: String) -> Int64 {
         (self[key] as? NSNumber)?.int64Value ?? 0
+    }
+
+    func numbers(_ key: String) -> [Int64] {
+        (self[key] as? [Any])?.compactMap { ($0 as? NSNumber)?.int64Value } ?? []
     }
 }

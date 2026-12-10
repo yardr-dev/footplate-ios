@@ -318,15 +318,23 @@ final class YardClient: Sendable {
         try await answer(method: "Line", args: ["depot": depot], as: DepotLine.self)
     }
 
-    /// Picks `option` with `words` beside it (left out where empty).
+    /// Picks `option`, or every option in `picks` on an ask that takes several
+    /// (`picks` sent only when two or more are picked, with `option` left out,
+    /// since the yard refuses `option` beside `picks` and an older yard takes
+    /// `option` alone for one), with `words` beside it (left out where empty).
     /// `weighed` is the phone's word that its person saw the card's
     /// weight and passed the unlock: sent only where it is true, and
     /// not to a yard that takes none (`call`). `shown` is how many of the
     /// card's follow-on commands the screen put in front of the person, the
     /// ones of every option, and the yard refuses a pick whose count is not
     /// the card's: sent only above 0, as a card with none takes none.
-    func answerAsk(bead: String, ask: Int64, option: Int64, words: String, actor: String, weighed: Bool = false, shown: Int = 0) async throws {
-        var args: [String: Any] = ["bead": bead, "ask": ask, "option": option, "actor": actor]
+    func answerAsk(bead: String, ask: Int64, option: Int64, words: String, actor: String, weighed: Bool = false, shown: Int = 0, picks: [Int64] = []) async throws {
+        var args: [String: Any] = ["bead": bead, "ask": ask, "actor": actor]
+        if picks.count >= 2 {
+            args["picks"] = picks
+        } else {
+            args["option"] = picks.first ?? option
+        }
         if !words.isEmpty { args["words"] = words }
         if weighed { args["weighed"] = true }
         if shown > 0 { args["shown"] = shown }

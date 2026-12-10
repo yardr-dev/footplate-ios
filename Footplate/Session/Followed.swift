@@ -66,11 +66,13 @@ protocol Followed: AnyObject {
     /// read, and the yard's own words where it is not.
     func line(depot: String) async throws -> DepotLine
 
-    /// Picks `option` with `words` beside it; `weighed` only after a
-    /// passed gate on a weighty pick. `shown` is how many of the card's
-    /// follow-on commands the screen drew when the person picked: the yard
-    /// holds a pick to the card's count.
-    func answer(bead: String, ask: Int64, option: Int64, words: String, weighed: Bool, shown: Int) async throws
+    /// Picks `option`, or every option in `picks` on an ask that takes several
+    /// (`picks` sent only when two or more are picked, and `option` alone for
+    /// one), with `words` beside it; `weighed` only after a passed gate on a
+    /// weighty pick. `shown` is how many of the card's follow-on commands the
+    /// screen drew when the person picked: the yard holds a pick to the card's
+    /// count.
+    func answer(bead: String, ask: Int64, option: Int64, words: String, weighed: Bool, shown: Int, picks: [Int64]) async throws
 
     /// Approves a run ask, with `weighed` after a passed gate, and `shown`
     /// as `answer` has it. Where the ask was a `user device pair` card,

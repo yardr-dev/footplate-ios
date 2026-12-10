@@ -113,6 +113,13 @@ final class DemoTransportTests: XCTestCase {
         // decided key to read.
         let open = try await client.userOpenAsks(name: "guest")
         XCTAssertEqual(open, OpenQueue(open: asks.open))
+
+        // Answering with several picks records them through the transport too.
+        let severalClient = try self.client(DemoTransport())
+        try await severalClient.answerAsk(bead: "yd-4k2m", ask: 3, option: 0, words: "", actor: "guest", picks: [1, 2])
+        let severalAsks = try await severalClient.userAsks(name: "guest")
+        XCTAssertEqual(severalAsks.decided.first?.picks, [1, 2])
+        XCTAssertEqual(severalAsks.decided.first?.pickLabels, ["Land it today", "After Friday"])
     }
 
     func testTheStreamKeepsItsLinesWholeThroughItsHeartbeats() async throws {

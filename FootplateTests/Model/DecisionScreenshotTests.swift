@@ -345,6 +345,7 @@ final class DecisionScreenshotTests: XCTestCase {
         decision.leave()
         try await renderDefaultScreens()
         try await renderSheetScreens()
+        try await renderSeveralScreens()
     }
 
     // An ask's default in the dark and the light looks (footplate-ios-zyqf):
@@ -638,6 +639,113 @@ final class DecisionScreenshotTests: XCTestCase {
             XCTAssertEqual(decision.state.options.map(\.why), ["", "", ""])
             XCTAssertEqual(decision.state.options.map(\.recommended), [false, false, false])
             try await shot(DecisionScreen(model: decision, yard: "", bead: "yd-rec", ask: 5), "recommended", height: 980)
+        }
+        decision.leave()
+    }
+
+    // An ask that takes several picks in the dark and the light looks
+    // (footplate-ios-am5b): a card with four options and You decide, 1 and 3
+    // recommended (both ticked, why once under 1, "Pick one or more" above the
+    // boxes, and "Pick 1, 3"), and its decided row on the list naming both
+    // picks. Hand-run for the bead note; the gate runs it too, and asserts what
+    // each screen is made of and that each renders. PNGs land in
+    // `TEST_RUNNER_DECISION_SHOTS_DIR`.
+    private func renderSeveralScreens() async throws {
+        let scene = try XCTUnwrap(
+            UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }.first,
+            "no window scene to render in"
+        )
+        let fake = FakeYard()
+        let records = Records(secret: MemoryShelf(), plain: MemoryShelf(), origin: fake.origin)
+        records.keepSession(account: fake.email, session: fake.session())
+        records.keepYard(PairedYard(name: "", yard: "south", user: "jo", device: "phone", token: "yardr-dev-south-1"))
+        records.noteNotificationsAsked()
+        let nav = Nav(place: .decide)
+        let home = FakeFollowed()
+        let mailroom = Mailroom()
+        mailroom.setFollowers(["": home])
+        let now = parseInstant("2026-10-08T11:30:00Z")!
+        let zone = TimeZone(secondsFromGMT: 0)!
+        let inbox = InboxModel(
+            pairer: Pairer(edge: try fake.edge(), records: records),
+            records: records, followers: { ["": home] }, mailroom: mailroom, nav: nav, now: { now }, zone: { zone }
+        )
+        home.beads = [
+            "yd-several": Bead(id: "yd-several", title: "Which findings go first", stage: "new", asks: [
+                BeadAsk(
+                    ask: 51, asker: "yardmaster", since: "2026-10-08T09:30:00Z",
+                    question: "Which findings should we fix before the release?",
+                    context: ["Four findings turned up in review."],
+                    options: [
+                        AskOption(label: "The race in the queue", consequence: "can drop a wake under load"),
+                        AskOption(label: "The slow test", consequence: "adds twenty seconds to the gate"),
+                        AskOption(label: "The stale cache", consequence: "keeps yesterday's labels until reload"),
+                        AskOption(label: "The log typo", consequence: "harmless in the log"),
+                        AskOption(label: youDecide, consequence: "leave it to yardmaster"),
+                    ],
+                    recommend: 1, several: true, recommended: [1, 3], why: "both affect the release", state: "open"
+                ),
+            ]),
+        ]
+        var state = Loaded(
+            me: Me(user: "jo", saidBy: "phone", yard: "south"), head: 151, settings: Settings(), user: User(name: "jo"),
+            crew: [], users: [User(name: "jo")], inbox: Inbox(), notifications: Notifications(), asks: OpenQueue()
+        )
+        state.asks = OpenQueue(open: [
+            OpenAsk(
+                bead: "yd-links", beadTitle: "Move the links", ask: 3,
+                question: "Move this yard's links to the declared source now?",
+                asker: "yardmaster", since: "2026-10-08T09:30:00Z"
+            ),
+        ], decided: [
+            DecidedAsk(
+                bead: "yd-several", beadTitle: "Which findings go first", ask: 49,
+                question: "Which findings should we fix before the release?",
+                asker: "yardmaster", since: "2026-10-08T09:30:00Z", state: "answered",
+                option: 1, optionLabel: "The race in the queue",
+                picks: [1, 3], pickLabels: ["The race in the queue", "The stale cache"]
+            ),
+            DecidedAsk(
+                bead: "yd-greet", beadTitle: "The greeting", ask: 5,
+                question: "What should the tone of the greeting be?",
+                asker: "yardmaster", since: "2026-10-08T09:00:00Z", state: "answered",
+                option: 1, optionLabel: "Warm"
+            ),
+        ])
+        home.up(state)
+        let decisions = DecisionsModel(records: records, mailroom: mailroom, nav: nav, now: { now }, zone: { zone })
+        let conversation = ConversationModel(mailroom: mailroom, now: { now }, zone: { zone })
+        let decision = DecisionModel(
+            mailroom: mailroom, records: records, nav: nav, conversation: conversation, unlock: FakeUnlock(),
+            now: { now }, zone: { zone }
+        )
+        let dir = ProcessInfo.processInfo.environment["DECISION_SHOTS_DIR"]
+            .map { URL(fileURLWithPath: $0) }
+            ?? FileManager.default.temporaryDirectory.appendingPathComponent("decision-shots")
+        try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
+
+        await decisions.read()
+        XCTAssertEqual(
+            decisions.state.decided.map(\.what),
+            ["answered: 1, 3 · The race in the queue; The stale cache", "answered: Warm"]
+        )
+
+        for (style, look) in [(UIUserInterfaceStyle.dark, "dark"), (.light, "light")] {
+            func shot(_ view: some View, _ name: String, height: CGFloat = 874) async throws {
+                try await renderScreenshot(
+                    view, scene: scene, size: CGSize(width: 402, height: height), style: style,
+                    to: dir.appendingPathComponent("several-\(name)-\(look).png")
+                )
+            }
+            decision.leave()
+            try await shot(DecisionScreen(model: decision, yard: "", bead: "yd-several", ask: 51), "card")
+            let card = decision.state
+            XCTAssertTrue(card.several)
+            XCTAssertEqual(card.ticked, [1, 3])
+            XCTAssertEqual(card.options.map(\.recommended), [true, false, true, false, false])
+            XCTAssertEqual(card.options.map(\.why), ["both affect the release", "", "", "", ""])
+            decision.leave()
+            try await shot(DecisionsScreen(inbox: inbox, model: decisions, decision: decision, nav: nav), "decided")
         }
         decision.leave()
     }

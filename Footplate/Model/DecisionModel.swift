@@ -338,8 +338,15 @@ struct DecisionState: Equatable, Sendable {
     /// hold (`recommendedLine`); nil where one of them is the recommended, or
     /// none is.
     var recommendedLine: String? = nil
-    /// The option chosen, 0 while none is: Pick is enabled once one is.
+    /// True when the ask takes one or more picks (`yardr bead ask --several`):
+    /// options draw as boxes, and `ticked` holds the ticked numbers.
+    var several: Bool = false
+    /// The option chosen on a plain ask, 0 while none is: Pick is enabled once
+    /// one is.
     var chosen: Int64 = 0
+    /// The options ticked on an ask that takes several: every recommended
+    /// option at the start, empty once unticked or on a plain ask.
+    var ticked: Set<Int64> = []
     var words: String = ""
     /// What a card the edge cannot approve proposes, line by line: a run's
     /// command whole and its help line.
@@ -440,6 +447,10 @@ final class DecisionModel {
     /// notes of the latest read.
     private var readOwn: AboutDetail? = nil
     private var chosen: Int64 = 0
+    /// The boxes ticked on a several ask once the person has touched them or
+    /// opened Change; nil while untouched, so an open several ask starts with
+    /// its recommended options ticked and never snaps back after an untick.
+    private var ticked: Set<Int64>? = nil
     private var wordsText: String = ""
     private var typedText: String = ""
     private var unlocking: String? = nil
@@ -567,11 +578,14 @@ final class DecisionModel {
         let approvable = approvable(ask)
         let sealed = isSealed(yard)
         let givable = givable(ask, sealed: sealed)
+        let ticks = currentTicks(of: ask)
+        let sortedTicks = ticks.sorted()
         // An approval always passes the gate: a run wants nothing
         // picked. So does the giving of secrets.
-        let gated = approvable
-            || givable
-            || (chosen > 0 && needsGate(weight: weight, identity: ask.identity, options: ask.options, option: chosen))
+        let pickNeedsGate = ask.several
+            ? sortedTicks.contains { needsGate(weight: weight, identity: ask.identity, options: ask.options, option: $0) }
+            : (chosen > 0 && needsGate(weight: weight, identity: ask.identity, options: ask.options, option: chosen))
+        let gated = approvable || givable || pickNeedsGate
         let details = detailRows(of: ask, bead: bead)
         let pairs = ask.run.map(isDevicePairRun) ?? false
         let files = ask.run?.files ?? []
@@ -580,9 +594,12 @@ final class DecisionModel {
         // and on a card it took, whose default is the ask's own.
         let defaults: [Int64] = ask.takenByDefault || (ask.isOpen && done == nil && !ask.defaultAt.isEmpty) ? ask.default : []
         let closed = readClosed || refusedClosed
+        let recommended = recommendedOptions(ask)
+        let firstRecommended = recommended.first
         // A recommendation past the last option names none of them, and stands
         // as a line of its own past the list (a card of words alone has no list).
-        let recommendsUnlisted = !ask.options.isEmpty && ask.recommend > Int64(ask.options.count)
+        let recommendsUnlisted = !ask.options.isEmpty && recommended.isEmpty
+            && (ask.recommend > Int64(ask.options.count) || ask.recommended.contains { $0 > Int64(ask.options.count) })
         return DecisionState(
             read: true,
             ask: openedAsk,
@@ -600,22 +617,25 @@ final class DecisionModel {
             knownBeads: Set(details.map(\.id)),
             sheet: shownSheet,
             options: ask.options.enumerated().map { index, option in
-                let recommended = ask.recommend == Int64(index + 1)
+                let number = Int64(index + 1)
+                let isRecommended = recommended.contains(number)
                 return Choice(
-                    number: Int64(index + 1), label: option.label, consequence: option.consequence,
-                    recommended: recommended, defaulted: defaults.contains(Int64(index + 1)),
-                    why: recommended ? ask.why : ""
+                    number: number, label: option.label, consequence: option.consequence,
+                    recommended: isRecommended, defaulted: defaults.contains(number),
+                    why: number == firstRecommended ? ask.why : ""
                 )
             },
             recommendedLine: recommendsUnlisted ? recommendedLine(why: ask.why) : nil,
+            several: ask.several,
             chosen: chosen,
+            ticked: ticks,
             words: wordsText,
             proposes: proposes(ask),
             follows: followRows(followsOf(board: board, bead: bead, askNumber: openedAsk, ask: ask)),
             files: files.map(\.name),
             text: shownText.flatMap { files.indices.contains($0) ? PackText(files[$0]) : nil },
             approvable: approvable,
-            elsewhere: elsewhereCommand(bead: bead, ask: ask, chosen: chosen, refused: refused, sealed: sealed),
+            elsewhere: elsewhereCommand(bead: bead, ask: ask, chosen: chosen, picks: sortedTicks, refused: refused, sealed: sealed),
             refusal: refusal,
             secret: ask.secret != nil,
             secretElsewhere: answeredElsewhere(ask.secret, sealed: sealed),
@@ -652,6 +672,7 @@ final class DecisionModel {
             readAsk = nil
             readOwn = nil
             chosen = 0
+            ticked = nil
             wordsText = ""
             typedText = ""
             unlocking = nil
@@ -701,9 +722,16 @@ final class DecisionModel {
         detailReads = [:]
     }
 
-    /// Chooses option `number`; a prompt asked for another is forgotten.
+    /// Chooses option `number` on a plain ask, or toggles its box on an ask
+    /// that takes several; a prompt asked for another is forgotten.
     func choose(_ number: Int64) {
         guard unlocking == nil, !sending else { return }
+        if let ask = readAsk, ask.several {
+            guard number >= 1, number <= Int64(ask.options.count) else { return }
+            ticked = toggleTick(currentTicks(of: ask), option: number, youDecide: youDecideNumber(in: ask.options))
+            errorText = nil
+            return
+        }
         chosen = number
         errorText = nil
     }
@@ -805,14 +833,19 @@ final class DecisionModel {
     }
 
     /// Change: on a card the yard took by default, the options open with the
-    /// standing pick chosen (the first, where it took several: the phone
-    /// answers one pick), or shut again. Pick sends the pick, as it sends any;
+    /// standing pick chosen (every standing pick ticked on an ask that takes
+    /// several), or shut again. Pick sends the pick, as it sends any;
     /// the yard records it as the person's, which takes the mark away. Not
     /// offered where the bead is closed: the default stands.
     func toggleChange() {
         guard let ask = readAsk, ask.takenByDefault, !readClosed, !refusedClosed, !sending, unlocking == nil else { return }
         changing.toggle()
-        chosen = changing ? standingPicks(ask).first ?? 0 : 0
+        if ask.several {
+            ticked = changing ? Set(standingPicks(ask)) : nil
+            chosen = 0
+        } else {
+            chosen = changing ? standingPicks(ask).first ?? 0 : 0
+        }
         errorText = nil
     }
 
@@ -825,10 +858,11 @@ final class DecisionModel {
         guard let screen = screen(), let ask = readAsk else { return }
         if sending || unlocking != nil { return }
         let shown = shownCount(screen, ask)
+        let sortedTicks = currentTicks(of: ask).sorted()
         // A card the yard took by default is picked from its open Change,
         // and from no card whose bead is closed.
         if ask.takenByDefault, !changing || readClosed || refusedClosed { return }
-        if elsewhereCommand(bead: screen.bead, ask: ask, chosen: chosen, refused: refused, sealed: isSealed(screen.yard)) != nil { return }
+        if elsewhereCommand(bead: screen.bead, ask: ask, chosen: chosen, picks: sortedTicks, refused: refused, sealed: isSealed(screen.yard)) != nil { return }
         // A run ask is approved, not picked, even where the yard refused
         // the approval and the card shows the command.
         if ask.run != nil { return }
@@ -841,19 +875,34 @@ final class DecisionModel {
         // an answer, not a pick, so it needs words but no weight gate.
         if ask.options.isEmpty {
             if wordsText.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty { return }
-            await send(target: screen, weighed: false, shown: shown)
+            await send(target: screen, option: 0, picks: [], weighed: false, shown: shown)
+            return
+        }
+        let board = mailroom.boards[screen.yard]
+        let weight = weightOf(board: board, bead: screen.bead, askNumber: screen.ask, ask: ask)
+        if ask.several {
+            guard !sortedTicks.isEmpty else { return }
+            let option: Int64 = sortedTicks.count == 1 ? sortedTicks[0] : 0
+            let picks: [Int64] = sortedTicks.count >= 2 ? sortedTicks : []
+            if !sortedTicks.contains(where: { needsGate(weight: weight, identity: ask.identity, options: ask.options, option: $0) }) {
+                await send(target: screen, option: option, picks: picks, weighed: false, shown: shown)
+                return
+            }
+            let label = pickLabels(sortedTicks, among: ask.options.map(\.label)).joined(separator: ", ")
+            await passingTheGate(screen, ask: ask, reason: pickReason(option: label, yard: title(screen.yard))) {
+                await send(target: screen, option: option, picks: picks, weighed: true, shown: shown)
+            }
             return
         }
         if chosen == 0 { return }
-        let board = mailroom.boards[screen.yard]
-        let weight = weightOf(board: board, bead: screen.bead, askNumber: screen.ask, ask: ask)
-        if !needsGate(weight: weight, identity: ask.identity, options: ask.options, option: chosen) {
-            await send(target: screen, weighed: false, shown: shown)
+        let option = chosen
+        if !needsGate(weight: weight, identity: ask.identity, options: ask.options, option: option) {
+            await send(target: screen, option: option, picks: [], weighed: false, shown: shown)
             return
         }
-        let label = ask.options.indices.contains(Int(chosen - 1)) ? ask.options[Int(chosen - 1)].label : ""
+        let label = ask.options.indices.contains(Int(option - 1)) ? ask.options[Int(option - 1)].label : ""
         await passingTheGate(screen, ask: ask, reason: pickReason(option: label, yard: title(screen.yard))) {
-            await send(target: screen, weighed: true, shown: shown)
+            await send(target: screen, option: option, picks: [], weighed: true, shown: shown)
         }
     }
 
@@ -1018,11 +1067,10 @@ final class DecisionModel {
         }
     }
 
-    private func send(target: ScreenRef, weighed: Bool, shown: Int) async {
-        let option = chosen
+    private func send(target: ScreenRef, option: Int64, picks: [Int64], weighed: Bool, shown: Int) async {
         let words = wordsText.trimmingCharacters(in: .whitespacesAndNewlines)
         await answerCall(target: target, failed: "Not answered") { followed in
-            try await followed.answer(bead: target.bead, ask: target.ask, option: option, words: words, weighed: weighed, shown: shown)
+            try await followed.answer(bead: target.bead, ask: target.ask, option: option, words: words, weighed: weighed, shown: shown, picks: picks)
         }
     }
 
@@ -1091,7 +1139,7 @@ final class DecisionModel {
                 changeRefused(error, of: target, failed: failed)
             } else if case .refused = error,
                let ask = readAsk,
-               elsewhereCommand(bead: target.bead, ask: ask, chosen: chosen, refused: true, sealed: isSealed(target.yard)) != nil {
+               elsewhereCommand(bead: target.bead, ask: ask, chosen: chosen, picks: currentTicks(of: ask).sorted(), refused: true, sealed: isSealed(target.yard)) != nil {
                 refused = true
                 refusal = refusalWords(error)
                 errorText = nil
@@ -1119,6 +1167,7 @@ final class DecisionModel {
             refusedClosed = true
             changing = false
             chosen = 0
+            ticked = nil
             errorText = nil
         } else {
             errorText = "\(failed): \(refusalWords(error))"
@@ -1360,9 +1409,63 @@ final class DecisionModel {
         return run.command.isEmpty ? run.argv.joined(separator: " ") : run.command
     }
 
+    /// The boxes ticked on `ask`: empty on a plain ask and on a taken ask whose
+    /// Change is shut; what the person left them as once touched, else every
+    /// standing pick on a taken ask and every recommended option on an open one.
+    private func currentTicks(of ask: BeadAsk) -> Set<Int64> {
+        guard ask.several, !ask.options.isEmpty else { return [] }
+        if ask.takenByDefault && !changing { return [] }
+        let base: Set<Int64>
+        if let ticked {
+            base = ticked
+        } else if ask.takenByDefault {
+            base = Set(standingPicks(ask))
+        } else {
+            base = Set(recommendedOptions(ask))
+        }
+        let limit = Int64(ask.options.count)
+        return base.filter { $0 >= 1 && $0 <= limit }
+    }
+
     private func title(_ yard: String) -> String {
         records.kept.yards.first { $0.name == yard }?.title ?? yard
     }
+}
+
+/// Every recommended option of `ask`, in card order: `recommended` when two or
+/// more are recommended, else `recommend` alone, filtered to options the ask
+/// actually holds.
+func recommendedOptions(_ ask: BeadAsk) -> [Int64] {
+    let raw = ask.recommended.isEmpty ? (ask.recommend > 0 ? [ask.recommend] : []) : ask.recommended
+    let limit = Int64(ask.options.count)
+    return raw.filter { $0 >= 1 && $0 <= limit }
+}
+
+/// The number of an ask's `You decide` option, which the yard lists last; nil
+/// where the ask has none.
+func youDecideNumber(in options: [AskOption]) -> Int64? {
+    guard let last = options.last, last.label == youDecide else { return nil }
+    return Int64(options.count)
+}
+
+/// The boxes of an ask that takes several once `option` is tapped: ticking
+/// `You decide` clears the others, ticking another clears `You decide`, and
+/// tapping a ticked option unticks it.
+func toggleTick(_ ticked: Set<Int64>, option: Int64, youDecide: Int64?) -> Set<Int64> {
+    if ticked.contains(option) {
+        var next = ticked
+        next.remove(option)
+        return next
+    }
+    if let youDecide, option == youDecide {
+        return [option]
+    }
+    var next = ticked
+    if let youDecide {
+        next.remove(youDecide)
+    }
+    next.insert(option)
+    return next
 }
 
 /// The card's weight: the queue's, which is read again with it, else
