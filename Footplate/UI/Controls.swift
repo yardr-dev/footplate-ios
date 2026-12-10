@@ -255,3 +255,28 @@ extension CardNote {
     /// to draw under its words.
     var carriesFiles: Bool { !images.isEmpty || !files.isEmpty }
 }
+
+/// The Save of a file's row: a bordered button of 32 points in a target of
+/// 48, as the preview's Open card is, drawn from tokens and not from opacity,
+/// as `FootplateButtonStyle` is, dimmed while another save goes.
+struct SaveButtonStyle: ButtonStyle {
+    @Environment(\.isEnabled) private var isEnabled
+
+    func makeBody(configuration: Configuration) -> some View {
+        configuration.label
+            .themeType(.label)
+            .foregroundStyle((isEnabled ? ThemeColor.textAccent : ThemeColor.textDisabled).color)
+            .padding(.horizontal, 12)
+            .frame(minWidth: 48, minHeight: 32)
+            .background(
+                isEnabled && configuration.isPressed ? ThemeColor.surfacePressed.color : Color.clear,
+                in: RoundedRectangle(cornerRadius: 6)
+            )
+            .overlay {
+                RoundedRectangle(cornerRadius: 6)
+                    .strokeBorder((isEnabled ? ThemeColor.borderStrong : ThemeColor.borderSubtle).color, lineWidth: 1)
+            }
+            .frame(minHeight: 48)
+            .contentShape(Rectangle())
+    }
+}

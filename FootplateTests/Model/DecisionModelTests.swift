@@ -2566,6 +2566,188 @@ final class DecisionModelTests: XCTestCase {
         )
     }
 
+    // An ask's files: kinds (picture, text, link), 64 KiB text cut on a UTF-8
+    // boundary with control/direction stripping while keeping newlines and tabs,
+    // invalid UTF-8 falling back to a file row, lowercase-hex hash gating that
+    // fetches nothing for bad hashes, layout selection (tiles, texts, rows),
+    // saving a file row / cut text, and opening an option picture without
+    // changing the choice (single or several).
+    func testAnAsksFilesClassifyTruncateGuardHashesAndOpenPicturesWithoutChoosing() async throws {
+        let lowerHash = String(repeating: "a", count: 64)
+        let upperHash = String(repeating: "A", count: 64)
+
+        // Classification by MIME type and lowercase-hex hash.
+        XCTAssertEqual(askFileKind(BlobRef(hash: lowerHash, kind: "image/png")), .picture)
+        XCTAssertEqual(askFileKind(BlobRef(hash: lowerHash, kind: "image/jpeg")), .picture)
+        XCTAssertEqual(askFileKind(BlobRef(hash: lowerHash, kind: "text/plain; charset=utf-8")), .text)
+        XCTAssertEqual(askFileKind(BlobRef(hash: lowerHash, kind: "application/pdf")), .link)
+        XCTAssertEqual(askFileKind(BlobRef(hash: lowerHash, kind: "text/html; charset=utf-8")), .link)
+        XCTAssertEqual(askFileKind(BlobRef(hash: lowerHash, kind: "text/plain; charset=latin1")), .link)
+        XCTAssertEqual(askFileKind(BlobRef(hash: upperHash, kind: "image/png")), .link, "uppercase hex is no ask blob hash")
+        XCTAssertEqual(askFileKind(BlobRef(hash: "abc", kind: "text/plain; charset=utf-8")), .link)
+
+        // Text decoding: keeps newlines and tabs, strips control chars and direction marks.
+        let clean = readAskText(Data("line 1\n\tline 2\u{0000}\u{0007}\u{202E}\u{2066}\r!".utf8))
+        XCTAssertTrue(clean.valid)
+        XCTAssertFalse(clean.cut)
+        XCTAssertEqual(clean.words, "line 1\n\tline 2!")
+
+        // Text over 64 KiB is cut at 64 KiB, and a multi-byte character straddling
+        // the boundary is dropped cleanly without corrupting UTF-8.
+        let overASCII = readAskText(Data(repeating: 0x78, count: askTextMax + 1))
+        XCTAssertTrue(overASCII.valid)
+        XCTAssertTrue(overASCII.cut)
+        XCTAssertEqual(overASCII.words.utf8.count, askTextMax)
+
+        var straddle = Data(repeating: 0x61, count: askTextMax - 1)
+        straddle.append(contentsOf: [0xE2, 0x82, 0xAC]) // '€' (3 bytes across 65535..65537)
+        let cutMulti = readAskText(straddle)
+        XCTAssertTrue(cutMulti.valid)
+        XCTAssertTrue(cutMulti.cut)
+        XCTAssertEqual(cutMulti.words.utf8.count, askTextMax - 1)
+
+        // Invalid UTF-8 becomes invalid so the model falls back to a file row.
+        let invalidUTF8 = readAskText(Data([0xC3, 0x28]))
+        XCTAssertFalse(invalidUTF8.valid)
+
+        // Layout selection: tiles when every writer option has a picture (with
+        // or without You decide), texts when any has a text, rows otherwise.
+        let picItem = AskFile(ref: BlobRef(hash: lowerHash, kind: "image/png"), kind: .picture, openable: true)
+        let txtItem = AskFile(ref: BlobRef(hash: lowerHash, kind: "text/plain; charset=utf-8"), kind: .text, openable: true)
+        let pdfItem = AskFile(ref: BlobRef(hash: lowerHash, kind: "application/pdf"), kind: .link, openable: true)
+        XCTAssertEqual(askOptionsLayout([
+            Choice(number: 1, label: "A", consequence: "", file: picItem),
+            Choice(number: 2, label: "B", consequence: "", file: picItem),
+            Choice(number: 3, label: youDecide, consequence: ""),
+        ]), .tiles)
+        XCTAssertEqual(askOptionsLayout([
+            Choice(number: 1, label: "A", consequence: "", file: picItem),
+            Choice(number: 2, label: "B", consequence: "", file: picItem),
+        ]), .tiles)
+        XCTAssertEqual(askOptionsLayout([
+            Choice(number: 1, label: "A", consequence: "", file: picItem),
+            Choice(number: 2, label: "B", consequence: "", file: txtItem),
+            Choice(number: 3, label: youDecide, consequence: ""),
+        ]), .texts)
+        XCTAssertEqual(askOptionsLayout([
+            Choice(number: 1, label: "A", consequence: "", file: picItem),
+            Choice(number: 2, label: "B", consequence: "", file: pdfItem),
+            Choice(number: 3, label: youDecide, consequence: ""),
+        ]), .rows)
+        XCTAssertEqual(askOptionsLayout([
+            Choice(number: 1, label: "A", consequence: ""),
+            Choice(number: 2, label: "B", consequence: ""),
+        ]), .rows)
+
+        // Live model: bad hash fetches nothing, valid picture opens full screen
+        // without changing choice, PDF stays a savable link and isn't fetched
+        // until saved, invalid UTF-8 text falls back to a file row.
+        let png = Data([0x89, 0x50, 0x4E, 0x47, 0x0D, 0x0A, 0x1A, 0x0A, 0x00, 0x01])
+        let pngHash = sha256Hex(png)
+        let pdf = Data("%PDF-1.4\n".utf8)
+        let pdfHash = sha256Hex(pdf)
+        let badTextBytes = Data([0xC3, 0x28])
+        let badTextHash = sha256Hex(badTextBytes)
+        fake.setBlob(yardName: "laptop", hash: pngHash, bytes: png)
+        fake.setBlob(yardName: "laptop", hash: pdfHash, bytes: pdf)
+        fake.setBlob(yardName: "laptop", hash: badTextHash, bytes: badTextBytes)
+
+        let savesDir = FileManager.default.temporaryDirectory.appendingPathComponent("ask-saves-\(UUID().uuidString)")
+        defer { try? FileManager.default.removeItem(at: savesDir) }
+
+        let beadJSON = #"""
+        {"result": {"id": "yd-pic", "title": "Pick a look", "body": "", "stage": "new", "labels": [], "notes": [],
+          "asks": [{"ask": 61, "to": "jo", "asker": "yardmaster", "since": "2026-10-08T09:30:00Z", "question": "Which?",
+            "files": [
+              {"hash": "\#(upperHash)", "type": "image/png", "bytes": 10, "name": "bad.png"},
+              {"hash": "\#(pdfHash)", "type": "application/pdf", "bytes": \#(pdf.count), "name": "brief.pdf"},
+              {"hash": "\#(badTextHash)", "type": "text/plain; charset=utf-8", "bytes": 2, "name": "broken.txt"}
+            ],
+            "options": [
+              {"label": "One", "file": {"hash": "\#(pngHash)", "type": "image/png", "bytes": \#(png.count), "name": "one.png"}},
+              {"label": "You decide"}
+            ]}]}}
+        """#
+        fake.nextFor(yard: "laptop", path: "/user/call/Bead", .json(200, beadJSON))
+        let fixed = fixedNow
+        let card = DecisionModel(
+            mailroom: mailroom, records: records, nav: nav, conversation: conversation, unlock: unlock,
+            notePictures: NotePictures(pictures: Pictures(directory: picturesDir)),
+            saves: savesDir, now: { fixed }, zone: { TimeZone(secondsFromGMT: 0)! }
+        )
+        _ = await opened("yd-pic", 61, as: card)
+        let loaded = await waitFor("the option picture and fallback text", state: { card.state }) {
+            $0.options.first?.file?.picture?.bytes != nil && $0.contextFiles.last?.kind == .link
+        }
+        XCTAssertEqual(loaded.optionsLayout, .tiles)
+        XCTAssertEqual(loaded.contextFiles[0].kind, .link)
+        XCTAssertFalse(loaded.contextFiles[0].openable, "bad hash row opens nothing")
+        XCTAssertEqual(loaded.contextFiles[1].kind, .link)
+        XCTAssertTrue(loaded.contextFiles[1].openable)
+        XCTAssertEqual(loaded.contextFiles[2].kind, .link, "invalid UTF-8 text falls back to a file row")
+        XCTAssertTrue(loaded.contextFiles[2].openable)
+        // Bad hash fetched nothing (neither uppercase nor lowercase), PDF was not eagerly fetched.
+        XCTAssertEqual(fake.allRequests.filter { $0.path == "/user/blobs/\(upperHash)" }.count, 0)
+        XCTAssertEqual(fake.allRequests.filter { $0.path == "/user/blobs/\(lowerHash)" }.count, 0)
+        XCTAssertEqual(fake.allRequests.filter { $0.path == "/user/blobs/\(pdfHash)" }.count, 0)
+        // Saving a bad hash does nothing and fetches nothing.
+        let badSaved = await card.saveAskFile(upperHash)
+        XCTAssertNil(badSaved)
+        XCTAssertEqual(fake.allRequests.filter { $0.path == "/user/blobs/\(upperHash)" }.count, 0)
+        // Saving the PDF fetches it and writes it under savesDir.
+        let savedResult = await card.saveAskFile(pdfHash)
+        let savedURL = try XCTUnwrap(savedResult)
+        XCTAssertEqual(try Data(contentsOf: savedURL), pdf)
+        card.discardSavedAskFile(hash: pdfHash)
+        XCTAssertFalse(FileManager.default.fileExists(atPath: savedURL.path))
+
+        // Tapping an option's picture opens it full screen and leaves the choice unchanged.
+        XCTAssertEqual(card.state.chosen, 0)
+        card.openPicture(pngHash)
+        XCTAssertEqual(card.state.fullPicture?.hash, pngHash)
+        XCTAssertEqual(card.state.chosen, 0)
+        card.closePicture()
+        XCTAssertNil(card.state.fullPicture)
+        card.choose(1)
+        card.openPicture(pngHash)
+        XCTAssertEqual(card.state.fullPicture?.hash, pngHash)
+        XCTAssertEqual(card.state.chosen, 1)
+        card.leave()
+
+        // Text option over 64 KiB is cut with `cut == true` and saves whole;
+        // on a several ask opening a picture leaves `ticked` unchanged.
+        let bigText = Data(repeating: 0x41, count: askTextMax + 50)
+        let bigHash = sha256Hex(bigText)
+        fake.setBlob(yardName: "laptop", hash: bigHash, bytes: bigText)
+        let textBeadJSON = #"""
+        {"result": {"id": "yd-txt", "title": "Pick a copy", "body": "", "stage": "new", "labels": [], "notes": [],
+          "asks": [{"ask": 62, "to": "jo", "asker": "yardmaster", "since": "2026-10-08T09:30:00Z", "question": "Which copy?",
+            "several": true, "recommend": 1, "recommended": [1],
+            "options": [
+              {"label": "Long draft", "file": {"hash": "\#(bigHash)", "type": "text/plain; charset=utf-8", "bytes": \#(bigText.count), "name": "long.txt"}},
+              {"label": "Diagram", "file": {"hash": "\#(pngHash)", "type": "image/png", "bytes": \#(png.count), "name": "diag.png"}},
+              {"label": "You decide"}
+            ]}]}}
+        """#
+        fake.nextFor(yard: "laptop", path: "/user/call/Bead", .json(200, textBeadJSON))
+        _ = await opened("yd-txt", 62, as: card)
+        let textState = await waitFor("the cut text option", state: { card.state }) {
+            $0.options.first?.file?.cut == true && $0.options[1].file?.picture?.bytes != nil
+        }
+        XCTAssertEqual(textState.optionsLayout, .texts)
+        XCTAssertEqual(textState.options[0].file?.kind, .text)
+        XCTAssertEqual(textState.options[0].file?.text.utf8.count, askTextMax)
+        XCTAssertEqual(textState.ticked, [1])
+        card.openPicture(pngHash)
+        XCTAssertEqual(card.state.fullPicture?.hash, pngHash)
+        XCTAssertEqual(card.state.ticked, [1], "opening an option's picture leaves several ticks unchanged")
+        let wholeResult = await card.saveAskFile(bigHash)
+        let wholeURL = try XCTUnwrap(wholeResult)
+        XCTAssertEqual(try Data(contentsOf: wholeURL), bigText)
+        card.discardSavedAskFile(hash: bigHash)
+        card.leave()
+    }
+
     private func loaded(coordinator: String = "yardmaster") -> Loaded {
         Loaded(
             me: Me(user: "jo", saidBy: "pixel", yard: "laptop", yardmaster: coordinator),

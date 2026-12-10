@@ -180,6 +180,24 @@ final class NotePictures {
         }
     }
 
+    /// Asks `followed` for every image of an ask's files whose hash is a
+    /// lowercase SHA-256 digest, through the same cache a note's pictures use.
+    func fetchRefs(_ refs: [BlobRef], from followed: any Followed) {
+        for ref in refs where isImage(ref) && isLowerSHA256Hash(ref.hash) {
+            fetch(hash: ref.hash, from: followed)
+        }
+    }
+
+    /// One image ref as asked for so far: the bytes where they have come, a
+    /// miss where the yard held none, and pending while a request is out.
+    func shownImage(_ ref: BlobRef) -> ShownImage {
+        switch fetched[ref.hash] {
+        case .got(let bytes): return ShownImage(hash: ref.hash, name: ref.name, bytes: bytes)
+        case .missed: return ShownImage(hash: ref.hash, name: ref.name, missed: true)
+        case nil: return ShownImage(hash: ref.hash, name: ref.name)
+        }
+    }
+
     /// `note` with its pictures as asked for so far: the bytes where they
     /// have come, a miss where the yard held none, and as they were where
     /// a request is still out.

@@ -474,6 +474,10 @@ struct OpenAsk: Equatable, Sendable {
     /// Every recommended option in card order when two or more are recommended;
     /// absent otherwise.
     var recommended: [Int64] = []
+    /// The options, with one file each where the yard sent one.
+    var options: [AskOption] = []
+    /// Context files shown above the options; absent on an ask with none.
+    var files: [BlobRef] = []
 }
 
 /// One that is open no more, newest first.
@@ -534,6 +538,8 @@ struct OpenQueue: Equatable, Sendable {
 struct AskOption: Equatable, Sendable {
     var label: String = ""
     var consequence: String = ""
+    /// One file shown inside this option's row, where the yard sent one.
+    var file: BlobRef? = nil
 }
 
 /// One bead a decision is about, as its id, title and stage.
@@ -585,6 +591,8 @@ struct BeadAsk: Equatable, Sendable {
     /// default at `answeredAt` and no person's.
     var byDefault: Bool = false
     var answeredAt: String = ""
+    /// Context files shown above the options; absent on an ask with none.
+    var files: [BlobRef] = []
 }
 
 struct BeadNote: Equatable, Sendable {
@@ -1100,7 +1108,7 @@ extension Follow: Codable {
 
 extension OpenAsk: Codable {
     enum CodingKeys: String, CodingKey {
-        case bead, topic, ask, question, asker, since, secret, run, identity, weight, follows, several, recommended
+        case bead, topic, ask, question, asker, since, secret, run, identity, weight, follows, several, recommended, options, files
         case `default`
         case beadTitle = "bead_title"
         case defaultAt = "default_at"
@@ -1123,6 +1131,8 @@ extension OpenAsk: Codable {
         defaultAt = box.string(.defaultAt)
         several = box.bool(.several)
         recommended = box.list(.recommended, of: Int64.self)
+        options = box.list(.options, of: AskOption.self)
+        files = box.list(.files, of: BlobRef.self)
     }
 }
 
@@ -1176,11 +1186,12 @@ extension Asks: Codable {
 }
 
 extension AskOption: Codable {
-    enum CodingKeys: String, CodingKey { case label, consequence }
+    enum CodingKeys: String, CodingKey { case label, consequence, file }
     init(from decoder: Decoder) throws {
         let box = try decoder.container(keyedBy: CodingKeys.self)
         label = box.string(.label)
         consequence = box.string(.consequence)
+        file = box.optional(.file, of: BlobRef.self)
     }
 }
 
@@ -1196,7 +1207,7 @@ extension AboutBead: Codable {
 
 extension BeadAsk: Codable {
     enum CodingKeys: String, CodingKey {
-        case ask, to, asker, since, question, context, options, recommend, several, recommended, why, about, state, option, words, secret, run, identity, weight, follows, picks
+        case ask, to, asker, since, question, context, options, files, recommend, several, recommended, why, about, state, option, words, secret, run, identity, weight, follows, picks
         case `default`
         case defaultAt = "default_at"
         case byDefault = "by_default"
@@ -1211,6 +1222,7 @@ extension BeadAsk: Codable {
         question = box.string(.question)
         context = box.list(.context, of: String.self)
         options = box.list(.options, of: AskOption.self)
+        files = box.list(.files, of: BlobRef.self)
         recommend = box.int64(.recommend)
         several = box.bool(.several)
         recommended = box.list(.recommended, of: Int64.self)

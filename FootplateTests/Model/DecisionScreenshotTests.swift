@@ -346,6 +346,7 @@ final class DecisionScreenshotTests: XCTestCase {
         try await renderDefaultScreens()
         try await renderSheetScreens()
         try await renderSeveralScreens()
+        try await renderAskFileScreens()
     }
 
     // An ask's default in the dark and the light looks (footplate-ios-zyqf):
@@ -746,6 +747,166 @@ final class DecisionScreenshotTests: XCTestCase {
             XCTAssertEqual(card.options.map(\.why), ["both affect the release", "", "", "", ""])
             decision.leave()
             try await shot(DecisionsScreen(inbox: inbox, model: decisions, decision: decision, nav: nav), "decided")
+        }
+        decision.leave()
+    }
+
+    // An ask's files in the dark and the light looks (footplate-ios-87qs):
+    // three cards — picture tiles (with You decide full width beneath), two
+    // texts, and a context picture above plain options. Hand-run for the bead
+    // note; the gate runs it too, and asserts each card's state and renders
+    // non-empty PNGs into `TEST_RUNNER_DECISION_SHOTS_DIR`.
+    private func renderAskFileScreens() async throws {
+        let scene = try XCTUnwrap(
+            UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }.first,
+            "no window scene to render in"
+        )
+        let fake = FakeYard()
+        let records = Records(secret: MemoryShelf(), plain: MemoryShelf(), origin: fake.origin)
+        records.keepSession(account: fake.email, session: fake.session())
+        records.keepYard(PairedYard(name: "", yard: "south", user: "jo", device: "phone", token: "yardr-dev-south-1"))
+        records.noteNotificationsAsked()
+        let nav = Nav(place: .decide)
+        let home = FakeFollowed()
+        let mailroom = Mailroom()
+        mailroom.setFollowers(["": home])
+        let now = parseInstant("2026-10-08T11:30:00Z")!
+        let zone = TimeZone(secondsFromGMT: 0)!
+
+        let tileA = labelledPNG("Option A")
+        let tileB = labelledPNG("Option B")
+        let contextPic = timetablePNG()
+        let tileAHash = sha256Hex(tileA)
+        let tileBHash = sha256Hex(tileB)
+        let contextPicHash = sha256Hex(contextPic)
+        let pdfBytes = Data("%PDF-1.4\n".utf8)
+        let pdfHash = sha256Hex(pdfBytes)
+        let draftOne = Data("Keep the declared source in links.yaml.\nMove the 64 remaining links tonight after the gate turns green.".utf8)
+        let draftTwo = Data("Hold the links until Friday's release train leaves at 06:00.\nKeep the old source active while the train is on the track.".utf8)
+        let draftOneHash = sha256Hex(draftOne)
+        let draftTwoHash = sha256Hex(draftTwo)
+
+        home.blobs[tileAHash] = tileA
+        home.blobs[tileBHash] = tileB
+        home.blobs[contextPicHash] = contextPic
+        home.blobs[pdfHash] = pdfBytes
+        home.blobs[draftOneHash] = draftOne
+        home.blobs[draftTwoHash] = draftTwo
+
+        home.beads = [
+            "yd-tiles": Bead(id: "yd-tiles", title: "Pick a tile layout", stage: "new", asks: [
+                BeadAsk(
+                    ask: 71, asker: "yardmaster", since: "2026-10-08T09:30:00Z",
+                    question: "Which layout for the departure card?",
+                    context: ["Two mockups rendered from the current tokens."],
+                    options: [
+                        AskOption(
+                            label: "Compact", consequence: "fits four rows",
+                            file: BlobRef(hash: tileAHash, kind: "image/png", bytes: Int64(tileA.count), name: "compact.png")
+                        ),
+                        AskOption(
+                            label: "Spaced", consequence: "wider gutters",
+                            file: BlobRef(hash: tileBHash, kind: "image/png", bytes: Int64(tileB.count), name: "spaced.png")
+                        ),
+                        AskOption(label: youDecide, consequence: "leave it to yardmaster"),
+                    ],
+                    recommend: 1, why: "keeps the whole board in view", state: "open"
+                ),
+            ]),
+            "yd-texts": Bead(id: "yd-texts", title: "Pick a release note", stage: "new", asks: [
+                BeadAsk(
+                    ask: 72, asker: "yardmaster", since: "2026-10-08T10:00:00Z",
+                    question: "Which wording for the release note?",
+                    context: ["Two drafts from the branch notes."],
+                    options: [
+                        AskOption(
+                            label: "Move tonight", consequence: "points all 64 links at the new source",
+                            file: BlobRef(hash: draftOneHash, kind: "text/plain; charset=utf-8", bytes: Int64(draftOne.count), name: "tonight.txt")
+                        ),
+                        AskOption(
+                            label: "Hold for Friday", consequence: "waits for the release train",
+                            file: BlobRef(hash: draftTwoHash, kind: "text/plain; charset=utf-8", bytes: Int64(draftTwo.count), name: "friday.txt")
+                        ),
+                        AskOption(label: youDecide, consequence: "leave it to yardmaster"),
+                    ],
+                    recommend: 1, why: "the gate is already green", state: "open"
+                ),
+            ]),
+            "yd-ctxpic": Bead(id: "yd-ctxpic", title: "Check the timetable", stage: "new", asks: [
+                BeadAsk(
+                    ask: 73, asker: "yardmaster", since: "2026-10-08T10:30:00Z",
+                    question: "Does the night timetable look right to ship?",
+                    context: ["Rendered from tonight's schedule before tagging."],
+                    options: [
+                        AskOption(label: "Ship it", consequence: "tags the release tonight"),
+                        AskOption(label: "Hold until morning", consequence: "waits for the day run"),
+                        AskOption(label: youDecide, consequence: "leave it to yardmaster"),
+                    ],
+                    recommend: 1, why: "matches the declared times", state: "open",
+                    files: [
+                        BlobRef(hash: contextPicHash, kind: "image/png", bytes: Int64(contextPic.count), name: "timetable.png"),
+                        BlobRef(hash: pdfHash, kind: "application/pdf", bytes: Int64(pdfBytes.count), name: "schedule.pdf"),
+                    ]
+                ),
+            ]),
+        ]
+        home.up(Loaded(
+            me: Me(user: "jo", saidBy: "phone", yard: "south"), head: 151, settings: Settings(), user: User(name: "jo"),
+            crew: [], users: [User(name: "jo")], inbox: Inbox(), notifications: Notifications(), asks: OpenQueue()
+        ))
+
+        let picturesDir = FileManager.default.temporaryDirectory.appendingPathComponent("ask-file-shots-\(UUID().uuidString)")
+        defer { try? FileManager.default.removeItem(at: picturesDir) }
+        let notePictures = NotePictures(pictures: Pictures(directory: picturesDir))
+        let conversation = ConversationModel(mailroom: mailroom, now: { now }, zone: { zone })
+        let decision = DecisionModel(
+            mailroom: mailroom, records: records, nav: nav, conversation: conversation, unlock: FakeUnlock(),
+            notePictures: notePictures, now: { now }, zone: { zone }
+        )
+        let dir = ProcessInfo.processInfo.environment["DECISION_SHOTS_DIR"]
+            .map { URL(fileURLWithPath: $0) }
+            ?? FileManager.default.temporaryDirectory.appendingPathComponent("decision-shots")
+        try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
+
+        func openAndWait(bead: String, ask: Int64, ready: (DecisionState) -> Bool) async throws {
+            decision.leave()
+            try await Task.sleep(for: .milliseconds(200))
+            decision.open(yard: "", bead: bead, ask: ask)
+            let deadline = ContinuousClock.now + .seconds(10)
+            while !(decision.state.read && ready(decision.state)), ContinuousClock.now <= deadline {
+                try await Task.sleep(for: .milliseconds(10))
+            }
+            XCTAssertTrue(decision.state.read && ready(decision.state), "card \(bead) did not load its files")
+        }
+
+        for (style, look) in [(UIUserInterfaceStyle.dark, "dark"), (.light, "light")] {
+            func shot(_ view: some View, _ name: String, height: CGFloat = 920) async throws {
+                try await renderScreenshot(
+                    view, scene: scene, size: CGSize(width: 402, height: height), style: style,
+                    to: dir.appendingPathComponent("files-\(name)-\(look).png")
+                )
+            }
+
+            try await openAndWait(bead: "yd-tiles", ask: 71) {
+                $0.options.count == 3 && $0.options[0].file?.picture?.bytes != nil && $0.options[1].file?.picture?.bytes != nil
+            }
+            XCTAssertEqual(decision.state.optionsLayout, .tiles)
+            decision.choose(1)
+            try await shot(DecisionScreen(model: decision, yard: "", bead: "yd-tiles", ask: 71), "tiles")
+
+            try await openAndWait(bead: "yd-texts", ask: 72) {
+                $0.options.count == 3 && !($0.options[0].file?.text.isEmpty ?? true) && !($0.options[1].file?.text.isEmpty ?? true)
+            }
+            XCTAssertEqual(decision.state.optionsLayout, .texts)
+            decision.choose(1)
+            try await shot(DecisionScreen(model: decision, yard: "", bead: "yd-texts", ask: 72), "texts", height: 1000)
+
+            try await openAndWait(bead: "yd-ctxpic", ask: 73) {
+                $0.contextFiles.first?.picture?.bytes != nil
+            }
+            XCTAssertEqual(decision.state.optionsLayout, .rows)
+            decision.choose(1)
+            try await shot(DecisionScreen(model: decision, yard: "", bead: "yd-ctxpic", ask: 73), "context", height: 960)
         }
         decision.leave()
     }

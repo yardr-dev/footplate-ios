@@ -70,6 +70,118 @@ struct Choice: Equatable, Sendable {
     /// Why it is recommended, in the asker's words, under its consequence:
     /// on the recommended option alone, and empty where the asker gave none.
     var why: String = ""
+    /// One file attached to this option, nil where it has none (including
+    /// `You decide`).
+    var file: AskFile? = nil
+}
+
+/// How much of an ask's plain-text file a card shows inline before offering
+/// "open the whole".
+let askTextMax = 64 * 1024
+
+/// How one file of an ask is drawn on the card: a picture, plain UTF-8 text,
+/// or a file row that opens/saves it (and opens nothing for a bad hash).
+enum AskFileKind: Equatable, Sendable {
+    case picture
+    case text
+    case link
+}
+
+/// How a card lays its options out, by what their files are: tiles where every
+/// option but `You decide` has a picture, texts one under the other where any
+/// option has a text, and rows otherwise.
+enum AskOptionsLayout: Equatable, Sendable {
+    case rows
+    case tiles
+    case texts
+}
+
+/// One file of an ask as the card draws it: a context file above the options,
+/// or an option's own file inside its row.
+struct AskFile: Equatable, Sendable {
+    var ref: BlobRef
+    var kind: AskFileKind
+    var text: String = ""
+    var cut: Bool = false
+    var picture: ShownImage? = nil
+    var shown: ShownFile? = nil
+    /// Whether the hash is a lowercase SHA-256 digest the yard's blob route
+    /// accepts; any other hash is never fetched and opens nothing.
+    var openable: Bool
+}
+
+/// The decoded plain text of a `text/plain; charset=utf-8` ask file: at most
+/// `askTextMax` bytes as plain letters (keeping newlines and tabs, dropping
+/// control characters and direction marks), whether it was cut, and whether
+/// the whole file was valid UTF-8.
+struct AskTextResult: Equatable, Sendable {
+    var words: String = ""
+    var cut: Bool = false
+    var valid: Bool = true
+}
+
+/// The kind an ask file ref takes before its bytes are read: a picture for
+/// PNG/JPEG, a text for `text/plain; charset=utf-8`, and a link for anything
+/// else or for any hash that is not 64 lowercase hex characters.
+func askFileKind(_ ref: BlobRef) -> AskFileKind {
+    guard isLowerSHA256Hash(ref.hash) else { return .link }
+    if isImage(ref) { return .picture }
+    if ref.kind == "text/plain; charset=utf-8" { return .text }
+    return .link
+}
+
+/// Decodes an ask's text blob: valid UTF-8 whole, truncated to at most
+/// `askTextMax` bytes on a UTF-8 scalar boundary, with control characters and
+/// direction marks removed while keeping newlines and tabs. Invalid UTF-8
+/// answers `valid: false`, so the card draws it as a file row instead.
+func readAskText(_ bytes: Data) -> AskTextResult {
+    guard let whole = String(data: bytes, encoding: .utf8) else {
+        return AskTextResult(words: "", cut: false, valid: false)
+    }
+    let cut = bytes.count > askTextMax
+    let slice: String
+    if cut {
+        // `bytes` is valid UTF-8, so backing off while `bytes[end]` is a
+        // continuation byte (10xxxxxx) lands cleanly on a scalar boundary at
+        // or before `askTextMax`.
+        var end = askTextMax
+        while end > 0 && (bytes[bytes.startIndex + end] & 0xC0) == 0x80 {
+            end -= 1
+        }
+        slice = String(data: bytes.prefix(end), encoding: .utf8) ?? ""
+    } else {
+        slice = whole
+    }
+    var plain = ""
+    plain.unicodeScalars.reserveCapacity(slice.unicodeScalars.count)
+    for scalar in slice.unicodeScalars {
+        if scalar.value == 0x000A || (!isMarkedScalar(scalar) && !scalar.properties.isBidiControl) {
+            plain.unicodeScalars.append(scalar)
+        }
+    }
+    return AskTextResult(words: plain, cut: cut, valid: true)
+}
+
+/// How the card lays `options` out: tiles where every option but a trailing
+/// `You decide` has a picture, texts where any has a text, and rows otherwise.
+func askOptionsLayout(_ options: [Choice]) -> AskOptionsLayout {
+    var writers = 0
+    var images = 0
+    var texts = 0
+    for (index, option) in options.enumerated() {
+        if index == options.count - 1 && option.label == youDecide {
+            continue
+        }
+        writers += 1
+        switch option.file?.kind {
+        case .picture: images += 1
+        case .text: texts += 1
+        case .link, nil: break
+        }
+    }
+    if writers > 0 && images == writers { return .tiles }
+    if texts > 0 { return .texts }
+    return .rows
 }
 
 /// A card whose ask the yard took by default: what it says in place of the
@@ -325,6 +437,9 @@ struct DecisionState: Equatable, Sendable {
     /// Nil on every other card.
     var taken: TakenDefault? = nil
     var context: [String] = []
+    /// Context files shown above the options: pictures, plain texts, or file
+    /// rows. Empty on an ask with none.
+    var contextFiles: [AskFile] = []
     /// The card's own bead, first, then one for each bead the ask is about
     /// but for the card's own: what the About and Activity sheets draw.
     var details: [AboutDetail] = []
@@ -333,7 +448,12 @@ struct DecisionState: Equatable, Sendable {
     var knownBeads: Set<String> = []
     /// The sheet open over the card; nil while none is.
     var sheet: DecisionSheet? = nil
+    /// A picture of the ask's context or options opened full screen; nil while
+    /// none is or while a sheet stands over the card.
+    var fullPicture: ShownImage? = nil
     var options: [Choice] = []
+    /// How the options are laid out by their files: tiles, texts, or rows.
+    var optionsLayout: AskOptionsLayout = .rows
     /// What stands past the options where the ask recommends one they do not
     /// hold (`recommendedLine`); nil where one of them is the recommended, or
     /// none is.
@@ -464,6 +584,15 @@ final class DecisionModel {
     /// not a name: two files of an ask may bear one. Per ask and kept
     /// nowhere, like the sheet above.
     private var shownText: Int? = nil
+    /// The hash of an ask file's picture open full screen over the card.
+    private var shownPicture: String? = nil
+    /// Plain texts fetched for ask files, by lowercase SHA-256 hash. Valid
+    /// results are content-addressed and kept across reopens; invalid or
+    /// missed fetches are cleared on `open` so a transient miss retries.
+    private var askTexts: [String: AskTextResult] = [:]
+    private var fetchingAskTexts: Set<String> = []
+    /// Save progress and errors for ask files opened via the Files dialog.
+    private var fileStates: [String: FileState] = [:]
     /// The descriptions, notes and errors of the beads the ask is about, by
     /// bead, as `readAbout` read them. A read description and its notes are
     /// kept while the card is open; a failed read's error is forgotten when
@@ -515,6 +644,9 @@ final class DecisionModel {
     /// The pictures the sheets' notes carry, asked for as each bead is
     /// read.
     private let notePictures: NotePictures
+    /// Where `saveAskFile` stages a non-image or cut-text file for the Files
+    /// dialog.
+    private let saves: URL
     private let now: @Sendable () -> Date
     private let zone: @Sendable () -> TimeZone
     /// How the pairing waits for its time to run out: the app sleeps, and
@@ -543,6 +675,7 @@ final class DecisionModel {
         conversation: ConversationModel,
         unlock: any UnlockPrompt,
         notePictures: NotePictures? = nil,
+        saves: URL = savesFolder,
         now: @escaping @Sendable () -> Date = { Date() },
         zone: @escaping @Sendable () -> TimeZone = { .current },
         sleep: @escaping @Sendable (Duration) async throws -> Void = { try await Task.sleep(for: $0) }
@@ -553,6 +686,7 @@ final class DecisionModel {
         self.conversation = conversation
         self.unlock = unlock
         self.notePictures = notePictures ?? NotePictures()
+        self.saves = saves
         self.now = now
         self.zone = zone
         self.sleep = sleep
@@ -600,6 +734,22 @@ final class DecisionModel {
         // as a line of its own past the list (a card of words alone has no list).
         let recommendsUnlisted = !ask.options.isEmpty && recommended.isEmpty
             && (ask.recommend > Int64(ask.options.count) || ask.recommended.contains { $0 > Int64(ask.options.count) })
+        let contextFiles = ask.files.map { askFile($0) }
+        let choices = ask.options.enumerated().map { index, option in
+            let number = Int64(index + 1)
+            let isRecommended = recommended.contains(number)
+            return Choice(
+                number: number, label: option.label, consequence: option.consequence,
+                recommended: isRecommended, defaulted: defaults.contains(number),
+                why: number == firstRecommended ? ask.why : "",
+                file: option.file.map { askFile($0) }
+            )
+        }
+        let fullPicture: ShownImage? = shownSheet == nil ? shownPicture.flatMap { hash in
+            (contextFiles + choices.compactMap(\.file))
+                .compactMap(\.picture)
+                .first { $0.hash == hash }
+        } : nil
         return DecisionState(
             read: true,
             ask: openedAsk,
@@ -613,18 +763,13 @@ final class DecisionModel {
                 ? TakenDefault(line: takenLine(ask, now: now(), zone: zone()), changeable: !closed, changing: changing && !closed)
                 : nil,
             context: ask.context,
+            contextFiles: contextFiles,
             details: details,
             knownBeads: Set(details.map(\.id)),
             sheet: shownSheet,
-            options: ask.options.enumerated().map { index, option in
-                let number = Int64(index + 1)
-                let isRecommended = recommended.contains(number)
-                return Choice(
-                    number: number, label: option.label, consequence: option.consequence,
-                    recommended: isRecommended, defaulted: defaults.contains(number),
-                    why: number == firstRecommended ? ask.why : ""
-                )
-            },
+            fullPicture: fullPicture,
+            options: choices,
+            optionsLayout: askOptionsLayout(choices),
             recommendedLine: recommendsUnlisted ? recommendedLine(why: ask.why) : nil,
             several: ask.several,
             chosen: chosen,
@@ -663,6 +808,8 @@ final class DecisionModel {
         // A sheet is the card's own, never another's: it was shut with the card
         // that left, and a card that opens has none up.
         shownSheet = nil
+        shownPicture = nil
+        askTexts = askTexts.filter { $0.value.valid }
         if !same {
             dropSitting()
             ran = nil
@@ -680,6 +827,7 @@ final class DecisionModel {
             declineWordsText = ""
             sending = false
             shownText = nil
+            fileStates = [:]
             detailBodies = [:]
             detailNotes = [:]
             detailReads = [:]
@@ -715,6 +863,7 @@ final class DecisionModel {
         unlocking = nil
         shownSheet = nil
         shownText = nil
+        shownPicture = nil
         ran = nil
         dropSitting()
         // A read finishing off-screen is discarded: the page that wanted it
@@ -761,6 +910,75 @@ final class DecisionModel {
     /// The text shut: the card as it was.
     func closeText() {
         shownText = nil
+    }
+
+    /// Opens a picture of the ask's context or options full screen without
+    /// changing what is chosen or ticked.
+    func openPicture(_ hash: String) {
+        guard isLowerSHA256Hash(hash), let ask = readAsk else { return }
+        let refs = ask.files + ask.options.compactMap(\.file)
+        guard refs.contains(where: { $0.hash == hash && isImage($0) }) else { return }
+        shownPicture = hash
+    }
+
+    /// Shuts the full-screen picture of an ask file.
+    func closePicture() {
+        shownPicture = nil
+    }
+
+    /// Fetches a non-image or cut-text file of the open ask, checks its digest,
+    /// and stages it under `<saves>/<hash>/<name>` for the Files dialog. A hash
+    /// that is not 64 lowercase hex characters fetches nothing and returns nil.
+    func saveAskFile(_ hash: String) async -> URL? {
+        guard active, let yard = openedYard, let followed = mailroom.followed(yard),
+              isLowerSHA256Hash(hash), let file = askBlobRef(hash),
+              !fileStates.values.contains(.fetching)
+        else { return nil }
+        fileStates[hash] = .fetching
+        let bytes: Data?
+        do {
+            bytes = try await followed.blob(hash: hash)
+        } catch let error as ApiError {
+            return saveAskFailed(hash, "not saved: \(refusalWords(error))")
+        } catch {
+            return saveAskFailed(hash, "not saved: \(refusalWords(ApiError.down(why: "an unexpected error")))")
+        }
+        guard !Task.isCancelled else {
+            fileStates[hash] = nil
+            return nil
+        }
+        guard let bytes else { return saveAskFailed(hash, fileGone) }
+        guard holds(hash, bytes) else { return saveAskFailed(hash, fileNotIt) }
+        let root = saves
+        let written = await Task.detached { try? writeSaved(bytes, of: file, under: root) }.value
+        guard let url = written else { return saveAskFailed(hash, fileNotKept) }
+        if Task.isCancelled {
+            discardSavedAskFile(hash: hash)
+            fileStates[hash] = nil
+            return nil
+        }
+        fileStates[hash] = nil
+        return url
+    }
+
+    private func saveAskFailed(_ hash: String, _ words: String) -> URL? {
+        fileStates[hash] = Task.isCancelled ? nil : .failed(words)
+        return nil
+    }
+
+    func notSavedAskFile(hash: String, because error: Error) {
+        guard isLowerSHA256Hash(hash) else { return }
+        fileStates[hash] = .failed("not saved: \(error.localizedDescription)")
+    }
+
+    func discardSavedAskFile(hash: String) {
+        guard isLowerSHA256Hash(hash) else { return }
+        try? FileManager.default.removeItem(at: saves.appendingPathComponent(hash, isDirectory: true))
+    }
+
+    private func askBlobRef(_ hash: String) -> BlobRef? {
+        guard let ask = readAsk else { return nil }
+        return (ask.files + ask.options.compactMap(\.file)).first { $0.hash == hash }
     }
 
     /// A button, or a chip in the context, opens a sheet over the card. About
@@ -1347,6 +1565,7 @@ final class DecisionModel {
                     notes: activityNotes(bead, now: now(), zone: zone())
                 )
                 notePictures.fetch(bead.notes, from: followed)
+                fetchAskFiles(found, from: followed)
                 if errorText?.hasPrefix("The yard has no ask") == true { errorText = nil }
             } else {
                 errorText = "The yard has no ask \(target.ask) on \(target.bead)."
@@ -1429,6 +1648,58 @@ final class DecisionModel {
 
     private func title(_ yard: String) -> String {
         records.kept.yards.first { $0.name == yard }?.title ?? yard
+    }
+
+    /// Asks `followed` for every picture and plain-text file carried by `ask`
+    /// whose hash is 64 lowercase hex characters; any other hash fetches
+    /// nothing.
+    private func fetchAskFiles(_ ask: BeadAsk, from followed: any Followed) {
+        let refs = ask.files + ask.options.compactMap(\.file)
+        notePictures.fetchRefs(refs, from: followed)
+        for ref in refs where ref.kind == "text/plain; charset=utf-8" && isLowerSHA256Hash(ref.hash) {
+            let hash = ref.hash
+            if askTexts[hash] != nil { continue }
+            guard fetchingAskTexts.insert(hash).inserted else { continue }
+            Task { @MainActor in
+                defer { fetchingAskTexts.remove(hash) }
+                let bytes: Data?
+                do {
+                    bytes = try await followed.blob(hash: hash)
+                } catch {
+                    bytes = nil
+                }
+                if let bytes, holds(hash, bytes) {
+                    askTexts[hash] = readAskText(bytes)
+                } else {
+                    askTexts[hash] = AskTextResult(words: "", cut: false, valid: false)
+                }
+            }
+        }
+    }
+
+    /// `ref` as the card draws it: picture, plain text (falling back to a file
+    /// row when unreadable or invalid UTF-8), or a file row. A hash that is
+    /// not 64 lowercase hex characters is always a non-openable file row.
+    private func askFile(_ ref: BlobRef) -> AskFile {
+        let openable = isLowerSHA256Hash(ref.hash)
+        let shown = ShownFile(ref, state: openable ? fileStates[ref.hash] : nil)
+        guard openable else {
+            return AskFile(ref: ref, kind: .link, shown: shown, openable: false)
+        }
+        switch askFileKind(ref) {
+        case .picture:
+            return AskFile(ref: ref, kind: .picture, picture: notePictures.shownImage(ref), shown: shown, openable: true)
+        case .text:
+            if let result = askTexts[ref.hash] {
+                if result.valid {
+                    return AskFile(ref: ref, kind: .text, text: result.words, cut: result.cut, shown: shown, openable: true)
+                }
+                return AskFile(ref: ref, kind: .link, shown: shown, openable: true)
+            }
+            return AskFile(ref: ref, kind: .text, shown: shown, openable: true)
+        case .link:
+            return AskFile(ref: ref, kind: .link, shown: shown, openable: true)
+        }
     }
 }
 

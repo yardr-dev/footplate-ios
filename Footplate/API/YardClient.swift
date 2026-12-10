@@ -1064,6 +1064,14 @@ func isSHA256Hash(_ hash: String) -> Bool {
     }
 }
 
+/// A content SHA-256 digest in lowercase hex, as the yard names a blob:
+/// an ask file with any other hash is never fetched and opens nothing.
+func isLowerSHA256Hash(_ hash: String) -> Bool {
+    hash.utf8.count == 64 && hash.utf8.allSatisfy {
+        ($0 >= 0x30 && $0 <= 0x39) || ($0 >= 0x61 && $0 <= 0x66)
+    }
+}
+
 /// A sealed plaintext whole: the head as a length-prefixed block,
 /// then the body as it stands.
 func joinSealed(head: Data, body: Data) -> Data {

@@ -491,6 +491,36 @@ final class YardClientTests: XCTestCase {
         XCTAssertEqual([ask.defaultAt, ask.answeredAt], ["2026-10-08T09:30:00Z", "2026-10-08T09:45:00Z"])
         XCTAssertTrue(ask.byDefault)
         XCTAssertTrue(ask.takenByDefault)
+        XCTAssertTrue(ask.files.isEmpty, "an ask without files decodes as empty")
+        XCTAssertTrue(ask.options.allSatisfy { $0.file == nil }, "options without file decode as nil")
+
+        // An ask carrying context files and per-option files decodes them as
+        // BlobRefs on both BeadAsk and OpenAsk; absent fields stay empty/nil.
+        let picHash = String(repeating: "a", count: 64)
+        let txtHash = String(repeating: "b", count: 64)
+        let pdfHash = String(repeating: "c", count: 64)
+        let withFiles = try JSONDecoder().decode(BeadAsk.self, from: Data(#"""
+        {"ask": 88, "question": "Which draft?",
+         "files": [{"hash": "\#(picHash)", "type": "image/png", "bytes": 420, "name": "before.png"}],
+         "options": [
+           {"label": "Draft A", "consequence": "shorter", "file": {"hash": "\#(txtHash)", "type": "text/plain; charset=utf-8", "bytes": 128, "name": "a.txt"}},
+           {"label": "Draft B", "file": {"hash": "\#(pdfHash)", "type": "application/pdf", "bytes": 2048}},
+           {"label": "You decide"}
+         ]}
+        """#.utf8))
+        XCTAssertEqual(withFiles.files, [BlobRef(hash: picHash, kind: "image/png", bytes: 420, name: "before.png")])
+        XCTAssertEqual(withFiles.options[0].file, BlobRef(hash: txtHash, kind: "text/plain; charset=utf-8", bytes: 128, name: "a.txt"))
+        XCTAssertEqual(withFiles.options[1].file, BlobRef(hash: pdfHash, kind: "application/pdf", bytes: 2048, name: ""))
+        XCTAssertNil(withFiles.options[2].file)
+
+        let openWithFiles = try JSONDecoder().decode(OpenAsk.self, from: Data(#"""
+        {"bead": "yd-files", "ask": 88,
+         "files": [{"hash": "\#(pdfHash)", "type": "application/pdf", "bytes": 2048, "name": "brief.pdf"}],
+         "options": [{"label": "One", "file": {"hash": "\#(picHash)", "type": "image/jpeg", "bytes": 99, "name": "one.jpg"}}]}
+        """#.utf8))
+        XCTAssertEqual(openWithFiles.files.map(\.name), ["brief.pdf"])
+        XCTAssertEqual(openWithFiles.options.first?.file?.kind, "image/jpeg")
+
         try checkFollowOnIsReadFromTheQueueAndWhatIsMissingReadsAsNothing()
     }
 
@@ -789,6 +819,8 @@ final class YardClientTests: XCTestCase {
         for hash in [String(repeating: "0123456789abcdef", count: 4), String(repeating: "0123456789ABCDEF", count: 4)] {
             XCTAssertTrue(isSHA256Hash(hash), hash)
         }
+        XCTAssertTrue(isLowerSHA256Hash(String(repeating: "0123456789abcdef", count: 4)))
+        XCTAssertFalse(isLowerSHA256Hash(String(repeating: "0123456789ABCDEF", count: 4)), "uppercase hex is rejected for ask files")
         let bad: [(why: String, hash: String)] = [
             ("5 and a combining mark", String(repeating: "5\u{0301}", count: 64)),
             ("e and a combining mark", String(repeating: "e\u{0338}", count: 64)),
@@ -798,6 +830,7 @@ final class YardClientTests: XCTestCase {
         ]
         for row in bad {
             XCTAssertFalse(isSHA256Hash(row.hash), row.why)
+            XCTAssertFalse(isLowerSHA256Hash(row.hash), row.why)
         }
     }
 
