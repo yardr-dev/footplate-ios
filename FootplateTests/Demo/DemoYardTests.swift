@@ -191,6 +191,28 @@ final class DemoYardTests: XCTestCase {
         XCTAssertEqual(yard.events.count, 1)
     }
 
+    // The Shell cards switch: off as a yard starts, and a change of it is
+    // the `setting_changed` a device of the operator is told its value by,
+    // which moves the board's switch, the demo's device being its operator.
+    func testTheShellCardsSwitchIsToldAsASettingChangeTheBoardReads() throws {
+        var yard = demoYard()
+        XCTAssertEqual(yard.settings.shellCards, "false")
+        var board = Board.of(loaded(yard))
+        XCTAssertEqual(board.shellCards, false)
+        let change = yard.setShellCards(true)
+        XCTAssertEqual(change, SwitchChange(key: "shell_cards", was: false, now: true))
+        XCTAssertEqual(yard.settings.shellCards, "true")
+        let event = try XCTUnwrap(yard.events.last)
+        XCTAssertEqual(event.kind, "setting_changed")
+        XCTAssertEqual(event.text("key"), "shell_cards")
+        XCTAssertEqual(event.text("value"), "true")
+        board = board.apply(event).board
+        XCTAssertEqual(board.shellCards, true)
+        XCTAssertEqual(yard.setShellCards(false), SwitchChange(key: "shell_cards", was: true, now: false))
+        board = board.apply(try XCTUnwrap(yard.events.last)).board
+        XCTAssertEqual(board.shellCards, false)
+    }
+
     func testLaterAndDeclineTakeTheQuestionOffTheListToo() throws {
         var later = demoYard()
         XCTAssertTrue(later.putAside(bead: "yd-4k2m", ask: 3))

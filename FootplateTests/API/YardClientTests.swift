@@ -40,6 +40,12 @@ final class YardClientTests: XCTestCase {
             ("Settings", "{}", {
                 let settings = try await laptop.settings()
                 XCTAssertEqual(settings.operator, "jo")
+                XCTAssertEqual(settings.shellCards, "false")
+                // Empty where the yard sends none: a device that is no
+                // operator's is told nothing of it, and nor is a yard from
+                // before the key tell anyone.
+                let bare = try JSONDecoder().decode(Settings.self, from: Data(#"{"operator": "jo"}"#.utf8))
+                XCTAssertEqual(bare.shellCards, "")
             }),
             ("GetUser", #"{"name":"jo"}"#, {
                 let user = try await laptop.getUser(name: "jo")
@@ -424,6 +430,22 @@ final class YardClientTests: XCTestCase {
             ("DeclineAsk", #"{"bead":"yd-greet","ask":5,"words":"the greeting can wait","actor":"jo"}"#, {
                 try await laptop.declineAsk(bead: "yd-greet", ask: 5, words: "the greeting can wait", actor: "jo")
             }),
+            // A switch goes on with weighed, and only on: an off sends none
+            // (the yard's takes none), whatever the caller says of it, and an
+            // on not weighed sends none either, for the yard to refuse.
+            ("SetSwitch", #"{"key":"shell_cards","on":true,"actor":"jo","weighed":true}"#, {
+                let change = try await laptop.setSwitch(key: "shell_cards", on: true, actor: "jo", weighed: true)
+                XCTAssertEqual(change, SwitchChange(key: "shell_cards", was: false, now: true))
+            }),
+            ("SetSwitch", #"{"key":"shell_cards","on":false,"actor":"jo"}"#, {
+                _ = try await laptop.setSwitch(key: "shell_cards", on: false, actor: "jo")
+            }),
+            ("SetSwitch", #"{"key":"shell_cards","on":false,"actor":"jo"}"#, {
+                _ = try await laptop.setSwitch(key: "shell_cards", on: false, actor: "jo", weighed: true)
+            }),
+            ("SetSwitch", #"{"key":"shell_cards","on":true,"actor":"jo"}"#, {
+                _ = try await laptop.setSwitch(key: "shell_cards", on: true, actor: "jo")
+            }),
         ]
         for (method, args, run) in calls {
             try await run()
@@ -576,6 +598,26 @@ final class YardClientTests: XCTestCase {
             XCTAssertEqual(error, expected)
             XCTAssertEqual(fake.allRequests.dropFirst(before).map(\.path), [path], "\(expected): no second read")
         }
+    }
+
+    // A yard from before SetSwitch refuses the call as a method it does not
+    // have, in the whole words the Shell cards row reads for the old-yard
+    // sentence; any other refusal of the call is the yard's own words.
+    func testAYardFromBeforeSetSwitchRefusesItAsAMethodItDoesNotHave() async throws {
+        let f = try fixtures()
+        let path = "/user/call/SetSwitch"
+        fake.setAlways(yard: "laptop", path: path) { .refused("no such method SetSwitch") }
+        let old = await raisedApiError { _ = try await f.laptop.setSwitch(key: "shell_cards", on: true, actor: "jo", weighed: true) }
+        XCTAssertEqual(old, .refused(code: "error", message: "no such method SetSwitch"))
+        XCTAssertTrue(old.isNoSuchMethod("SetSwitch"))
+        XCTAssertEqual(shellCardsWords(old), shellCardsTooOld)
+        // One call, made once: an old yard has nothing to fall back to.
+        XCTAssertEqual(fake.allRequests.map(\.path), [path])
+
+        fake.setAlways(yard: "laptop", path: path) { .refused("turning shell_cards on is weighty code: it takes weighed") }
+        let refused = await raisedApiError { _ = try await f.laptop.setSwitch(key: "shell_cards", on: true, actor: "jo") }
+        XCTAssertFalse(refused.isNoSuchMethod("SetSwitch"))
+        XCTAssertEqual(shellCardsWords(refused), "turning shell_cards on is weighty code: it takes weighed")
     }
 
     // An answer whose pairing cannot be shown (no code, no QR or no time it

@@ -629,6 +629,10 @@ extension Follower: Followed {
     func decline(bead: String, ask: Int64, words: String) async throws {
         try await client.declineAsk(bead: bead, ask: ask, words: words, actor: me())
     }
+
+    func setSwitch(key: String, on: Bool, weighed: Bool) async throws -> SwitchChange {
+        try await client.setSwitch(key: key, on: on, actor: me(), weighed: weighed)
+    }
 }
 
 /// How a stream ended.

@@ -65,6 +65,10 @@ final class UnlockTests: XCTestCase {
         XCTAssertEqual(giveReason("the secrets", yard: "laptop"), "give the secrets in laptop")
         XCTAssertEqual(giveReason("", yard: "laptop"), "give in laptop")
         XCTAssertEqual(giveReason("", yard: ""), "give")
+        XCTAssertEqual(turnOnReason("shell cards", yard: "laptop"), "turn on shell cards in laptop")
+        XCTAssertEqual(turnOnReason("shell cards", yard: ""), "turn on shell cards")
+        XCTAssertEqual(turnOnReason("", yard: "laptop"), "turn on in laptop")
+        XCTAssertEqual(turnOnReason("", yard: ""), "turn on")
     }
 
     func testThePhoneOffersTheLoginsCodeAnywhereAndEverySecretSealed() {

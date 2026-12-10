@@ -20,7 +20,9 @@ import XCTest
 // one away, at the default text size and at two
 // large ones, with a yard of its own beside the edge's, and with a yard
 // of another account's the account is a member of, and with a yard of each
-// way its channel can stand (footplate-ios-ja7d). Hand-run for the bead
+// way its channel can stand (footplate-ios-ja7d), and the yard switch of an
+// operator's device with its Shell cards row off, on and from before the
+// switch (footplate-ios-m49h). Hand-run for the bead
 // note; the gate runs it too, and it only asserts that each screen
 // renders non-empty at phone size.
 // PNGs land in `TEST_RUNNER_CREW_SHOTS_DIR`, or the temporary
@@ -836,7 +838,8 @@ final class CrewScreenshotTests: XCTestCase {
 
     /// The yard switch with the account's own yard and one of another
     /// account's it is a member of, which says so beside its name
-    /// (footplate-ios-n0vs).
+    /// (footplate-ios-n0vs), and the Shell cards row of the operator's
+    /// device (footplate-ios-m49h).
     func testYardSwitchSaysWhoseYardAMemberYardIs() async throws {
         let scene = try XCTUnwrap(
             UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }.first,
@@ -852,15 +855,19 @@ final class CrewScreenshotTests: XCTestCase {
         let lab = FakeFollowed()
         let mailroom = Mailroom()
         mailroom.setFollowers(["": home, "alice/lab": lab])
+        let unlock = FakeUnlock()
         let inbox = InboxModel(
             pairer: Pairer(edge: try fake.edge(), records: records), records: records,
             followers: { ["": home, "alice/lab": lab] },
-            mailroom: mailroom, nav: Nav()
+            mailroom: mailroom, nav: Nav(), unlock: unlock
         )
-        home.up(loaded())
+        var homeLoaded = loaded()
+        homeLoaded.settings = Settings(operator: "jo", shellCards: "false")
+        home.up(homeLoaded)
         var labLoaded = loaded()
         labLoaded.me = Me(user: "joe", saidBy: "phone", yard: "lab")
         labLoaded.asks = OpenQueue(open: [OpenAsk(bead: "al-shift", ask: 2, question: "Publish the shift?", asker: "yardmaster")], decided: [])
+        labLoaded.settings = Settings(operator: "alice")
         lab.up(labLoaded)
 
         let deadline = ContinuousClock.now + .seconds(10)
@@ -875,6 +882,42 @@ final class CrewScreenshotTests: XCTestCase {
             ?? FileManager.default.temporaryDirectory.appendingPathComponent("crew-shots")
         try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
         try await render(YardSwitchView(state: inbox.state), scene: scene, to: dir.appendingPathComponent("switch-member.png"))
+        let phone = CGSize(width: 402, height: 874)
+        func shoot(_ name: String) async throws {
+            for (style, word) in [(UIUserInterfaceStyle.light, "light"), (.dark, "dark")] {
+                try await renderScreenshot(
+                    YardSwitchView(state: inbox.state), scene: scene, size: phone, style: style,
+                    to: dir.appendingPathComponent("switch-shell-cards-\(name)-\(word).png")
+                )
+            }
+        }
+        // The operator sees the switch off, then on only after the unlock
+        // and the yard's answer. Capture the same yard switch in each state
+        // and appearance.
+        XCTAssertEqual(inbox.state.shellCards, ShellCardsRow(on: false))
+        try await shoot("off")
+        await inbox.turnShellCards(true)
+        XCTAssertEqual(unlock.reasons, ["turn on shell cards in south"])
+        XCTAssertEqual(home.switches.map { $0.1 }, [true])
+        XCTAssertEqual(home.switches.map { $0.2 }, [true])
+        XCTAssertEqual(inbox.state.shellCards, ShellCardsRow(on: true))
+        try await shoot("on")
+        await inbox.turnShellCards(false)
+        home.switchRefuse = .refused(code: "error", message: "no such method SetSwitch")
+        await inbox.turnShellCards(true)
+        XCTAssertEqual(inbox.state.shellCards, ShellCardsRow(on: false, said: shellCardsTooOld))
+        try await shoot("old")
+        try await renderScreenshot(
+            YardSwitchView(state: inbox.state).environment(\.dynamicTypeSize, .accessibility3),
+            scene: scene, size: phone, style: .light, to: dir.appendingPathComponent("switch-shell-cards-old-ax.png")
+        )
+        // The member's yard has none.
+        inbox.select("alice/lab")
+        XCTAssertNil(inbox.state.shellCards)
+        try await renderScreenshot(
+            YardSwitchView(state: inbox.state), scene: scene, size: phone, style: .light,
+            to: dir.appendingPathComponent("switch-shell-cards-member.png")
+        )
     }
 
     /// The yard switch with yards the person named themselves: an edge

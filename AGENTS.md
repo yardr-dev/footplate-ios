@@ -35,8 +35,10 @@ Under `Footplate/`:
   (`Approved` among them: what an approval answers, the pairing of a pairing
   card, which it answers once and nothing prints, and what the card's
   follow-on commands did; `Follow` is one of those commands, which ride with
-  a card in its `follows`) and the refusal reading, over a transport seam that
-  `URLSession` implements;
+  a card in its `follows`; `Settings` reads `shell_cards`, empty where the yard
+  tells none, and `SwitchChange` is what `SetSwitch` answers, which
+  `YardClient.setSwitch` sends with `weighed` only for on) and the refusal
+  reading, over a transport seam that `URLSession` implements;
   `FootplateTests/FakeYard/` implements the same seam in the tests, and
   `Demo/` serves a made-up yard on it. `Channel.swift` and the bound
   `NoiseChannel.xcframework` beside it are the device's channel to a
@@ -66,6 +68,15 @@ Under `Footplate/`:
   notification that calls the person reads `Board.waitingAsks`, never
   `Board.open`; `DecisionsModel` draws such asks, and the ones the yard took,
   as two quiet groups, and `DecisionModel` says a default on a card.
+  The yard switch's Shell cards row (`InboxState.shellCards`, a `ShellCardsRow`)
+  stands for the device that is its yard's operator's: `Board.shellCards` is
+  nil for any other, a member's among them, and off where an operator's yard
+  tells none (one from before the key), moved by the yard's `setting_changed`
+  and by its answer (`Mailroom.told`). `InboxModel.turnShellCards` turns it:
+  off at once, on only after the phone's unlock and then with `weighed`, which
+  a cancelled unlock never sends and a phone with no screen lock cannot give.
+  A yard that refuses the call as one it does not have says footplate's
+  old-yard sentence (`shellCardsWords`).
   A card's `follows` are commands that run with it: `DecisionModel` draws
   each, numbered, below the card's command or under the option whose pick
   runs it, and an approval or a pick says how many it drew as `shown`, which
@@ -108,7 +119,8 @@ Under `Footplate/`:
   Conversation, and the Lines place's Lines, Route map, Bead card and
   Media, the grid of a bead's note pictures with its full-size pager),
   the tabs (`YardTabs`, and `DemoTabs` with the demo's banner) and the
-  chrome the places share (`YardPlace`, `YardSwitchView`), the shared
+  chrome the places share (`YardPlace`, `YardSwitchView`, which carries the
+  Shell cards switch under Forget this yard), the shared
   controls (`NoteFiles` among them: a note's pictures and files under its
   words; a letter's file rows, with their Save, are `ConversationScreen`'s),
   `PairingQR` (the QR screen of an approved pairing, its QR drawn
@@ -116,7 +128,8 @@ Under `Footplate/`:
   blocks, a code block with its Copy), the scanner, theme and resources
   (catalogue, Plex fonts and licence).
 - `Unlock/`: which picks pass the gate and its reasons as plain
-  functions, and the `LAContext` prompt behind its protocol.
+  functions (turning the Shell cards switch on passes it too), and the
+  `LAContext` prompt behind its protocol.
 - `Notify/`: what is told of as plain functions with the 3-second
   burst, the local notifications threaded per yard and row through
   `UNUserNotificationCenter`, and the tap opening the app on that
@@ -150,7 +163,8 @@ Under `Footplate/`:
   read, and the pairer (sign-in, pairing, forgetting).
 - `Demo/`: the demo yard behind Try a demo on the Pair screen, for a
   person with no yard (and for App Review): `DemoYard` is a made-up
-  yard's state and writes, `DemoTransport` the `HTTPTransport` that
+  yard's state and writes (its Shell cards switch, which takes an on only with
+  `weighed` as a yard does, among them), `DemoTransport` the `HTTPTransport` that
   serves it in memory (no `URLSession`, no request leaves the phone),
   and `Demo` the app's models over it, on records in memory, with no
   registrar, so leaving it leaves no token, saved yard or push

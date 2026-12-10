@@ -85,6 +85,17 @@ final class Mailroom {
         watched[name]?.followed
     }
 
+    /// The Shell cards switch of the yard `name` as the yard answered its
+    /// change, on its board at once: the `setting_changed` that follows on
+    /// the stream says the same, and a later change on the yard's machine
+    /// moves it again. Nothing on the board of a device that is offered no
+    /// switch.
+    func told(shellCards on: Bool, in name: String) {
+        update(name) { board in
+            if board?.shellCards != nil { board?.shellCards = on }
+        }
+    }
+
     /// How many loads of the yard `name` have applied, 0 where none has:
     /// the load identity a screen watches for a reload under it. The
     /// event head is not it: the head advances on events, and a reload is

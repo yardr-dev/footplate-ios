@@ -132,6 +132,12 @@ struct Board: Equatable, Sendable {
     var beadEvents: [String: Int64] = [:]
     /// The seq of the last event applied.
     var applied: Int64
+    /// Whether the yardmaster may file a shell card, as the yard last said
+    /// it, for a device that is the yard's operator's; nil for any other,
+    /// whom the yard tells nothing of it and who is offered no Shell cards
+    /// row. An operator's device whose yard sends no `shell_cards` (one
+    /// from before the key) reads off, as footplate reads it.
+    var shellCards: Bool? = nil
 
     init(me: String, head: Int64) {
         self.me = me
@@ -176,6 +182,12 @@ struct Board: Equatable, Sendable {
             board = moved
         } else if event.kind == "reaction" {
             board = moved.react(event)
+        } else if event.kind == "setting_changed", event.text("key") == shellCardsKey, !event.text("value").isEmpty {
+            // The switch moved, here or on the yard's machine: the yard
+            // tells its value to the operator's devices alone, so there is
+            // nothing to move on any other, and no value says nothing.
+            if moved.shellCards != nil { moved.shellCards = event.text("value") == "true" }
+            board = moved
         } else {
             board = moved
         }
@@ -433,9 +445,18 @@ struct Board: Equatable, Sendable {
         // None where the load read the open asks alone: the history is
         // unread, and the Mailroom keeps what it held of it.
         board.decided = loaded.asks.decided ?? []
+        // The yard's operator is the user it names; a yard that names none
+        // has no operator's device.
+        if !loaded.settings.operator.isEmpty, loaded.settings.operator == me {
+            board.shellCards = loaded.settings.shellCards == "true"
+        }
         return board.notices(loaded.notifications.notifications)
     }
 }
+
+/// The key of the yard's one switch the phone turns: whether the
+/// yardmaster may file a shell card.
+let shellCardsKey = "shell_cards"
 
 private func withReactionChanges(_ reactions: [Reaction], _ changes: [String: String]) -> [Reaction] {
     if changes.isEmpty { return reactions }

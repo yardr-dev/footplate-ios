@@ -8,7 +8,8 @@ import SwiftUI
 // line says the user and, where the yard's calls go sealed, how its key
 // came to stand (`sealed (in place)` with the line that lasts under it),
 // or that it could not be sealed. Pair another yard, Rename this yard
-// and Forget this yard stand under the rows.
+// and Forget this yard stand under the rows, and under them the Shell
+// cards switch of the selected yard, for the device that is its operator's.
 struct YardSwitchView: View {
     var state: InboxState
     var onSelect: (String) -> Void = { _ in }
@@ -16,6 +17,7 @@ struct YardSwitchView: View {
     var onPairAgainByQR: () -> Void = {}
     var onRename: () -> Void = {}
     var onForget: () -> Void = {}
+    var onShellCards: (Bool) -> Void = { _ in }
 
     // The rows and the buttons under them scroll together: a person with
     // a dozen yards has more rows than the sheet is tall, and the buttons
@@ -112,6 +114,9 @@ struct YardSwitchView: View {
                     Button("Forget this yard") { onForget() }
                         .buttonStyle(FootplateButtonStyle(primary: false))
                 }
+                if let row = state.shellCards {
+                    ShellCardsSwitch(row: row, onChange: onShellCards)
+                }
                 if let error = state.error {
                     Text(error)
                         .themeType(.body)
@@ -123,5 +128,50 @@ struct YardSwitchView: View {
         }
         .padding(.top, 16)
         .frame(maxWidth: .infinity, alignment: .leading)
+    }
+}
+
+/// The Shell cards switch (yardr-dstz): the platform's switch in yardr's
+/// accent, rust when on as the design's Switch is, with its label and the
+/// app's own sentence under it. It stands as the model says: a press that
+/// the unlock cancels or the yard refuses leaves it off, since only the
+/// yard's answer turns it.
+private struct ShellCardsSwitch: View {
+    var row: ShellCardsRow
+    var onChange: (Bool) -> Void
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 4) {
+            Rectangle()
+                .fill(ThemeColor.borderSubtle.color)
+                .frame(height: 1)
+                .padding(.bottom, 8)
+            Toggle(isOn: Binding(get: { row.on }, set: { onChange($0) })) {
+                Text("Shell cards")
+                    .themeType(.label)
+                    .foregroundStyle(ThemeColor.textPrimary.color)
+            }
+            .tint(ThemeColor.accent.color)
+            .frame(minHeight: 48)
+            .disabled(row.turning != nil)
+            // A person with VoiceOver hears the sentence the others read
+            // under the switch before they turn it on.
+            .accessibilityHint(shellCardsSentence)
+            Text(shellCardsSentence)
+                .themeType(.meta)
+                .foregroundStyle(ThemeColor.textSecondary.color)
+                .fixedSize(horizontal: false, vertical: true)
+            if let turning = row.turning {
+                Text(turning ? "Turning on…" : "Turning off…")
+                    .themeType(.meta)
+                    .foregroundStyle(ThemeColor.textSecondary.color)
+            }
+            if let said = row.said {
+                Text(said)
+                    .themeType(.body)
+                    .foregroundStyle(ThemeColor.textError.color)
+                    .fixedSize(horizontal: false, vertical: true)
+            }
+        }
     }
 }

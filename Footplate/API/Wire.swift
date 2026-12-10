@@ -257,6 +257,18 @@ struct Settings: Equatable, Sendable {
     /// A whole number in a string; absent when the yard has set none.
     var blobMaxBytes: String = ""
     var filesMax: String = ""
+    /// `true` or `false`: whether the yardmaster may file a shell card.
+    /// Empty to a device that is no operator's, and on a yard from before
+    /// the key, which the Shell cards row reads alike: off.
+    var shellCards: String = ""
+}
+
+/// What `SetSwitch` answers: the switch, and whether it was on before the
+/// call and is on now. The wire's `is` is `now` here, as `is` is a keyword.
+struct SwitchChange: Equatable, Sendable {
+    var key: String = ""
+    var was: Bool = false
+    var now: Bool = false
 }
 
 struct User: Equatable, Sendable {
@@ -924,12 +936,27 @@ extension Settings: Codable {
         case `operator`
         case blobMaxBytes = "blob_max_bytes"
         case filesMax = "files_max"
+        case shellCards = "shell_cards"
     }
     init(from decoder: Decoder) throws {
         let box = try decoder.container(keyedBy: CodingKeys.self)
         `operator` = box.string(.operator)
         blobMaxBytes = box.string(.blobMaxBytes)
         filesMax = box.string(.filesMax)
+        shellCards = box.string(.shellCards)
+    }
+}
+
+extension SwitchChange: Codable {
+    enum CodingKeys: String, CodingKey {
+        case key, was
+        case now = "is"
+    }
+    init(from decoder: Decoder) throws {
+        let box = try decoder.container(keyedBy: CodingKeys.self)
+        key = box.string(.key)
+        was = box.bool(.was)
+        now = box.bool(.now)
     }
 }
 

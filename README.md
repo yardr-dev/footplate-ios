@@ -57,6 +57,20 @@ switch and the notifications that name a yard show it, and a yard of another
 account keeps its `member of …'s yard` note beside it. The name stays on the
 phone: no yard is told it.
 
+The yard's operator can let the yardmaster file a card that runs one shell
+command on the yard's machine. The Shell cards switch stands on the yard switch
+under Forget this yard, for the selected yard, on a device that is its
+operator's and on no other (a member's has none), with the app's own sentence
+under it: the yardmaster may ask you to run a shell command on this yard's
+machine, you see the whole command before you approve it, and the yard cannot
+check what it does. Turning it on is behind the unlock, Face ID, Touch ID or
+the passcode, and goes to the yard with `weighed` only once it is passed; a
+phone with no screen lock says so and turns nothing on, and a cancelled unlock
+sends nothing. Turning it off goes at once. What the yard refuses is said under
+the row in its words, and a yard from before the switch says that it is, with
+the command that turns it on on its own machine. The row stands as the yard
+tells it, here or on the yard's machine.
+
 The decision card links the sign-in page. The login's one-time code can be
 given on any link. Any other secret, one field per asked name, is given
 only where the yard is reached sealed. Both are behind the unlock;

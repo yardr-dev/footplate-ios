@@ -403,6 +403,20 @@ final class YardClient: Sendable {
         _ = try await call(method: "DeclineAsk", args: ["bead": bead, "ask": ask, "words": words, "actor": actor])
     }
 
+    /// Turns one of the yard's switches on or off (`shell_cards` is the
+    /// one it has): the operator's to change, so any other device is
+    /// refused in the yard's words. On is weighty, since it lets a line a
+    /// card shows run on the yard's machine, and the yard refuses it
+    /// without `weighed`: the phone's word that its person passed the unlock.
+    /// `weighed` goes only with on, as a narrowing weighs nothing and the
+    /// yard's off takes none. A yard from before the call refuses it as a
+    /// method it does not have (`isNoSuchMethod`).
+    func setSwitch(key: String, on: Bool, actor: String, weighed: Bool = false) async throws -> SwitchChange {
+        var args: [String: Any] = ["key": key, "on": on, "actor": actor]
+        if on, weighed { args["weighed"] = true }
+        return try await answer(method: "SetSwitch", args: args, as: SwitchChange.self)
+    }
+
     /// The events after `after`, those the yard still has and then
     /// each as it happens, as a cold sequence: each iteration opens a
     /// stream of its own, and cancelling the iteration closes it. A

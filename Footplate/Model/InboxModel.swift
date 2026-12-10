@@ -4,8 +4,9 @@ import Foundation
 // model/InboxModel.kt): the head line with the selected yard's
 // follow, the selected yard's rows from its `Board`, and the yard
 // switch's rows, each with its waiting count or its follow's word,
-// with Pair another yard, Rename this yard and Forget this yard. The
-// selection is the records', so the app opens on it.
+// with Pair another yard, Rename this yard and Forget this yard, and
+// under them, for a device that is the yard's operator's, the Shell cards
+// row (yardr-dstz). The selection is the records', so the app opens on it.
 
 /// What tapping the head line's word does, where it does anything.
 enum HeadAction: Equatable, Sendable {
@@ -38,6 +39,41 @@ struct YardRow: Equatable, Sendable {
     var canPairAgainByQR: Bool = false
 }
 
+/// The Shell cards row of the yard switch: whether the yardmaster may file
+/// a card that runs one shell command on the yard's machine, which only the
+/// yard's operator turns on or off.
+struct ShellCardsRow: Equatable, Sendable {
+    /// Whether the switch stands on, as the yard told it. A change that was
+    /// refused or not made leaves it as it was.
+    var on: Bool
+    /// The change underway, from the unlock to the yard's answer: `true`
+    /// for turning on, `false` for off.
+    var turning: Bool? = nil
+    /// Why the last change was not made, in the yard's words or the
+    /// app's; nil where it was made, was cancelled or none was tried.
+    var said: String? = nil
+}
+
+/// What the row says under its label: the app's own sentence, as footplate
+/// and the design (yardr-dstz 3.1) have it, never a word an agent wrote.
+let shellCardsSentence = "The yardmaster may ask you to run a shell command on this yard's machine. You see the whole command before you approve it. The yard cannot check what it does."
+
+/// What the row says of a yard from before `SetSwitch`, as footplate says
+/// it: the switch is read, but the call to turn it from a device is not
+/// there, so it is turned on the yard's machine.
+let shellCardsTooOld = "this yard is from before the switch: turn it on on the yard's machine with yardr settings set shell_cards true"
+
+/// What the row says where the phone has no screen lock to pass: turning
+/// the switch on takes the unlock, and a phone with none cannot give it.
+let shellCardsNoLock = "This phone has no screen lock, and turning shell cards on takes its unlock: set a passcode in Settings first."
+
+/// The words of a refused change of the switch: a yard from before the call
+/// in the app's, with the command that turns it on there; anything else as
+/// the session says a refusal, the yard's own words among them.
+func shellCardsWords(_ error: ApiError) -> String {
+    error.isNoSuchMethod("SetSwitch") ? shellCardsTooOld : words(error)
+}
+
 struct InboxState: Equatable, Sendable {
     /// The selected yard and the user: `laptop · mckean`.
     var head: String = ""
@@ -64,12 +100,25 @@ struct InboxState: Equatable, Sendable {
     /// The yard is the demo's: the switch offers the way out in place of
     /// pairing another yard or forgetting this one.
     var demo: Bool = false
+    /// The selected yard's Shell cards row; nil where the device is no
+    /// operator's (a member's) or the yard is not read, and the switch
+    /// draws none.
+    var shellCards: ShellCardsRow? = nil
+}
+
+/// A change of the Shell cards switch, underway or refused, and the yard
+/// it was made in: the row of that yard alone shows it.
+private struct ShellCardsTurn: Equatable {
+    var yard: String
+    var turning: Bool? = nil
+    var said: String? = nil
 }
 
 @MainActor
 @Observable
 final class InboxModel {
     private(set) var forgetError: String? = nil
+    private var shellCardsTurn: ShellCardsTurn? = nil
 
     private let pairer: Pairer
     private let records: Records
@@ -81,6 +130,9 @@ final class InboxModel {
     /// The way out of a demo yard, which pairs nothing: set by the demo
     /// alone, and then the model is the demo's.
     private let leave: (@MainActor () -> Void)?
+    /// The phone's unlock, which turning the Shell cards switch on asks
+    /// for as an approval does.
+    private let unlock: any UnlockPrompt
     private let now: @Sendable () -> Date
     private let zone: @Sendable () -> TimeZone
 
@@ -91,6 +143,7 @@ final class InboxModel {
         mailroom: Mailroom,
         nav: Nav,
         leave: (@MainActor () -> Void)? = nil,
+        unlock: any UnlockPrompt = LAUnlockPrompt(),
         now: @escaping @Sendable () -> Date = { Date() },
         zone: @escaping @Sendable () -> TimeZone = { .current }
     ) {
@@ -100,6 +153,7 @@ final class InboxModel {
         self.mailroom = mailroom
         self.nav = nav
         self.leave = leave
+        self.unlock = unlock
         self.now = now
         self.zone = zone
     }
@@ -194,6 +248,44 @@ final class InboxModel {
         left(name)
     }
 
+    /// Turns the selected yard's Shell cards switch on or off. Off goes at
+    /// once. On lets a line a card shows run on the yard's machine, so it
+    /// asks the phone's unlock first and only a pass sends it, with
+    /// `weighed`: a cancelled unlock sends nothing and says nothing, and a
+    /// phone with no screen lock, which cannot give one, says so. The
+    /// switch then stands as the yard answers; a refusal, or no answer, is
+    /// said under the row and the switch stays as it was told. Nothing for a
+    /// device that is offered no row, while a change is underway, or for the
+    /// state the switch is in.
+    func turnShellCards(_ on: Bool) async {
+        guard let yard = records.kept.selectedYard,
+              let followed = followers()[yard.name],
+              let standing = mailroom.boards[yard.name]?.shellCards,
+              standing != on,
+              shellCardsTurn?.turning == nil
+        else { return }
+        shellCardsTurn = ShellCardsTurn(yard: yard.name, turning: on)
+        if on {
+            guard unlock.gate() == .prompt else {
+                shellCardsTurn = ShellCardsTurn(yard: yard.name, said: shellCardsNoLock)
+                return
+            }
+            guard await unlock.prompt(reason: turnOnReason("shell cards", yard: yard.title)) else {
+                shellCardsTurn = nil
+                return
+            }
+        }
+        do {
+            let change = try await followed.setSwitch(key: shellCardsKey, on: on, weighed: on)
+            mailroom.told(shellCards: change.now, in: yard.name)
+            shellCardsTurn = nil
+        } catch let error as ApiError {
+            shellCardsTurn = ShellCardsTurn(yard: yard.name, said: shellCardsWords(error))
+        } catch {
+            shellCardsTurn = ShellCardsTurn(yard: yard.name, said: shellCardsWords(.down(why: "an unexpected error")))
+        }
+    }
+
     /// The screens of a yard no longer paired are put away, and the
     /// Pair screen is the root where none is left.
     private func left(_ name: String) {
@@ -249,7 +341,13 @@ final class InboxModel {
             error: forgetError,
             notice: nav.notice,
             waiting: board?.waitingAsks.count ?? 0,
-            demo: leave != nil
+            demo: leave != nil,
+            shellCards: selected.flatMap { yard in
+                board?.shellCards.map { on in
+                    let turn = shellCardsTurn?.yard == yard.name ? shellCardsTurn : nil
+                    return ShellCardsRow(on: on, turning: turn?.turning, said: turn?.said)
+                }
+            }
         )
     }
 }

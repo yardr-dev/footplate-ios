@@ -79,6 +79,28 @@ final class DemoTransportTests: XCTestCase {
         XCTAssertEqual(inbox.unread, 0)
     }
 
+    // The Shell cards switch of the demo yard, as a real yard has it: off
+    // at the start, refused on without `weighed` before anything is written,
+    // turned on with it and off without, and read back as it stands, with
+    // the one switch it has.
+    func testTheShellCardsSwitchIsOffAtTheStartAndTakesOnOnlyWeighed() async throws {
+        let client = try client(DemoTransport())
+        let at = try await client.settings()
+        XCTAssertEqual(at.shellCards, "false")
+        let unweighed = await raisedApiError { _ = try await client.setSwitch(key: "shell_cards", on: true, actor: "guest") }
+        XCTAssertEqual(unweighed, .refused(code: "error", message: "turning shell_cards on is weighty code: it takes weighed"))
+        let stillOff = try await client.settings()
+        XCTAssertEqual(stillOff.shellCards, "false")
+        let on = try await client.setSwitch(key: "shell_cards", on: true, actor: "guest", weighed: true)
+        XCTAssertEqual(on, SwitchChange(key: "shell_cards", was: false, now: true))
+        let nowOn = try await client.settings()
+        XCTAssertEqual(nowOn.shellCards, "true")
+        let off = try await client.setSwitch(key: "shell_cards", on: false, actor: "guest")
+        XCTAssertEqual(off, SwitchChange(key: "shell_cards", was: true, now: false))
+        let none = await raisedApiError { _ = try await client.setSwitch(key: "general_cards", on: false, actor: "guest") }
+        XCTAssertEqual(none, .refused(code: "error", message: "no switch \"general_cards\"; there is: shell_cards"))
+    }
+
     func testAWriteIsToldToTheStreamOpenBeforeItAndToOneOpenedAfterIt() async throws {
         let client = try client(DemoTransport())
         try await within("the events of two writes") {

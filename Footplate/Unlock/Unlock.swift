@@ -9,7 +9,8 @@ import Foundation
 // among them, passes the gate too. So does giving the secrets of a card
 // the phone offers, always. Where the phone has no screen lock the card
 // asks the ask's number typed back instead, and `weighed` goes on a
-// match.
+// match. Turning the Shell cards switch on passes the gate as well, and
+// with no ask to type back, a phone with no screen lock cannot turn it on.
 
 /// How the gate stands in front of a weighty pick on this phone.
 enum UnlockGate: Equatable, Sendable {
@@ -57,6 +58,17 @@ func giveReason(_ what: String, yard: String) -> String {
     case (true, false): return "give in \(yard)"
     case (false, true): return "give \(what)"
     case (false, false): return "give \(what) in \(yard)"
+    }
+}
+
+/// What the prompt shows for turning a switch on: which switch, and in
+/// which yard. Never empty.
+func turnOnReason(_ what: String, yard: String) -> String {
+    switch (what.isEmpty, yard.isEmpty) {
+    case (true, true): return "turn on"
+    case (true, false): return "turn on in \(yard)"
+    case (false, true): return "turn on \(what)"
+    case (false, false): return "turn on \(what) in \(yard)"
     }
 }
 

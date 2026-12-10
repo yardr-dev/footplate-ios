@@ -39,6 +39,9 @@ struct DemoYard: Sendable {
     private var board: Flows
     private var blobs: [String: Data] = [:]
     private var refs: [String: BlobRef] = [:]
+    /// Whether the yardmaster may file a shell card: off, as every yard
+    /// starts. The demo files none; the switch is the row's to turn.
+    private var shellCards = false
 
     /// The yard as it stands when the person opens it: the times of its
     /// mail, notices and cards run back from `now`.
@@ -278,7 +281,7 @@ struct DemoYard: Sendable {
     }
 
     var settings: Settings {
-        Settings(operator: Self.user, blobMaxBytes: "8388608", filesMax: "64")
+        Settings(operator: Self.user, blobMaxBytes: "8388608", filesMax: "64", shellCards: shellCards ? "true" : "false")
     }
 
     var users: [User] {
@@ -515,6 +518,17 @@ struct DemoYard: Sendable {
     /// Ends the ask with no option picked. False where it is not open.
     mutating func decline(bead: String, ask: Int64, words: String) -> Bool {
         decide(bead: bead, ask: ask, state: "declined", words: words)
+    }
+
+    /// Turns shell cards on or off, as the operator's device does, and
+    /// leaves the `setting_changed` a real yard's stream tells it by.
+    mutating func setShellCards(_ on: Bool) -> SwitchChange {
+        let was = shellCards
+        shellCards = on
+        emit(kind: "setting_changed", data: [
+            "key": .string("shell_cards"), "value": .string(on ? "true" : "false"), "via": .string("device"),
+        ])
+        return SwitchChange(key: "shell_cards", was: was, now: on)
     }
 
     // MARK: - Inside

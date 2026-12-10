@@ -77,6 +77,10 @@ struct TabsView: View {
                 onForget: {
                     nav.yardListShown = false
                     nav.confirmingForget = true
+                },
+                // The sheet stays: the row says how the change came out.
+                onShellCards: { on in
+                    Task { await inbox.turnShellCards(on) }
                 }
             )
         }

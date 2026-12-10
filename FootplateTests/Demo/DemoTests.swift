@@ -93,6 +93,9 @@ final class DemoTests: XCTestCase {
         XCTAssertNil(crew.word)
         XCTAssertNil(crew.nothing)
         XCTAssertEqual(crew.yards.map(\.name), ["demo"])
+        // The demo's device is its operator's, so the switch has its Shell
+        // cards row, off as a yard starts.
+        XCTAssertEqual(crew.shellCards, ShellCardsRow(on: false))
         // The crew first, the person's own notes and the yard's row at the foot.
         XCTAssertEqual(crew.rows.map(\.name), ["yardmaster", "signalman", "shunter", "guest", "yard"])
         XCTAssertEqual(crew.sections.notes?.name, "guest")

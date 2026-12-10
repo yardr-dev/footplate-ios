@@ -5,7 +5,9 @@ import XCTest
 // stand-in edge: the demo answers in the app. From the first screen a person
 // with no yard sees, Try a demo opens the demo yard under its banner with no
 // permission asked; the yard switch offers the way out in place of pairing
-// another yard, on the first tap in a place visited for the first time too;
+// another yard, with the Shell cards switch under it, off, which a simulator
+// with no screen lock cannot turn on (its row says so and the switch stays
+// off), on the first tap in a place visited for the first time too;
 // the crew's mail, the composer's box (its arrow dim while the field is
 // empty, its plus's menu, three pictures picked at once from the library,
 // each with its own cross, enabling the arrow on their own, taken back
@@ -54,6 +56,38 @@ final class DemoScreenTests: XCTestCase {
         XCTAssertFalse(app.buttons["Rename this yard"].exists)
         XCTAssertFalse(app.buttons["Forget this yard"].exists)
         attach(app, "Demo yard switch")
+        // The demo's device is its yard's operator, so the Shell cards switch
+        // stands under the way out, off, with the app's own sentence. Turning
+        // it on takes the phone's unlock: a simulator with no screen lock
+        // cannot give it, and the row says so; one that has one asks in the
+        // system's own prompt, which the row waits on with the switch still
+        // off, and an unlock cancelled (the system cancels it when the app
+        // leaves the front) leaves the row as it was, with nothing said.
+        let shellCards = app.switches["Shell cards"]
+        XCTAssertTrue(shellCards.waitForExistence(timeout: 5))
+        XCTAssertEqual(shellCards.value as? String, "0")
+        // A query by text takes 128 characters at most: the sentence is longer.
+        XCTAssertTrue(app.staticTexts.matching(NSPredicate(format: "label BEGINSWITH 'The yardmaster may ask you to run a shell command'")).firstMatch.exists)
+        let noLock = app.staticTexts.matching(NSPredicate(format: "label BEGINSWITH 'This phone has no screen lock'")).firstMatch
+        let turning = app.staticTexts["Turning on…"]
+        shellCards.tap()
+        XCTAssertTrue(waitFor { noLock.exists || turning.exists })
+        XCTAssertEqual(shellCards.value as? String, "0")
+        // The whole screen, the system's prompt with it where there is one.
+        let unlocking = XCTAttachment(screenshot: XCUIScreen.main.screenshot())
+        unlocking.name = "Demo yard switch, Shell cards: tapped"
+        unlocking.lifetime = .keepAlways
+        add(unlocking)
+        if turning.exists {
+            XCUIDevice.shared.press(.home)
+            app.activate()
+            XCTAssertTrue(shellCards.waitForExistence(timeout: 10))
+            XCTAssertTrue(waitFor { !turning.exists })
+            XCTAssertFalse(noLock.exists, "a cancelled unlock says nothing")
+        }
+        XCTAssertEqual(shellCards.value as? String, "0")
+        XCTAssertTrue(shellCards.isEnabled)
+        attach(app, "Demo yard switch, Shell cards after the unlock")
         app.swipeDown(velocity: .fast)
         XCTAssertTrue(waitFor { !self.yardSwitchLeave(app).exists })
 

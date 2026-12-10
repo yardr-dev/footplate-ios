@@ -183,6 +183,17 @@ final class DemoTransport: HTTPTransport, @unchecked Sendable {
                 return refused("no_data", "That file could not be read.")
             }
             return result(withYard { $0.putBlob(bytes) })
+        case "SetSwitch":
+            // As the yard takes it: the one switch it has, and on only with
+            // `weighed`, refused before anything is written.
+            guard args.text("key") == "shell_cards" else {
+                return refused("error", "no switch \"\(args.text("key"))\"; there is: shell_cards")
+            }
+            let on = args["on"] as? Bool ?? false
+            if on, args["weighed"] as? Bool != true {
+                return refused("error", "turning shell_cards on is weighty code: it takes weighed")
+            }
+            return result(withYard { $0.setShellCards(on) })
         default:
             // The cards that ask for a secret or a command are not in
             // this yard, so these are never asked.

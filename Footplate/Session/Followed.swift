@@ -98,4 +98,8 @@ protocol Followed: AnyObject {
 
     /// Decline: the ask ends with no option picked.
     func decline(bead: String, ask: Int64, words: String) async throws
+
+    /// Turns the yard's switch `key` on or off, and answers where it stands
+    /// now. `weighed` only after a passed gate on an on; an off sends none.
+    func setSwitch(key: String, on: Bool, weighed: Bool) async throws -> SwitchChange
 }
