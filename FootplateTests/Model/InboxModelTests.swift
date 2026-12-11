@@ -1694,7 +1694,7 @@ final class FakeFollowed: Followed {
     var beadAsked: [String] = []
     var beadCompleted: [String] = []
     private var heldBeadReads: [String: Int] = [:]
-    private var pendingBeadReads: [String: [CheckedContinuation<Bead, Never>]] = [:]
+    private var pendingBeadReads: [String: [(CheckedContinuation<Bead, Never>, Bead)]] = [:]
     /// The board its `flows` reads serve.
     var board: Flows = Flows()
     /// The lines its `line` reads serve, by depot.
@@ -1927,13 +1927,14 @@ final class FakeFollowed: Followed {
         defer { beadCompleted.append(bead) }
         if let refuse { throw refuse }
         if let beadRefuse { throw beadRefuse }
+        let answer = beads[bead] ?? Bead(id: bead)
         if heldBeadReads[bead, default: 0] > 0 {
             heldBeadReads[bead, default: 0] -= 1
             return await withCheckedContinuation { (continuation: CheckedContinuation<Bead, Never>) in
-                pendingBeadReads[bead, default: []].append(continuation)
+                pendingBeadReads[bead, default: []].append((continuation, answer))
             }
         }
-        return beads[bead] ?? Bead(id: bead)
+        return answer
     }
 
     func holdBeadReads(_ bead: String, count: Int) {
@@ -1946,9 +1947,9 @@ final class FakeFollowed: Followed {
 
     func releaseBeadRead(_ bead: String) {
         guard var pending = pendingBeadReads[bead], !pending.isEmpty else { return }
-        let continuation = pending.removeFirst()
+        let (continuation, answer) = pending.removeFirst()
         pendingBeadReads[bead] = pending.isEmpty ? nil : pending
-        continuation.resume(returning: beads[bead] ?? Bead(id: bead))
+        continuation.resume(returning: answer)
     }
 
     func flows() async throws -> Flows {

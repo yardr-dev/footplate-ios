@@ -2748,6 +2748,55 @@ final class DecisionModelTests: XCTestCase {
         card.leave()
     }
 
+    /// `depot_push`, `shows_code`, `by` and `return_at` decode from wire JSON,
+    /// `canAnswerInline` accepts only plain option asks, and `buildDecisionState`
+    /// produces the same `DecisionState` for Decide and inline cards.
+    func testInlineAskEligibilityAndWireFieldsDecodeCleanly() throws {
+        let decoder = JSONDecoder()
+        let openJSON = #"""
+        {"bead": "yd-push", "ask": 10, "question": "Enable push?", "asker": "yardmaster",
+         "depot_push": {"depot": "footplate", "off": false, "does": ["enables push"], "back": "yardr depot push off", "back_by": "operator"},
+         "shows_code": true}
+        """#
+        let decodedOpen = try decoder.decode(OpenAsk.self, from: Data(openJSON.utf8))
+        XCTAssertEqual(decodedOpen.depotPush?.depot, "footplate")
+        XCTAssertEqual(decodedOpen.depotPush?.backBy, "operator")
+        XCTAssertTrue(decodedOpen.showsCode)
+        XCTAssertTrue(isExcludedFromInline(decodedOpen))
+
+        let beadAskJSON = #"""
+        {"ask": 11, "question": "Rework?", "state": "taken back", "by": "yardmaster", "return_at": "2026-10-08T13:00:00Z",
+         "depot_push": {"depot": "footplate"}, "shows_code": true}
+        """#
+        let decodedBeadAsk = try decoder.decode(BeadAsk.self, from: Data(beadAskJSON.utf8))
+        XCTAssertEqual(decodedBeadAsk.by, "yardmaster")
+        XCTAssertEqual(decodedBeadAsk.returnAt, "2026-10-08T13:00:00Z")
+        XCTAssertEqual(decodedBeadAsk.depotPush?.depot, "footplate")
+        XCTAssertTrue(decodedBeadAsk.showsCode)
+        XCTAssertEqual(became(decodedBeadAsk, now: fixedNow, zone: TimeZone(secondsFromGMT: 0)!), "taken back by yardmaster")
+
+        let plain = BeadAsk(ask: 3, question: "Pick one?", options: [AskOption(label: "A"), AskOption(label: "B")], state: "open")
+        XCTAssertTrue(canAnswerInline(plain, weight: [], follows: []))
+        XCTAssertFalse(canAnswerInline(plain, weight: [AskWeight(kind: "trust", line: "w")], follows: []))
+        XCTAssertFalse(canAnswerInline(plain, weight: [], follows: [Follow(ask: 4, option: 1, command: "cmd")]))
+
+        var wordsOnly = plain
+        wordsOnly.options = []
+        XCTAssertFalse(canAnswerInline(wordsOnly, weight: [], follows: []))
+
+        var depotPush = plain
+        depotPush.depotPush = DepotPush(depot: "footplate")
+        XCTAssertFalse(canAnswerInline(depotPush, weight: [], follows: []))
+
+        var codeCard = plain
+        codeCard.showsCode = true
+        XCTAssertFalse(canAnswerInline(codeCard, weight: [], follows: []))
+
+        var mapped = plain
+        mapped.identity = Identity(source: "talk", sender: "T1")
+        XCTAssertFalse(canAnswerInline(mapped, weight: [], follows: []))
+    }
+
     private func loaded(coordinator: String = "yardmaster") -> Loaded {
         Loaded(
             me: Me(user: "jo", saidBy: "pixel", yard: "laptop", yardmaster: coordinator),

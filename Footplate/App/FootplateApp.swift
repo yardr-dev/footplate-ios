@@ -129,11 +129,11 @@ final class AppServices {
         // A file staged for the Files dialog by an earlier run is gone
         // before this one's conversation can stage another.
         sweepSaves(savesFolder)
-        let conversation = ConversationModel(mailroom: mailroom)
-        self.conversationModel = conversation
-        // The bead card and a decision's details share the pictures
-        // their notes carry.
+        // The conversation, bead card and decision details share the pictures
+        // their notes and ask files carry.
         let notePictures = NotePictures()
+        let conversation = ConversationModel(mailroom: mailroom, notePictures: notePictures)
+        self.conversationModel = conversation
         self.decisionsModel = DecisionsModel(records: records, mailroom: mailroom, nav: nav)
         self.decisionModel = DecisionModel(
             mailroom: mailroom, records: records, nav: nav, conversation: conversation,

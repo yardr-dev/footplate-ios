@@ -286,9 +286,9 @@ final class ConversationModelTests: XCTestCase {
     }
 
     /// An open ask a letter names, the person's own or another's, stands
-    /// under it as the desktop shows it: its kind and number, how long it
-    /// waits and the question's first line. A re-ask and a letter that
-    /// names none have none.
+    /// under it as a preview when its bead carries no options: its kind and
+    /// number, how long it waits and the question's first line. A re-ask and
+    /// a letter that names none have none.
     func testAnOpenAskALetterNamesStandsUnderIt() async throws {
         try await openConversation([
             mail(1, "I put the grant to you as a card (ask 3)."),
@@ -296,24 +296,26 @@ final class ConversationModelTests: XCTestCase {
             mail(3, "First.\n\n- See ask 3 again.", mine: true),
         ], open: [openAsk("yardr-n8ta", 3, "Grant yardmaster replace on google-docs?\nIt reads the documents.")])
         let preview = AskPreview(bead: "yardr-n8ta", ask: 3, kind: "ask", question: "Grant yardmaster replace on google-docs?", waits: "7m")
-        XCTAssertEqual(model.state.letters.map(\.asks), [[preview], [], [preview]])
+        XCTAssertEqual(model.state.letters.map(\.asks), [[.preview(preview)], [], [.preview(preview)]])
         XCTAssertEqual(preview.head, "Waiting on you · ask 3 · asked 7m")
     }
 
     /// Several asks a letter names stand in the order its words name them,
     /// not the queue's, and one named twice stands once, however it is named.
+    /// A decided ask listed by the yard also stands in place with its state.
     func testSeveralAsksStandInTheOrderNamedEachOnce() async throws {
         try await openConversation([
             mail(1, "ask 5 first, ask 3 on yd-b, ask 5 again, ask 3 and ask 2."),
             mail(2, "ask 3, then ask 5 on yd-a."),
         ], open: [openAsk("yd-a", 5), openAsk("yd-b", 3)], decided: [decidedAsk("yd-c", 2)])
-        XCTAssertEqual(model.state.letters.map { $0.asks.map(\.id) }, [["yd-a 5", "yd-b 3"], ["yd-b 3", "yd-a 5"]])
+        XCTAssertEqual(model.state.letters.map { $0.asks.map(\.id) }, [["yd-a 5", "yd-b 3", "yd-c 2"], ["yd-b 3", "yd-a 5"]])
     }
 
-    /// A number two beads share, a decided ask and one the yard does not
-    /// list stay plain words; with its bead a shared number is one ask
-    /// again, and an ask on a bead that does not carry it is none.
-    func testASharedDecidedOrUnknownAskStaysPlain() async throws {
+    /// A number two beads share and one the yard does not list stay plain
+    /// words; with its bead a shared number is one ask again, a uniquely
+    /// listed decided ask shows its state, and an ask on a bead that does not
+    /// carry it stays plain.
+    func testASharedOrUnknownAskStaysPlainAndADecidedOneShowsItsState() async throws {
         try await openConversation([
             mail(1, "ask 3, ask 99 and ask 2."),
             mail(2, "ask 3 on yardr-n8ta is yours."),
@@ -321,7 +323,8 @@ final class ConversationModelTests: XCTestCase {
             mail(4, "ask 3 on yardr-9zzz and ask 2 on yardr-n8ta."),
         ], open: [openAsk("yardr-n8ta", 3), openAsk("yardr-3msx", 3), openAsk("yardr-4aaa", 4)],
         decided: [decidedAsk("yardr-n8ta", 2), decidedAsk("yardr-4bbb", 4)])
-        XCTAssertEqual(model.state.letters.map { $0.asks.map(\.id) }, [[], ["yardr-n8ta 3"], [], []])
+        XCTAssertEqual(model.state.letters.map { $0.asks.map(\.id) }, [["yardr-n8ta 2"], ["yardr-n8ta 3"], [], ["yardr-n8ta 2"]])
+        XCTAssertEqual(model.state.letters[0].asks.first?.cardState?.done, "answered")
     }
 
     /// A secret ask shows the first line of its question with its kind in
@@ -337,7 +340,7 @@ final class ConversationModelTests: XCTestCase {
             asker: "yardmaster", since: "2026-10-06T10:11:00Z", run: Run(command: "yardr doctor")
         )
         try await openConversation([mail(1, "ask 9 and ask 10")], open: [secret, run])
-        let asks = model.state.letters[0].asks
+        let asks = model.state.letters[0].asks.compactMap(\.preview)
         XCTAssertEqual(asks, [
             AskPreview(bead: "yd-s", ask: 9, kind: "secret ask", question: "Give yardmaster the GitHub token", waits: "now"),
             AskPreview(bead: "yd-r", ask: 10, kind: "run ask", question: "Ring the\tbell?", waits: "2d"),
@@ -371,7 +374,7 @@ final class ConversationModelTests: XCTestCase {
             ask(16, default: [2], at: "not a time"),
             openAsk("yd-ring", 17),
         ])
-        let asks = model.state.letters[0].asks
+        let asks = model.state.letters[0].asks.compactMap(\.preview)
         XCTAssertEqual(asks.map(\.ask), [12, 13, 14, 15, 16, 17])
         XCTAssertEqual(asks.map(\.head), [
             "ask 12 · asked 7m",
@@ -396,15 +399,337 @@ final class ConversationModelTests: XCTestCase {
         )
     }
 
-    /// The next board takes the preview of an ask it decides, with nothing
-    /// told to the conversation, and gives it back where the ask is open.
-    func testThePreviewGoesWithTheNextBoardThatDecidesTheAsk() async throws {
-        try await openConversation([mail(1, "Shall I land it (ask 3 on yd-links)?")], open: [openAsk("yd-links", 3)])
+    /// The next board that decides an ask replaces its live card with its
+    /// decided state inline, with nothing told to the conversation, and brings
+    /// it back open when the board has it open again. If the board changes
+    /// during the bead read, its older options are not left tappable.
+    func testTheNextBoardMovesAnInlineAskToItsDecidedStateAndBack() async throws {
+        let oldOpen = OpenAsk(
+            bead: "yd-links", ask: 3, question: "Move the links?", asker: "yardmaster",
+            since: "2026-10-08T10:04:00Z", options: [AskOption(label: "Old option")]
+        )
+        let newOpen = OpenAsk(
+            bead: "yd-links", ask: 3, question: "Move the links?", asker: "yardmaster",
+            since: "2026-10-08T10:04:00Z", options: [AskOption(label: "Current option")]
+        )
+        home.beads["yd-links"] = Bead(id: "yd-links", title: "Links", asks: [BeadAsk(
+            ask: 3, question: "Move the links?", options: oldOpen.options, state: "open"
+        )])
+        home.holdBeadReads("yd-links", count: 1)
+        try await openConversation([mail(1, "Shall I land it (ask 3 on yd-links)?")], open: [oldOpen])
+        try await waitFor("the held bead read") { [home] in home?.pendingBeadReadCount("yd-links") == 1 }
         XCTAssertEqual(model.state.letters[0].asks.map(\.id), ["yd-links 3"])
-        home.up(loaded(open: [], decided: [decidedAsk("yd-links", 3)]))
-        XCTAssertEqual(model.state.letters[0].asks, [])
-        home.up(loaded(open: [openAsk("yd-links", 3)]))
+        XCTAssertEqual(model.state.letters[0].asks[0].cardState?.options.map(\.label), ["Old option"])
+
+        home.beads["yd-links"] = Bead(id: "yd-links", title: "Links", asks: [BeadAsk(
+            ask: 3, question: "Move the links?", options: newOpen.options, state: "open"
+        )])
+        var changed = loaded(open: [newOpen])
+        changed.head = 11
+        home.up(changed)
+        XCTAssertEqual(model.state.letters[0].asks[0].cardState?.options.map(\.label), ["Current option"])
+        home.releaseBeadRead("yd-links")
+        try await waitFor("the refreshed bead read") { [home] in
+            home?.beadAsked.count == 2 && home?.beadCompleted.count == 2
+        }
+        XCTAssertEqual(model.state.letters[0].asks[0].cardState?.options.map(\.label), ["Current option"])
+
+        var decided = loaded(open: [], decided: [DecidedAsk(
+            bead: "yd-links", ask: 3, question: "Move the links?", asker: "yardmaster",
+            state: "answered", option: 1, optionLabel: "Current option"
+        )])
+        decided.head = 12
+        home.up(decided)
         XCTAssertEqual(model.state.letters[0].asks.map(\.id), ["yd-links 3"])
+        XCTAssertEqual(model.state.letters[0].asks[0].cardState?.done, "answered: Current option")
+        var reopened = loaded(open: [newOpen])
+        reopened.head = 13
+        home.up(reopened)
+        XCTAssertEqual(model.state.letters[0].asks.map(\.id), ["yd-links 3"])
+        XCTAssertNil(model.state.letters[0].asks[0].cardState?.done)
+    }
+
+    /// A plain open ask named in a letter draws Decide's options inline, and
+    /// picking there sends Decide's answer call once and moves both Decide
+    /// and the inline card to answered.
+    func testAPlainOpenAskDrawsInlineAndPickingAnswersItOnceForDecideToo() async throws {
+        let records = Records(secret: MemoryShelf(), plain: MemoryShelf(), origin: "https://edge.example")
+        records.keepYard(PairedYard(name: "", yard: "south", user: "jo", device: "phone", token: "tok"))
+        let nav = Nav(place: .decide)
+        let decisions = DecisionsModel(
+            records: records, mailroom: mailroom, nav: nav,
+            now: { parseInstant("2026-10-08T10:11:00Z")! }, zone: { TimeZone(secondsFromGMT: 0)! }
+        )
+        let beadAsk = BeadAsk(
+            ask: 3, to: "jo", asker: "yardmaster", since: "2026-10-08T10:04:00Z",
+            question: "Land the departures cache today?",
+            options: [
+                AskOption(label: "Land it today", consequence: "reaches main tonight"),
+                AskOption(label: "After Friday", consequence: "waits for release"),
+                AskOption(label: "You decide"),
+            ],
+            recommend: 1, why: "review is clean", state: "open"
+        )
+        home.beads["yd-links"] = Bead(id: "yd-links", title: "Departures cache", asks: [beadAsk])
+        try await openConversation(
+            [mail(1, "Please weigh in on ask 3 on yd-links.")],
+            open: [openAsk("yd-links", 3, "Land the departures cache today?")]
+        )
+        try await waitFor("the inline card") { [model] in
+            model?.state.letters.first?.asks.first?.cardState?.options.count == 3
+        }
+        let card = try XCTUnwrap(model.state.letters[0].asks[0].cardState)
+        XCTAssertEqual(card.askLine, "yd-links · ask 3 · yardmaster · asked 7m")
+        XCTAssertEqual(card.options.map(\.label), ["Land it today", "After Friday", "You decide"])
+        XCTAssertEqual(card.options[0].recommended, true)
+        XCTAssertEqual(card.options[0].why, "review is clean")
+        XCTAssertEqual(card.chosen, 0)
+        XCTAssertEqual(decisions.state.open.map(\.bead), ["yd-links"])
+
+        // Picking with nothing chosen sends nothing.
+        await model.pickInline(bead: "yd-links", ask: 3)
+        XCTAssertTrue(home.answers.isEmpty)
+
+        // Choose option 1 and pick: sends Decide's exact answer call once.
+        model.chooseInline(bead: "yd-links", ask: 3, option: 1)
+        XCTAssertEqual(model.state.letters[0].asks[0].cardState?.chosen, 1)
+        home.asksAgain = Asks(
+            open: [],
+            decided: [DecidedAsk(
+                bead: "yd-links", ask: 3, question: "Land the departures cache today?",
+                asker: "yardmaster", since: "2026-10-08T10:04:00Z",
+                state: "answered", option: 1, optionLabel: "Land it today"
+            )]
+        )
+        var answeredBead = beadAsk
+        answeredBead.state = "answered"
+        answeredBead.option = 1
+        home.beads["yd-links"] = Bead(id: "yd-links", title: "Departures cache", asks: [answeredBead])
+        await model.pickInline(bead: "yd-links", ask: 3)
+
+        XCTAssertEqual(home.answers.count, 1)
+        XCTAssertEqual(home.answers[0].0, "yd-links")
+        XCTAssertEqual(home.answers[0].1, 3)
+        XCTAssertEqual(home.answers[0].2, 1)
+        XCTAssertEqual(home.answers[0].3, "")
+        XCTAssertEqual(home.answers[0].4, false)
+        XCTAssertEqual(home.answersShown, [0])
+        XCTAssertEqual(home.answersPicks, [[]])
+
+        // Both Decide and the inline card now show it answered, and a second pick does nothing.
+        XCTAssertTrue(decisions.state.open.isEmpty)
+        XCTAssertEqual(decisions.state.decided.map(\.what), ["answered: Land it today"])
+        let after = try XCTUnwrap(model.state.letters[0].asks[0].cardState)
+        XCTAssertEqual(after.done, "answered: Land it today")
+        model.chooseInline(bead: "yd-links", ask: 3, option: 2)
+        await model.pickInline(bead: "yd-links", ask: 3)
+        XCTAssertEqual(home.answers.count, 1, "an answered ask takes no pick")
+    }
+
+    /// Several-pick boxes, picture tiles, text files and the default line
+    /// build through Decide's shared builder and draw with the same layout
+    /// and ticks as Decide.
+    func testSeveralPickPictureTilesTextFilesAndDefaultLineDrawAsInDecide() async throws {
+        let pngFormat = UIGraphicsImageRendererFormat()
+        pngFormat.scale = 1
+        let pngA = UIGraphicsImageRenderer(size: CGSize(width: 24, height: 24), format: pngFormat).pngData { ctx in
+            UIColor.systemRed.setFill()
+            ctx.fill(CGRect(x: 0, y: 0, width: 24, height: 24))
+        }
+        let pngB = UIGraphicsImageRenderer(size: CGSize(width: 24, height: 24), format: pngFormat).pngData { ctx in
+            UIColor.systemBlue.setFill()
+            ctx.fill(CGRect(x: 0, y: 0, width: 24, height: 24))
+        }
+        let hashA = sha256Hex(pngA)
+        let hashB = sha256Hex(pngB)
+        let textBytes = Data("Draft one: keep it brief.".utf8)
+        let textHash = sha256Hex(textBytes)
+        home.blobs[hashA] = pngA
+        home.blobs[hashB] = pngB
+        home.blobs[textHash] = textBytes
+
+        let severalAsk = BeadAsk(
+            ask: 11, to: "jo", asker: "yardmaster", since: "2026-10-08T10:04:00Z",
+            question: "Which findings go first?",
+            options: [
+                AskOption(label: "The race"),
+                AskOption(label: "The layout"),
+                AskOption(label: "The slow test"),
+                AskOption(label: "You decide"),
+            ],
+            recommend: 1, several: true, recommended: [1, 3], state: "open",
+            default: [1, 3], defaultAt: "2026-10-08T13:00:00Z"
+        )
+        let pictureAsk = BeadAsk(
+            ask: 12, to: "jo", asker: "yardmaster", since: "2026-10-08T10:04:00Z",
+            question: "Which icon?",
+            options: [
+                AskOption(label: "Warm", file: BlobRef(hash: hashA, kind: "image/png", bytes: Int64(pngA.count), name: "warm.png")),
+                AskOption(label: "Cool", file: BlobRef(hash: hashB, kind: "image/png", bytes: Int64(pngB.count), name: "cool.png")),
+                AskOption(label: "You decide"),
+            ],
+            state: "open"
+        )
+        let textAsk = BeadAsk(
+            ask: 13, to: "jo", asker: "yardmaster", since: "2026-10-08T10:04:00Z",
+            question: "Which wording?",
+            options: [
+                AskOption(label: "Short", file: BlobRef(hash: textHash, kind: "text/plain; charset=utf-8", bytes: Int64(textBytes.count), name: "short.txt")),
+                AskOption(label: "Keep current"),
+            ],
+            state: "open"
+        )
+        home.beads["yd-sev"] = Bead(id: "yd-sev", title: "Findings", asks: [severalAsk])
+        home.beads["yd-pic"] = Bead(id: "yd-pic", title: "Icons", asks: [pictureAsk])
+        home.beads["yd-txt"] = Bead(id: "yd-txt", title: "Wording", asks: [textAsk])
+
+        try await openConversation([
+            mail(1, "ask 11 on yd-sev, ask 12 on yd-pic, ask 13 on yd-txt."),
+        ], open: [
+            OpenAsk(bead: "yd-sev", ask: 11, question: severalAsk.question, asker: "yardmaster", since: severalAsk.since, default: [1, 3], defaultAt: "2026-10-08T13:00:00Z"),
+            OpenAsk(bead: "yd-pic", ask: 12, question: pictureAsk.question, asker: "yardmaster", since: pictureAsk.since),
+            OpenAsk(bead: "yd-txt", ask: 13, question: textAsk.question, asker: "yardmaster", since: textAsk.since),
+        ])
+        try await waitFor("all three inline cards and their files") { [model] in
+            let cards = model?.state.letters.first?.asks.compactMap(\.cardState) ?? []
+            guard cards.count == 3 else { return false }
+            let picReady = cards[1].options.first?.file?.picture?.bytes == pngA
+            let txtReady = cards[2].options.first?.file?.text == "Draft one: keep it brief."
+            return picReady && txtReady
+        }
+        let cards = model.state.letters[0].asks.compactMap(\.cardState)
+        // Several-pick card: recommended [1, 3] pre-ticked, default line with labels.
+        XCTAssertTrue(cards[0].several)
+        XCTAssertEqual(cards[0].ticked, [1, 3])
+        XCTAssertEqual(cards[0].defaultLine, "No answer by 13:00: takes 1, 3 · The race; The slow test")
+        XCTAssertEqual(cards[0].options.filter(\.defaulted).map(\.number), [1, 3])
+        // Ticking option 2 adds it; sending sends picks [1, 2, 3] with option 0.
+        model.chooseInline(bead: "yd-sev", ask: 11, option: 2)
+        XCTAssertEqual(model.state.letters[0].asks[0].cardState?.ticked, [1, 2, 3])
+        await model.pickInline(bead: "yd-sev", ask: 11)
+        XCTAssertEqual(home.answers.last?.2, 0)
+        XCTAssertEqual(home.answersPicks.last, [1, 2, 3])
+
+        // Picture ask: tile layout, picture tap opens full screen without picking.
+        XCTAssertEqual(cards[1].optionsLayout, .tiles)
+        XCTAssertEqual(cards[1].options[0].file?.kind, .picture)
+        model.openPicture(hashA)
+        XCTAssertEqual(model.state.full?.hash, hashA)
+        XCTAssertEqual(model.state.letters[0].asks[1].cardState?.chosen, 0)
+        model.closePicture()
+
+        // Text ask: text layout with decoded UTF-8 content.
+        XCTAssertEqual(cards[2].optionsLayout, .texts)
+        XCTAssertEqual(cards[2].options[0].file?.text, "Draft one: keep it brief.")
+    }
+
+    /// Run, secret, depot-push, mapping/identity, code, follow-on, weighty and
+    /// words-only asks all keep the preview with Open into Decide and never
+    /// answer inline.
+    func testNonPlainAsksKeepThePreviewAndNeverAnswerInline() async throws {
+        let excluded: [OpenAsk] = [
+            OpenAsk(bead: "yd-run", ask: 20, question: "Run doctor?", asker: "yardmaster", since: "2026-10-08T10:04:00Z", run: Run(command: "yardr doctor")),
+            OpenAsk(bead: "yd-sec", ask: 21, question: "Token?", asker: "yardmaster", since: "2026-10-08T10:04:00Z", secret: Secret(source: "gh", env: ["TOKEN"], line: "GitHub token")),
+            OpenAsk(bead: "yd-push", ask: 22, question: "Push depot?", asker: "yardmaster", since: "2026-10-08T10:04:00Z", depotPush: DepotPush(depot: "footplate", does: ["enable push"])),
+            OpenAsk(bead: "yd-map", ask: 23, question: "Who is sender?", asker: "yardmaster", since: "2026-10-08T10:04:00Z", identity: Identity(source: "talk", sender: "T1")),
+            OpenAsk(bead: "yd-code", ask: 24, question: "Sign-in code", asker: "yardmaster", since: "2026-10-08T10:04:00Z", showsCode: true),
+            OpenAsk(bead: "yd-fol", ask: 25, question: "Pick with follow-on?", asker: "yardmaster", since: "2026-10-08T10:04:00Z", follows: [Follow(ask: 26, option: 1, command: "yardr doctor")]),
+            OpenAsk(bead: "yd-wgt", ask: 27, question: "Weighty pick?", asker: "yardmaster", since: "2026-10-08T10:04:00Z", weight: [AskWeight(kind: "trust", line: "grants access")]),
+            OpenAsk(bead: "yd-wrd", ask: 28, question: "Any thoughts?", asker: "yardmaster", since: "2026-10-08T10:04:00Z"),
+        ]
+        home.beads["yd-wrd"] = Bead(id: "yd-wrd", title: "Words", asks: [
+            BeadAsk(ask: 28, to: "jo", asker: "yardmaster", since: "2026-10-08T10:04:00Z", question: "Any thoughts?", options: [], state: "open"),
+        ])
+        try await openConversation([
+            mail(1, "ask 20, ask 21, ask 22, ask 23, ask 24, ask 25, ask 27 and ask 28."),
+        ], open: excluded)
+        try await waitFor("words-only bead read") { [home] in
+            home?.beadAsked.contains("yd-wrd") == true
+        }
+        let asks = model.state.letters[0].asks
+        XCTAssertEqual(asks.count, 8)
+        for item in asks {
+            XCTAssertNotNil(item.preview, "\(item.id) must stay a preview")
+            XCTAssertNil(item.cardState, "\(item.id) must not draw an inline card")
+        }
+        // None of them can be chosen or picked inline.
+        for item in asks {
+            model.chooseInline(bead: item.bead, ask: item.ask, option: 1)
+            await model.pickInline(bead: item.bead, ask: item.ask)
+        }
+        XCTAssertTrue(home.answers.isEmpty)
+    }
+
+    /// A long plain ask folds past `inlineOptionFold` (4): options past the
+    /// fold cannot be chosen or pre-ticked inline, while options 1..4 can.
+    func testALongCardFoldsPastFourAndNeverPreTicksOrPicksHiddenOptions() async throws {
+        let sixOptions = (1...6).map { AskOption(label: "Option \($0)") }
+        home.beads["yd-long"] = Bead(id: "yd-long", title: "Long", asks: [
+            BeadAsk(
+                ask: 30, to: "jo", asker: "yardmaster", since: "2026-10-08T10:04:00Z",
+                question: "Pick which lines?", options: sixOptions,
+                recommend: 2, several: true, recommended: [2, 5], state: "open"
+            ),
+            BeadAsk(
+                ask: 31, to: "jo", asker: "yardmaster", since: "2026-10-08T10:04:00Z",
+                question: "Pick one line?", options: sixOptions, state: "open"
+            ),
+        ])
+        try await openConversation([
+            mail(1, "ask 30 on yd-long and ask 31 on yd-long."),
+        ], open: [
+            openAsk("yd-long", 30, "Pick which lines?"),
+            openAsk("yd-long", 31, "Pick one line?"),
+        ])
+        try await waitFor("both folded cards") { [model] in
+            model?.state.letters.first?.asks.compactMap(\.cardState).count == 2
+        }
+        XCTAssertEqual(inlineOptionFold, 4)
+        let severalCard = try XCTUnwrap(model.state.letters[0].asks[0].cardState)
+        XCTAssertEqual(severalCard.options.count, 6)
+        // Recommended option 5 is behind the fold so only option 2 is pre-ticked.
+        XCTAssertEqual(severalCard.ticked, [2])
+        model.chooseInline(bead: "yd-long", ask: 30, option: 5)
+        XCTAssertEqual(model.state.letters[0].asks[0].cardState?.ticked, [2], "hidden option 5 cannot be ticked inline")
+
+        // Single-pick: option 5 is ignored, option 4 works.
+        model.chooseInline(bead: "yd-long", ask: 31, option: 5)
+        XCTAssertEqual(model.state.letters[0].asks[1].cardState?.chosen, 0)
+        model.chooseInline(bead: "yd-long", ask: 31, option: 4)
+        XCTAssertEqual(model.state.letters[0].asks[1].cardState?.chosen, 4)
+    }
+
+    /// Answered, put aside, declined, taken back and taken-by-default asks
+    /// show their state inline and take no pick.
+    func testDecidedStatesShowInlineAndTakeNoPick() async throws {
+        let decided: [DecidedAsk] = [
+            DecidedAsk(bead: "yd-d1", ask: 41, question: "Ship?", asker: "yardmaster", since: "2026-10-08T09:00:00Z", state: "answered", option: 1, optionLabel: "Ship now"),
+            DecidedAsk(bead: "yd-d2", ask: 42, question: "Which?", asker: "yardmaster", since: "2026-10-08T09:00:00Z", state: "answered", option: 1, picks: [1, 3], pickLabels: ["A", "C"]),
+            DecidedAsk(bead: "yd-d3", ask: 43, question: "Later?", asker: "yardmaster", since: "2026-10-08T09:00:00Z", state: "put aside", returnAt: "2026-10-08T13:00:00Z"),
+            DecidedAsk(bead: "yd-d4", ask: 44, question: "Skip?", asker: "yardmaster", since: "2026-10-08T09:00:00Z", state: "declined"),
+            DecidedAsk(bead: "yd-d5", ask: 45, question: "Rework?", asker: "yardmaster", since: "2026-10-08T09:00:00Z", state: "taken back", by: "yardmaster"),
+            DecidedAsk(
+                bead: "yd-d6", ask: 46, question: "Ring colour?", asker: "yardmaster", since: "2026-10-08T09:00:00Z",
+                state: "answered", option: 2, optionLabel: "Amber", default: [2], defaultAt: "2026-10-08T10:00:00Z",
+                byDefault: true, answeredAt: "2026-10-08T10:01:00Z"
+            ),
+        ]
+        try await openConversation([
+            mail(1, "ask 41, ask 42, ask 43, ask 44, ask 45 and ask 46."),
+        ], open: [], decided: decided)
+        let cards = model.state.letters[0].asks.compactMap(\.cardState)
+        XCTAssertEqual(cards.count, 6)
+        XCTAssertEqual(cards[0].done, "answered: Ship now")
+        XCTAssertEqual(cards[1].done, "answered: 1, 3 · A; C")
+        XCTAssertEqual(cards[2].done, "put aside until 13:00")
+        XCTAssertEqual(cards[3].done, "declined")
+        XCTAssertEqual(cards[4].done, "taken back by yardmaster")
+        XCTAssertEqual(cards[5].taken?.line, "Taken by default at 10:01: 2 · Amber")
+        for row in decided {
+            model.chooseInline(bead: row.bead, ask: row.ask, option: 1)
+            await model.pickInline(bead: row.bead, ask: row.ask)
+        }
+        XCTAssertTrue(home.answers.isEmpty, "decided asks never take a live pick inline")
     }
 
     /// How long an ask waits, as the desktop's `waits` says it: whole

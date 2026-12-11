@@ -382,6 +382,31 @@ func became(_ ask: DecidedAsk, now: Date, zone: TimeZone) -> String {
     }
 }
 
+/// What became of a bead's ask that is open no more, in the same line
+/// `became(_:now:zone:)` produces from the queue's decided row.
+func became(_ ask: BeadAsk, now: Date, zone: TimeZone) -> String {
+    switch ask.state {
+    case "answered":
+        let picks = standingPicks(ask)
+        let labels = pickLabels(picks, among: ask.options.map(\.label))
+        if picks.count > 1 {
+            return "answered: \(pickText(picks, labels: labels))"
+        }
+        if ask.option == 0, !ask.words.isEmpty { return "answered: \(ask.words)" }
+        if let first = labels.first { return "answered: \(first)" }
+        return "answered"
+    case "put aside":
+        let until = stamp(ask.returnAt, now: now, zone: zone)
+        return until.isEmpty ? "put aside" : "put aside until \(until)"
+    case "declined":
+        return "declined"
+    case "taken back":
+        return ask.by.isEmpty ? "taken back" : "taken back by \(ask.by)"
+    default:
+        return ask.state
+    }
+}
+
 /// What a card says where the bead is closed and the yard took the ask's
 /// default: a pick on a closed bead is refused, so the default stands.
 let defaultStands = "The bead is closed, so the default stands."
@@ -457,6 +482,19 @@ func takenLine(_ ask: BeadAsk, now: Date, zone: TimeZone) -> String {
     let picks = standingPicks(ask)
     if !picks.isEmpty {
         line += ": " + pickText(picks, labels: pickLabels(picks, among: ask.options.map(\.label)))
+    }
+    return line
+}
+
+/// The same line from a decided queue row, before its bead is read.
+func takenLine(_ ask: DecidedAsk, now: Date, zone: TimeZone) -> String {
+    var line = "Taken by default"
+    let at = dayClock(ask.answeredAt, now: now, zone: zone)
+    if !at.isEmpty { line += " at \(at)" }
+    let picks = ask.picks.isEmpty ? (ask.option > 0 ? [ask.option] : []) : ask.picks
+    let labels = ask.pickLabels.isEmpty ? (ask.optionLabel.isEmpty ? [] : [ask.optionLabel]) : ask.pickLabels
+    if !picks.isEmpty {
+        line += ": " + pickText(picks, labels: labels.map(oneLine))
     }
     return line
 }

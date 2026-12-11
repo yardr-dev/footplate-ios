@@ -10,10 +10,12 @@ import Foundation
 // files are rows, each with its size and a Save that fetches the file and
 // offers it to the system's Files dialog (footplate-ios-6frj). A chip
 // tapped opens its bead as a sheet over the conversation. A letter that
-// names an open ask (`ask 3`, `ask 3 on yd-x`) has a preview of it under
-// it, with a button to its card in Decide; nothing is answered here. An ask
-// the yard will take the default of is no wait, and its preview says what the
-// yard will do in place of that it waits (footplate-ios-hndz). The
+// names an ask (`ask 3`, `ask 3 on yd-x`) draws it under the letter: a plain
+// open option ask as Decide's own card to answer inline (folding past
+// `inlineOptionFold` behind Open into Decide), an ask open no more as its
+// decided state with no live pick, and any other open ask (run, secret, depot
+// push, mapping, code, follow-on, weighty or words-only) as the preview with
+// Open into Decide. An ask the yard does not list stays plain words. The
 // composer's microphone writes what the person says into the draft, heard
 // on the phone (footplate-ios-tedd): a recording is the model's, from the
 // tap to its stop, its cross, a send, a call, the app leaving or the screen
@@ -31,9 +33,9 @@ struct Shown: Equatable, Sendable {
     var files: [ShownFile] = []
     /// The letter's images, drawn under its text.
     var images: [ShownImage] = []
-    /// The open asks the letter names, one preview each in the order its
-    /// words name them, drawn under it with a button to the card.
-    var asks: [AskPreview] = []
+    /// The asks the letter names, in the order its words name them, each as
+    /// either Decide's inline card or a preview with Open into Decide.
+    var asks: [LetterAsk] = []
 }
 
 /// The whole text a long-press on the letter offers to copy, or nil
@@ -68,11 +70,78 @@ func placedImages(_ letter: Shown) -> [PlacedImage] {
     letter.images.enumerated().map { PlacedImage(id: $0.offset, image: $0.element) }
 }
 
+/// Key for one inline ask in a conversation, by its bead and ask number.
+struct InlineAskKey: Hashable, Sendable {
+    var bead: String
+    var ask: Int64
+}
+
+/// One ask drawn under a letter: either Decide's own `DecisionState` card
+/// (for a plain open option ask or a decided ask), or a preview with Open
+/// into Decide (for run, secret, depot-push, mapping, code, follow-on,
+/// weighty, words-only, or not-yet-read open asks).
+enum LetterAsk: Equatable, Sendable, Identifiable {
+    case preview(AskPreview)
+    case card(bead: String, ask: Int64, state: DecisionState)
+
+    var id: String {
+        switch self {
+        case .preview(let preview): preview.id
+        case .card(let bead, let ask, _): "\(bead) \(ask)"
+        }
+    }
+
+    var bead: String {
+        switch self {
+        case .preview(let preview): preview.bead
+        case .card(let bead, _, _): bead
+        }
+    }
+
+    var ask: Int64 {
+        switch self {
+        case .preview(let preview): preview.ask
+        case .card(_, let ask, _): ask
+        }
+    }
+
+    var preview: AskPreview? {
+        if case .preview(let preview) = self { return preview }
+        return nil
+    }
+
+    var cardState: DecisionState? {
+        if case .card(_, _, let state) = self { return state }
+        return nil
+    }
+}
+
+/// One ask the yard's board lists, either open or decided.
+enum ListedAsk: Equatable, Sendable {
+    case open(OpenAsk)
+    case decided(DecidedAsk)
+
+    var bead: String {
+        switch self {
+        case .open(let ask): ask.bead
+        case .decided(let ask): ask.bead
+        }
+    }
+
+    var ask: Int64 {
+        switch self {
+        case .open(let ask): ask.ask
+        case .decided(let ask): ask.ask
+        }
+    }
+}
+
 /// An open ask a letter names, as the preview under the letter shows it
 /// (footplate's `AskPreview`): that it waits on the person, which ask and
 /// how long, and the question's first line; or, for an ask the yard will take
-/// the default of, which is no wait, what the yard will do. The card stays in
-/// Decide: the preview answers nothing and draws no option.
+/// the default of, which is no wait, what the yard will do. Kept for asks
+/// that stay in Decide (run, secret, depot-push, mapping, code, follow-on,
+/// weighty, words-only) and while a plain open ask's bead is loading.
 struct AskPreview: Equatable, Sendable, Identifiable {
     var bead: String
     var ask: Int64
@@ -261,44 +330,61 @@ func knownBeads(board: Board?, yard: String?, looked: [AskedBead: Bool]) -> Set<
     return known
 }
 
-/// The open asks `text` names, one preview each in the order its words name
-/// them, as footplate's `entry_refs` has it for a mail: `ask 3` names the
-/// one ask of that number the yard lists, open or decided, and previews it
-/// where it is open; a number two asks share, a decided ask and one the
-/// yard does not list name none, and their words stay plain. `ask 3 on
-/// yd-x` names that bead's ask alone. An ask named twice stands once. The
-/// board is read each time, so the next one, with the ask decided in it,
-/// takes its preview away. An ask the yard will take the default of
-/// (`!waitsOnPerson`) has the line the card says of it, with the numbers of
-/// its picks alone: the board carries no option's label, and the preview reads
-/// no bead.
-func askPreviews(in text: String, board: Board, now: Date, zone: TimeZone) -> [AskPreview] {
-    guard !board.open.isEmpty else { return [] }
-    var previews: [AskPreview] = []
+/// The asks `text` names that `board` lists (open or decided), each once in
+/// the order `text` names them. `ask 3` resolves only when exactly one ask on
+/// the board (across open and decided) has that number; `ask 3 on yd-x`
+/// resolves that bead's ask alone. Anything unlisted or ambiguous stays plain.
+func listedAsks(in text: String, board: Board) -> [ListedAsk] {
+    guard !board.open.isEmpty || !board.decided.isEmpty else { return [] }
+    var out: [ListedAsk] = []
     for named in askRefs(text) {
-        guard let ask = namedOpenAsk(named, in: board),
-              !previews.contains(where: { $0.bead == ask.bead && $0.ask == ask.ask }) else { continue }
-        let line = ask.waitsOnPerson
-            ? nil : defaultLine(picks: ask.default, at: ask.defaultAt, among: [], now: now, zone: zone)
-        previews.append(AskPreview(
-            bead: ask.bead,
-            ask: ask.ask,
-            kind: ask.run != nil ? "run ask" : ask.secret != nil ? "secret ask" : "ask",
-            question: questionLine(ask.question),
-            waits: waits(ask.since, now: now),
-            defaultLine: line ?? ""
-        ))
+        guard let ask = namedAsk(named, in: board),
+              !out.contains(where: { $0.bead == ask.bead && $0.ask == ask.ask }) else { continue }
+        out.append(ask)
     }
-    return previews
+    return out
 }
 
-/// The open ask `named` names, where it names one.
-private func namedOpenAsk(_ named: AskRef, in board: Board) -> OpenAsk? {
+/// The preview for one open ask of the queue.
+func askPreview(of ask: OpenAsk, now: Date, zone: TimeZone) -> AskPreview {
+    let line = ask.waitsOnPerson
+        ? nil : defaultLine(picks: ask.default, at: ask.defaultAt, among: [], now: now, zone: zone)
+    return AskPreview(
+        bead: ask.bead,
+        ask: ask.ask,
+        kind: ask.run != nil ? "run ask" : ask.secret != nil ? "secret ask" : "ask",
+        question: questionLine(ask.question),
+        waits: waits(ask.since, now: now),
+        defaultLine: line ?? ""
+    )
+}
+
+/// The open asks `text` names, one preview each in the order its words name
+/// them, as footplate's `entry_refs` has it for a mail.
+func askPreviews(in text: String, board: Board, now: Date, zone: TimeZone) -> [AskPreview] {
+    listedAsks(in: text, board: board).compactMap { listed in
+        guard case .open(let ask) = listed else { return nil }
+        return askPreview(of: ask, now: now, zone: zone)
+    }
+}
+
+/// The open or decided ask `named` names, where it names one uniquely.
+func namedAsk(_ named: AskRef, in board: Board) -> ListedAsk? {
     if let bead = named.bead {
-        return board.open.first { $0.bead == bead && $0.ask == named.ask }
+        if let open = board.open.first(where: { $0.bead == bead && $0.ask == named.ask }) {
+            return .open(open)
+        }
+        if let decided = board.decided.first(where: { $0.bead == bead && $0.ask == named.ask }) {
+            return .decided(decided)
+        }
+        return nil
     }
     let open = board.open.filter { $0.ask == named.ask }
-    return open.count == 1 && board.decided.allSatisfy { $0.ask != named.ask } ? open[0] : nil
+    let decided = board.decided.filter { $0.ask == named.ask }
+    guard open.count + decided.count == 1 else { return nil }
+    if let first = open.first { return .open(first) }
+    if let first = decided.first { return .decided(first) }
+    return nil
 }
 
 /// A question's first line that says something, as footplate's `row_head`
@@ -378,6 +464,7 @@ final class ConversationModel {
 
     private let mailroom: Mailroom
     private let pictures: Pictures
+    private let notePictures: NotePictures
     private let shrink: @Sendable (Data) async -> Data?
     private let now: @Sendable () -> Date
     private let zone: @Sendable () -> TimeZone
@@ -396,10 +483,29 @@ final class ConversationModel {
     /// The ids asked about and not yet answered, by yard and id: each is
     /// asked once.
     private var looking: Set<AskedBead> = []
+    /// Beads read for inline ask cards, keyed by yard and bead, with the
+    /// board signature each was last read at so board changes refresh them.
+    private var readBeads: [AskedBead: Bead] = [:]
+    private var readBeadKeys: [AskedBead: String] = [:]
+    private var readingBeads: Set<AskedBead> = []
+    /// Plain texts fetched for inline ask files, by lowercase SHA-256 hash.
+    private var askTexts: [String: AskTextResult] = [:]
+    private var fetchingAskTexts: Set<String> = []
+    /// Per-inline-ask selections, in-flight sends, and errors, keyed by
+    /// bead and ask number.
+    private var inlineChosen: [InlineAskKey: Int64] = [:]
+    private var inlineTicked: [InlineAskKey: Set<Int64>] = [:]
+    private var inlineSending: Set<InlineAskKey> = []
+    private var inlineErrors: [InlineAskKey: String] = [:]
+    /// Open asks last seen in this conversation's letters, so an ask leaving
+    /// the open list triggers a whole queue read for its decided state.
+    private var seenOpenInlineAsks: Set<InlineAskKey> = []
+    private var lastWholeRead: [String: String] = [:]
 
     init(
         mailroom: Mailroom,
         pictures: Pictures? = nil,
+        notePictures: NotePictures? = nil,
         saves: URL = savesFolder,
         shrink: @escaping @Sendable (Data) async -> Data? = { downscaleForLetter($0) },
         now: @escaping @Sendable () -> Date = { Date() },
@@ -410,7 +516,9 @@ final class ConversationModel {
         wait: @escaping @Sendable (Duration) async throws -> Void = { try await Task.sleep(for: $0) }
     ) {
         self.mailroom = mailroom
-        self.pictures = pictures ?? Pictures.live()
+        let pictures = pictures ?? Pictures.live()
+        self.pictures = pictures
+        self.notePictures = notePictures ?? NotePictures(pictures: pictures)
         self.saves = saves
         self.shrink = shrink
         self.now = now
@@ -443,9 +551,19 @@ final class ConversationModel {
             )
         }
         let stateWord = board?.stateOf(with)
+        var builtAsks: [InlineAskKey: LetterAsk] = [:]
         let letters = mergedLetters(board).map { letter in
             let images = letter.files.filter(isImage)
             let others = letter.files.filter { !isImage($0) }
+            let letterAsks: [LetterAsk] = board.map { board in
+                listedAsks(in: letter.text, board: board).map { listed in
+                    let key = InlineAskKey(bead: listed.bead, ask: listed.ask)
+                    if let cached = builtAsks[key] { return cached }
+                    let built = buildLetterAsk(listed, yard: yard, board: board, now: now, zone: zone)
+                    builtAsks[key] = built
+                    return built
+                }
+            } ?? []
             return Shown(
                 seq: letter.seq,
                 mine: board.map { letter.from == $0.me } ?? false,
@@ -459,8 +577,22 @@ final class ConversationModel {
                     case nil: return ShownImage(hash: file.hash, name: file.name)
                     }
                 },
-                asks: board.map { askPreviews(in: letter.text, board: $0, now: now, zone: zone) } ?? []
+                asks: letterAsks
             )
+        }
+        let fullImage: ShownImage? = fullHash.flatMap { hash in
+            if let letterImg = letters.flatMap(\.images).first(where: { $0.hash == hash }) {
+                return letterImg
+            }
+            for ask in builtAsks.values {
+                guard case .card(_, _, let card) = ask else { continue }
+                if let img = (card.contextFiles + card.options.compactMap(\.file))
+                    .compactMap(\.picture)
+                    .first(where: { $0.hash == hash }) {
+                    return img
+                }
+            }
+            return nil
         }
         return ConversationState(
             title: with,
@@ -475,7 +607,7 @@ final class ConversationModel {
             attached: picks.compactMap(\.picture),
             attaching: picks.filter { $0.picture == nil }.count,
             error: sendError,
-            full: fullHash.flatMap { hash in letters.flatMap(\.images).first { $0.hash == hash } },
+            full: fullImage,
             sheet: sheetBead,
             dictation: dictationShown
         )
@@ -534,7 +666,12 @@ final class ConversationModel {
             draftText = ""
             sendError = nil
             picks = []
+            inlineChosen = [:]
+            inlineTicked = [:]
+            inlineErrors = [:]
+            seenOpenInlineAsks = []
         }
+        askTexts = askTexts.filter { $0.value.valid }
         // What was missed is asked for again; what is here stays.
         fetched = fetched.filter { _, picture in
             if case .got = picture { return true }
@@ -555,6 +692,7 @@ final class ConversationModel {
         boardChanged()
         fetchShown()
         lookupShown()
+        readInlineAsks()
     }
 
     /// The conversation is no longer on the screen.
@@ -721,6 +859,85 @@ final class ConversationModel {
     func openBead(_ id: String) {
         guard let yard = openedYard else { return }
         sheetBead = BeadRoute(yard: yard, bead: id)
+    }
+
+    /// Chooses or toggles option `option` on an open plain ask drawn inline
+    /// under a letter. Options past `inlineOptionFold` cannot be selected
+    /// inline: the person opens Decide for those.
+    func chooseInline(bead: String, ask askNumber: Int64, option: Int64) {
+        guard active, let yard = openedYard, let board = mailroom.boards[yard] else { return }
+        let key = InlineAskKey(bead: bead, ask: askNumber)
+        guard !inlineSending.contains(key),
+              let open = board.open.first(where: { $0.bead == bead && $0.ask == askNumber }),
+              !isExcludedFromInline(open),
+              let beadAsk = inlineBeadAsk(yard: yard, board: board, open: open)
+        else { return }
+        let weight = weightOf(board: board, bead: bead, askNumber: askNumber, ask: beadAsk)
+        let follows = followsOf(board: board, bead: bead, askNumber: askNumber, ask: beadAsk)
+        guard beadAsk.isOpen, canAnswerInline(beadAsk, weight: weight, follows: follows) else { return }
+        let visibleLimit = Int64(min(beadAsk.options.count, inlineOptionFold))
+        guard option >= 1, option <= visibleLimit else { return }
+        if beadAsk.several {
+            let current = resolvedTicks(of: beadAsk, ticked: inlineTicked[key], visibleOptionLimit: inlineOptionFold)
+            inlineTicked[key] = toggleTick(current, option: option, youDecide: youDecideNumber(in: beadAsk.options))
+        } else {
+            inlineChosen[key] = option
+        }
+        inlineErrors[key] = nil
+    }
+
+    /// Sends Decide's answer call for an open plain option ask drawn inline
+    /// under a letter, then refreshes the queue and bead so both Decide and
+    /// this conversation show it answered.
+    func pickInline(bead: String, ask askNumber: Int64) async {
+        guard active, let yard = openedYard, let followed = mailroom.followed(yard),
+              let board = mailroom.boards[yard]
+        else { return }
+        let key = InlineAskKey(bead: bead, ask: askNumber)
+        guard !inlineSending.contains(key),
+              let open = board.open.first(where: { $0.bead == bead && $0.ask == askNumber }),
+              !isExcludedFromInline(open),
+              let beadAsk = inlineBeadAsk(yard: yard, board: board, open: open)
+        else { return }
+        let weight = weightOf(board: board, bead: bead, askNumber: askNumber, ask: beadAsk)
+        let follows = followsOf(board: board, bead: bead, askNumber: askNumber, ask: beadAsk)
+        guard beadAsk.isOpen, canAnswerInline(beadAsk, weight: weight, follows: follows) else { return }
+        let visibleLimit = Int64(min(beadAsk.options.count, inlineOptionFold))
+        let option: Int64
+        let picks: [Int64]
+        if beadAsk.several {
+            let sorted = resolvedTicks(of: beadAsk, ticked: inlineTicked[key], visibleOptionLimit: inlineOptionFold).sorted()
+            guard !sorted.isEmpty else { return }
+            option = sorted.count == 1 ? sorted[0] : 0
+            picks = sorted.count >= 2 ? sorted : []
+        } else {
+            let chosen = inlineChosen[key] ?? 0
+            guard chosen >= 1, chosen <= visibleLimit else { return }
+            option = chosen
+            picks = []
+        }
+        inlineSending.insert(key)
+        inlineErrors[key] = nil
+        defer { inlineSending.remove(key) }
+        do {
+            try await followed.answer(
+                bead: bead, ask: askNumber, option: option, words: "", weighed: false, shown: 0, picks: picks
+            )
+            inlineChosen[key] = nil
+            inlineTicked[key] = nil
+            await mailroom.fetchWhole(yard)
+            if let fresh = try? await followed.bead(bead) {
+                let askedBead = AskedBead(yard: yard, bead: bead)
+                readBeads[askedBead] = fresh
+                if let latestBoard = mailroom.boards[yard] {
+                    readBeadKeys[askedBead] = inlineBeadKey(bead, in: latestBoard)
+                }
+            }
+        } catch let error as ApiError {
+            inlineErrors[key] = "Not answered: \(words(error))"
+        } catch {
+            inlineErrors[key] = "Not answered: \(words(ApiError.down(why: "an unexpected error")))"
+        }
     }
 
     /// The chip's sheet shuts: swiped down, or opened on the line.
@@ -1040,13 +1257,22 @@ final class ConversationModel {
         fetching[hash] = task
     }
 
-    /// The file `hash` of the open conversation's letters that is no image:
-    /// what a Save names. A file is named by its hash alone, so a letter
-    /// that carries one file under two names saves it under the first.
+    /// The file `hash` of the open conversation's letters or inline asks that
+    /// is no image: what a Save or "open the whole" names. A file is named by
+    /// its hash alone, so a letter that carries one file under two names saves
+    /// it under the first.
     private func shownFile(_ hash: String) -> BlobRef? {
         guard let yard = openedYard, let with = openedWith, with != yardRow else { return nil }
         for letter in mergedLetters(mailroom.boards[yard]) {
             if let file = letter.files.first(where: { $0.hash == hash && !isImage($0) }) { return file }
+        }
+        for (askedBead, bead) in readBeads where askedBead.yard == yard {
+            for ask in bead.asks {
+                let refs = ask.files + ask.options.compactMap(\.file)
+                if let ref = refs.first(where: { $0.hash == hash && !isImage($0) && isLowerSHA256Hash($0.hash) }) {
+                    return ref
+                }
+            }
         }
         return nil
     }
@@ -1169,6 +1395,7 @@ final class ConversationModel {
         showVisible()
         fetchShown()
         lookupShown()
+        readInlineAsks()
         if board.head != lastHead {
             lastHead = board.head
             let gen = generation
@@ -1241,6 +1468,7 @@ final class ConversationModel {
             showVisible()
             fetchShown()
             lookupShown()
+            readInlineAsks()
         } catch let error as ApiError {
             guard gen == generation, request == activeRead else { return }
             reading = false
@@ -1250,6 +1478,210 @@ final class ConversationModel {
             guard gen == generation, request == activeRead else { return }
             reading = false
             activeRead = nil
+        }
+    }
+
+    /// Builds the `LetterAsk` for one ask listed on `board`, using Decide's
+    /// `buildDecisionState` for plain open option asks and decided asks, and
+    /// `AskPreview` for excluded or not-yet-read open asks.
+    private func buildLetterAsk(
+        _ listed: ListedAsk, yard: String, board: Board, now: Date, zone: TimeZone
+    ) -> LetterAsk {
+        let key = InlineAskKey(bead: listed.bead, ask: listed.ask)
+        let readBead = readBeads[AskedBead(yard: yard, bead: listed.bead)]
+        let readAsk = readBead?.asks.first { $0.ask == listed.ask }
+        let askFileBuilder: (BlobRef) -> AskFile = { [notePictures, askTexts, fileStates] ref in
+            makeAskFile(ref, pictures: notePictures, texts: askTexts, fileStates: fileStates)
+        }
+        switch listed {
+        case .decided(let decided):
+            let ask = readAsk ?? beadAsk(from: decided)
+            let state = buildDecisionState(DecisionStateInput(
+                bead: decided.bead,
+                askNumber: decided.ask,
+                ask: ask,
+                board: board,
+                closed: readBead?.status == "closed",
+                visibleOptionLimit: inlineOptionFold,
+                askFile: askFileBuilder,
+                now: now,
+                zone: zone
+            ))
+            return .card(bead: decided.bead, ask: decided.ask, state: state)
+        case .open(let open):
+            if isExcludedFromInline(open) {
+                return .preview(askPreview(of: open, now: now, zone: zone))
+            }
+            guard let ask = inlineBeadAsk(yard: yard, board: board, open: open) else {
+                return .preview(askPreview(of: open, now: now, zone: zone))
+            }
+            let weight = weightOf(board: board, bead: open.bead, askNumber: open.ask, ask: ask)
+            let follows = followsOf(board: board, bead: open.bead, askNumber: open.ask, ask: ask)
+            guard canAnswerInline(ask, weight: weight, follows: follows) else {
+                return .preview(askPreview(of: open, now: now, zone: zone))
+            }
+            let state = buildDecisionState(DecisionStateInput(
+                bead: open.bead,
+                askNumber: open.ask,
+                ask: ask,
+                board: board,
+                chosen: inlineChosen[key] ?? 0,
+                ticked: inlineTicked[key],
+                sending: inlineSending.contains(key),
+                error: inlineErrors[key],
+                closed: readBead?.status == "closed",
+                visibleOptionLimit: inlineOptionFold,
+                askFile: askFileBuilder,
+                now: now,
+                zone: zone
+            ))
+            return .card(bead: open.bead, ask: open.ask, state: state)
+        }
+    }
+
+    /// The `BeadAsk` for an open ask in the conversation: the bead's own read
+    /// once fetched, else synthesized from the open queue row where it already
+    /// carries options.
+    private func inlineBeadAsk(yard: String, board: Board, open: OpenAsk) -> BeadAsk? {
+        let askedBead = AskedBead(yard: yard, bead: open.bead)
+        if readBeadKeys[askedBead] == inlineBeadKey(open.bead, in: board),
+           let read = readBeads[askedBead]?.asks.first(where: { $0.ask == open.ask }) {
+            return read
+        }
+        return open.options.isEmpty ? nil : beadAsk(from: open)
+    }
+
+    /// Reads the beads of asks named in visible letters and refreshes them
+    /// whenever the board moves for those beads. Also triggers a whole queue
+    /// read when a visible ask leaves the open list or an ask ref is not in
+    /// the open list yet so decided asks show their state inline.
+    private func readInlineAsks() {
+        guard active, let yard = openedYard, let with = openedWith, with != yardRow,
+              let followed = mailroom.followed(yard), let board = mailroom.boards[yard]
+        else { return }
+        let letters = mergedLetters(board)
+        let refs = letters.flatMap { askRefs($0.text) }
+        guard !refs.isEmpty else {
+            seenOpenInlineAsks = []
+            return
+        }
+        var listed: [ListedAsk] = []
+        var unresolved = false
+        for ref in refs {
+            if let found = namedAsk(ref, in: board) {
+                if !listed.contains(where: { $0.bead == found.bead && $0.ask == found.ask }) {
+                    listed.append(found)
+                }
+            } else {
+                unresolved = true
+            }
+        }
+        let currentOpen = Set(listed.compactMap { item -> InlineAskKey? in
+            if case .open(let ask) = item { return InlineAskKey(bead: ask.bead, ask: ask.ask) }
+            return nil
+        })
+        let departed = !seenOpenInlineAsks.subtracting(currentOpen).isEmpty
+        seenOpenInlineAsks = currentOpen
+        if departed || unresolved {
+            let wholeKey = "\(yard)|\(board.head)|\(board.applied)|\(board.open.count)|\(refs.count)"
+            if lastWholeRead[yard] != wholeKey {
+                lastWholeRead[yard] = wholeKey
+                let mailroom = self.mailroom
+                Task { @MainActor in await mailroom.fetchWhole(yard) }
+            }
+        }
+        for item in listed {
+            if case .open(let open) = item, isExcludedFromInline(open) {
+                continue
+            }
+            if case .open(let open) = item, !open.options.isEmpty || !open.files.isEmpty {
+                fetchInlineAskFiles(beadAsk(from: open), from: followed)
+            }
+            let askedBead = AskedBead(yard: yard, bead: item.bead)
+            let key = inlineBeadKey(item.bead, in: board)
+            if readBeadKeys[askedBead] == key,
+               let cached = readBeads[askedBead], let found = cached.asks.first(where: { $0.ask == item.ask }) {
+                fetchInlineAskFiles(found, from: followed)
+            }
+            guard readBeadKeys[askedBead] != key, readingBeads.insert(askedBead).inserted else { continue }
+            let beadID = item.bead
+            let askNumber = item.ask
+            Task { @MainActor [weak self] in
+                let bead: Bead
+                do {
+                    bead = try await followed.bead(beadID)
+                } catch ApiError.refused {
+                    guard let self else { return }
+                    self.readingBeads.remove(askedBead)
+                    if !self.retryInlineBeadReadIfBoardMoved(beadID, yard: yard, key: key) {
+                        self.readBeadKeys[askedBead] = key
+                    }
+                    return
+                } catch {
+                    // A transient failure retries on the next open or board change.
+                    guard let self else { return }
+                    self.readingBeads.remove(askedBead)
+                    _ = self.retryInlineBeadReadIfBoardMoved(beadID, yard: yard, key: key)
+                    return
+                }
+                guard let self else { return }
+                self.readingBeads.remove(askedBead)
+                guard !self.retryInlineBeadReadIfBoardMoved(beadID, yard: yard, key: key) else { return }
+                self.readBeads[askedBead] = bead
+                self.readBeadKeys[askedBead] = key
+                self.looked[askedBead] = true
+                if let found = bead.asks.first(where: { $0.ask == askNumber }) {
+                    self.fetchInlineAskFiles(found, from: followed)
+                }
+            }
+        }
+    }
+
+    /// A board change while `Bead` was in flight makes its answer stale.
+    /// Leave the newer signature unread and fetch it again for the visible
+    /// asks, rather than letting the old options stay tappable.
+    private func retryInlineBeadReadIfBoardMoved(_ bead: String, yard: String, key: String) -> Bool {
+        guard let board = mailroom.boards[yard], inlineBeadKey(bead, in: board) != key else { return false }
+        if active, openedYard == yard { readInlineAsks() }
+        return true
+    }
+
+    private func inlineBeadKey(_ bead: String, in board: Board) -> String {
+        let openSig = board.open
+            .filter { $0.bead == bead }
+            .map { "\($0.ask):\($0.defaultAt):\($0.weight.count):\($0.follows.count)" }
+            .joined(separator: ",")
+        let decidedSig = board.decided
+            .filter { $0.bead == bead }
+            .map { "\($0.ask):\($0.state):\($0.byDefault):\($0.option):\($0.picks)" }
+            .joined(separator: ",")
+        return "\(board.head)|\(board.beadEvents[bead].map(String.init) ?? "-")|\(openSig)|\(decidedSig)"
+    }
+
+    /// Fetches pictures and UTF-8 plain-text files carried by an inline ask,
+    /// using the same hash guards and text decoder as `DecisionModel`.
+    private func fetchInlineAskFiles(_ ask: BeadAsk, from followed: any Followed) {
+        let refs = ask.files + ask.options.compactMap(\.file)
+        notePictures.fetchRefs(refs, from: followed)
+        for ref in refs where ref.kind == "text/plain; charset=utf-8" && isLowerSHA256Hash(ref.hash) {
+            let hash = ref.hash
+            if askTexts[hash] != nil { continue }
+            guard fetchingAskTexts.insert(hash).inserted else { continue }
+            Task { @MainActor [weak self] in
+                defer { self?.fetchingAskTexts.remove(hash) }
+                let bytes: Data?
+                do {
+                    bytes = try await followed.blob(hash: hash)
+                } catch {
+                    bytes = nil
+                }
+                guard let self else { return }
+                if let bytes, holds(hash, bytes) {
+                    self.askTexts[hash] = readAskText(bytes)
+                } else {
+                    self.askTexts[hash] = AskTextResult(words: "", cut: false, valid: false)
+                }
+            }
         }
     }
 

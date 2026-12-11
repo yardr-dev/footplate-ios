@@ -106,7 +106,13 @@ struct ConversationScreen: View {
     var body: some View {
         let state = model.state
         // One save goes at a time: while one fetches, every Save waits.
-        let saving = state.letters.contains { $0.files.contains { $0.state == .fetching } }
+        let saving = state.letters.contains { letter in
+            letter.files.contains { $0.state == .fetching }
+                || letter.asks.contains { ask in
+                    guard case .card(_, _, let card) = ask else { return false }
+                    return askIsSaving(card)
+                }
+        }
         ZStack {
             VStack(spacing: 0) {
                 ScrollViewReader { proxy in
@@ -601,7 +607,22 @@ struct ConversationScreen: View {
                     fileRow(file, saving: saving)
                 }
                 ForEach(letter.asks) { ask in
-                    askPreview(ask)
+                    switch ask {
+                    case .preview(let preview):
+                        askPreview(preview)
+                    case .card(let bead, let number, let card):
+                        InlineAskCard(
+                            bead: bead,
+                            state: card,
+                            saving: saving,
+                            inBubble: letter.mine,
+                            choose: { model.chooseInline(bead: bead, ask: number, option: $0) },
+                            pick: { Task { await model.pickInline(bead: bead, ask: number) } },
+                            openPicture: { model.openPicture($0) },
+                            saveFile: { save($0) },
+                            openInDecide: { openAsk(bead, number) }
+                        )
+                    }
                 }
             }
             .frame(maxWidth: letter.mine ? nil : .infinity, alignment: .leading)

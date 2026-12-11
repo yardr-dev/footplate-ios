@@ -363,6 +363,16 @@ struct Identity: Equatable, Sendable {
     var channel: String = ""
 }
 
+/// The push a depot-push ask turns on or off, with the yard's words for it;
+/// absent on any other ask.
+struct DepotPush: Equatable, Sendable {
+    var depot: String = ""
+    var off: Bool = false
+    var does: [String] = []
+    var back: String = ""
+    var backBy: String = ""
+}
+
 /// One class of a card's weight, and the yard's line for it. A client
 /// draws a class it does not know as weighty, with its line.
 struct AskWeight: Equatable, Sendable {
@@ -467,6 +477,7 @@ struct OpenAsk: Equatable, Sendable {
     var secret: Secret? = nil
     var run: Run? = nil
     var identity: Identity? = nil
+    var depotPush: DepotPush? = nil
     /// One entry a class; empty on a routine card. While the card waits it
     /// holds every class of its `follows` too.
     var weight: [AskWeight] = []
@@ -474,6 +485,8 @@ struct OpenAsk: Equatable, Sendable {
     /// ask's, or those of an option of a question, each naming its option.
     /// Empty on a card that carries none, and on a yard from before them.
     var follows: [Follow] = []
+    /// True on a code card whose code LoginCode reads.
+    var showsCode: Bool = false
     /// The options, in card order, the yard takes if nobody answers by
     /// `defaultAt`, while it will take them. Absent on an ask that names none
     /// and on one whose default the yard dropped, which is a plain wait.
@@ -511,7 +524,9 @@ struct DecidedAsk: Equatable, Sendable {
     var secret: Secret? = nil
     var run: Run? = nil
     var identity: Identity? = nil
+    var depotPush: DepotPush? = nil
     var weight: [AskWeight] = []
+    var showsCode: Bool = false
     /// Every option picked, in card order, where there are two or more
     /// (`option` is the first); absent for one pick.
     var picks: [Int64] = []
@@ -584,13 +599,20 @@ struct BeadAsk: Equatable, Sendable {
     var state: String = ""
     var option: Int64 = 0
     var words: String = ""
+    /// Who took the ask back; empty on any other state.
+    var by: String = ""
+    /// When a put-aside ask comes back; empty otherwise.
+    var returnAt: String = ""
     var secret: Secret? = nil
     var run: Run? = nil
     var identity: Identity? = nil
+    var depotPush: DepotPush? = nil
     var weight: [AskWeight] = []
     /// The commands that follow the card's own while it waits, as `OpenAsk`
     /// has them; empty once the ask is answered.
     var follows: [Follow] = []
+    /// True on a code card whose code LoginCode reads.
+    var showsCode: Bool = false
     /// Every option picked, in card order, where there are two or more
     /// (`option` is the first); absent for one pick and for no answer.
     var picks: [Int64] = []
@@ -1070,6 +1092,21 @@ extension Identity: Codable {
     }
 }
 
+extension DepotPush: Codable {
+    enum CodingKeys: String, CodingKey {
+        case depot, off, does, back
+        case backBy = "back_by"
+    }
+    init(from decoder: Decoder) throws {
+        let box = try decoder.container(keyedBy: CodingKeys.self)
+        depot = box.string(.depot)
+        off = box.bool(.off)
+        does = box.list(.does, of: String.self)
+        back = box.string(.back)
+        backBy = box.string(.backBy)
+    }
+}
+
 extension AskWeight: Codable {
     enum CodingKeys: String, CodingKey {
         case line
@@ -1138,6 +1175,8 @@ extension OpenAsk: Codable {
         case bead, topic, ask, question, asker, since, secret, run, identity, weight, follows, several, recommended, options, files
         case `default`
         case beadTitle = "bead_title"
+        case depotPush = "depot_push"
+        case showsCode = "shows_code"
         case defaultAt = "default_at"
     }
     init(from decoder: Decoder) throws {
@@ -1152,8 +1191,10 @@ extension OpenAsk: Codable {
         secret = box.optional(.secret, of: Secret.self)
         run = box.optional(.run, of: Run.self)
         identity = box.optional(.identity, of: Identity.self)
+        depotPush = box.optional(.depotPush, of: DepotPush.self)
         weight = box.list(.weight, of: AskWeight.self)
         follows = box.list(.follows, of: Follow.self)
+        showsCode = box.bool(.showsCode)
         `default` = box.list(.default, of: Int64.self)
         defaultAt = box.string(.defaultAt)
         several = box.bool(.several)
@@ -1170,6 +1211,8 @@ extension DecidedAsk: Codable {
         case beadTitle = "bead_title"
         case optionLabel = "option_label"
         case returnAt = "return_at"
+        case depotPush = "depot_push"
+        case showsCode = "shows_code"
         case pickLabels = "pick_labels"
         case defaultAt = "default_at"
         case byDefault = "by_default"
@@ -1193,7 +1236,9 @@ extension DecidedAsk: Codable {
         secret = box.optional(.secret, of: Secret.self)
         run = box.optional(.run, of: Run.self)
         identity = box.optional(.identity, of: Identity.self)
+        depotPush = box.optional(.depotPush, of: DepotPush.self)
         weight = box.list(.weight, of: AskWeight.self)
+        showsCode = box.bool(.showsCode)
         picks = box.list(.picks, of: Int64.self)
         pickLabels = box.list(.pickLabels, of: String.self)
         `default` = box.list(.default, of: Int64.self)
@@ -1234,8 +1279,11 @@ extension AboutBead: Codable {
 
 extension BeadAsk: Codable {
     enum CodingKeys: String, CodingKey {
-        case ask, to, asker, since, question, context, options, files, recommend, several, recommended, why, about, state, option, words, secret, run, identity, weight, follows, picks
+        case ask, to, asker, since, question, context, options, files, recommend, several, recommended, why, about, state, option, words, by, secret, run, identity, weight, follows, picks
         case `default`
+        case returnAt = "return_at"
+        case depotPush = "depot_push"
+        case showsCode = "shows_code"
         case defaultAt = "default_at"
         case byDefault = "by_default"
         case answeredAt = "answered_at"
@@ -1258,11 +1306,15 @@ extension BeadAsk: Codable {
         state = box.string(.state)
         option = box.int64(.option)
         words = box.string(.words)
+        by = box.string(.by)
+        returnAt = box.string(.returnAt)
         secret = box.optional(.secret, of: Secret.self)
         run = box.optional(.run, of: Run.self)
         identity = box.optional(.identity, of: Identity.self)
+        depotPush = box.optional(.depotPush, of: DepotPush.self)
         weight = box.list(.weight, of: AskWeight.self)
         follows = box.list(.follows, of: Follow.self)
+        showsCode = box.bool(.showsCode)
         picks = box.list(.picks, of: Int64.self)
         `default` = box.list(.default, of: Int64.self)
         defaultAt = box.string(.defaultAt)

@@ -699,103 +699,36 @@ final class DecisionModel {
         guard let yard = openedYard, let bead = openedBead else { return DecisionState() }
         let board = mailroom.boards[yard]
         guard let ask = readAsk else { return DecisionState(error: errorText) }
-        let weight = weightOf(board: board, bead: bead, askNumber: openedAsk, ask: ask)
-        let done = board?.decided.first { $0.bead == bead && $0.ask == openedAsk }
-            .flatMap { decided in
-                board?.open.contains { $0.bead == bead && $0.ask == openedAsk } == false
-                    ? became(decided, now: now(), zone: zone())
-                    : nil
-            }
-        // What the approval said of the follow-ons is what became of the ask,
-        // said at once and before the history says it was answered.
-        let said = ran.flatMap { $0.target == screen() ? $0.line : nil }
-        let approvable = approvable(ask)
-        let sealed = isSealed(yard)
-        let givable = givable(ask, sealed: sealed)
-        let ticks = currentTicks(of: ask)
-        let sortedTicks = ticks.sorted()
-        // An approval always passes the gate: a run wants nothing
-        // picked. So does the giving of secrets.
-        let pickNeedsGate = ask.several
-            ? sortedTicks.contains { needsGate(weight: weight, identity: ask.identity, options: ask.options, option: $0) }
-            : (chosen > 0 && needsGate(weight: weight, identity: ask.identity, options: ask.options, option: chosen))
-        let gated = approvable || givable || pickNeedsGate
-        let details = detailRows(of: ask, bead: bead)
-        let pairs = ask.run.map(isDevicePairRun) ?? false
-        let files = ask.run?.files ?? []
-        // The options the yard takes, or took, are marked while the ask is
-        // open with a default the yard will take (it sends the time with it)
-        // and on a card it took, whose default is the ask's own.
-        let defaults: [Int64] = ask.takenByDefault || (ask.isOpen && done == nil && !ask.defaultAt.isEmpty) ? ask.default : []
-        let closed = readClosed || refusedClosed
-        let recommended = recommendedOptions(ask)
-        let firstRecommended = recommended.first
-        // A recommendation past the last option names none of them, and stands
-        // as a line of its own past the list (a card of words alone has no list).
-        let recommendsUnlisted = !ask.options.isEmpty && recommended.isEmpty
-            && (ask.recommend > Int64(ask.options.count) || ask.recommended.contains { $0 > Int64(ask.options.count) })
-        let contextFiles = ask.files.map { askFile($0) }
-        let choices = ask.options.enumerated().map { index, option in
-            let number = Int64(index + 1)
-            let isRecommended = recommended.contains(number)
-            return Choice(
-                number: number, label: option.label, consequence: option.consequence,
-                recommended: isRecommended, defaulted: defaults.contains(number),
-                why: number == firstRecommended ? ask.why : "",
-                file: option.file.map { askFile($0) }
-            )
-        }
-        let fullPicture: ShownImage? = shownSheet == nil ? shownPicture.flatMap { hash in
-            (contextFiles + choices.compactMap(\.file))
-                .compactMap(\.picture)
-                .first { $0.hash == hash }
-        } : nil
-        return DecisionState(
-            read: true,
-            ask: openedAsk,
-            weighty: weight.map(weightLine),
-            door: pairs && approvable && done == nil ? pairDoor(sealed: sealed) : nil,
-            pairing: pairingScreen(),
-            askLine: askLine(bead: bead, ask: openedAsk, asker: ask.asker, since: ask.since, now: now()),
-            question: ask.question,
-            defaultLine: ask.takenByDefault || defaults.isEmpty ? nil : defaultLine(ask, now: now(), zone: zone()),
-            taken: ask.takenByDefault
-                ? TakenDefault(line: takenLine(ask, now: now(), zone: zone()), changeable: !closed, changing: changing && !closed)
-                : nil,
-            context: ask.context,
-            contextFiles: contextFiles,
-            details: details,
-            knownBeads: Set(details.map(\.id)),
-            sheet: shownSheet,
-            fullPicture: fullPicture,
-            options: choices,
-            optionsLayout: askOptionsLayout(choices),
-            recommendedLine: recommendsUnlisted ? recommendedLine(why: ask.why) : nil,
-            several: ask.several,
+        return buildDecisionState(DecisionStateInput(
+            bead: bead,
+            askNumber: openedAsk,
+            ask: ask,
+            board: board,
             chosen: chosen,
-            ticked: ticks,
+            ticked: ticked,
             words: wordsText,
-            proposes: proposes(ask),
-            follows: followRows(followsOf(board: board, bead: bead, askNumber: openedAsk, ask: ask)),
-            files: files.map(\.name),
-            text: shownText.flatMap { files.indices.contains($0) ? PackText(files[$0]) : nil },
-            approvable: approvable,
-            elsewhere: elsewhereCommand(bead: bead, ask: ask, chosen: chosen, picks: sortedTicks, refused: refused, sealed: sealed),
-            refusal: refusal,
-            secret: ask.secret != nil,
-            secretElsewhere: answeredElsewhere(ask.secret, sealed: sealed),
-            givable: givable,
-            secretNames: givable ? ask.secret?.env ?? [] : [],
-            codeAsk: givesLoginCode(ask.secret),
-            typeBack: gated && unlock.gate() == .typeBack,
             typed: typedText,
             unlocking: unlocking,
             declining: declining,
             declineWords: declineWordsText,
             sending: sending,
-            done: said ?? done,
-            error: errorText
-        )
+            refused: refused,
+            refusal: refusal,
+            error: errorText,
+            changing: changing,
+            closed: readClosed || refusedClosed,
+            sealed: isSealed(yard),
+            details: detailRows(of: ask, bead: bead),
+            sheet: shownSheet,
+            shownText: shownText,
+            shownPicture: shownPicture,
+            pairing: pairingScreen(),
+            ran: ran.flatMap { $0.target == screen() ? $0.line : nil },
+            typeBackGate: unlock.gate() == .typeBack,
+            askFile: { self.askFile($0) },
+            now: now(),
+            zone: zone()
+        ))
     }
 
     /// The card of `yard`/`bead`/`ask` is shown: its bead is read, and
@@ -1632,18 +1565,7 @@ final class DecisionModel {
     /// Change is shut; what the person left them as once touched, else every
     /// standing pick on a taken ask and every recommended option on an open one.
     private func currentTicks(of ask: BeadAsk) -> Set<Int64> {
-        guard ask.several, !ask.options.isEmpty else { return [] }
-        if ask.takenByDefault && !changing { return [] }
-        let base: Set<Int64>
-        if let ticked {
-            base = ticked
-        } else if ask.takenByDefault {
-            base = Set(standingPicks(ask))
-        } else {
-            base = Set(recommendedOptions(ask))
-        }
-        let limit = Int64(ask.options.count)
-        return base.filter { $0 >= 1 && $0 <= limit }
+        resolvedTicks(of: ask, ticked: ticked, changing: changing)
     }
 
     private func title(_ yard: String) -> String {
@@ -1681,25 +1603,304 @@ final class DecisionModel {
     /// row when unreadable or invalid UTF-8), or a file row. A hash that is
     /// not 64 lowercase hex characters is always a non-openable file row.
     private func askFile(_ ref: BlobRef) -> AskFile {
-        let openable = isLowerSHA256Hash(ref.hash)
-        let shown = ShownFile(ref, state: openable ? fileStates[ref.hash] : nil)
-        guard openable else {
-            return AskFile(ref: ref, kind: .link, shown: shown, openable: false)
+        makeAskFile(ref, pictures: notePictures, texts: askTexts, fileStates: fileStates)
+    }
+}
+
+/// How many options an inline conversation card shows before folding the rest
+/// behind an "Open" button into Decide.
+let inlineOptionFold = 4
+
+/// Whether an open ask can be answered inline under a letter: a plain option
+/// ask with no run, secret, depot-push, mapping/identity, code card, weight
+/// or follow-on commands.
+func canAnswerInline(_ ask: BeadAsk, weight: [AskWeight], follows: [Follow]) -> Bool {
+    ask.run == nil
+        && ask.secret == nil
+        && ask.depotPush == nil
+        && ask.identity == nil
+        && !ask.showsCode
+        && weight.isEmpty
+        && follows.isEmpty
+        && !ask.options.isEmpty
+}
+
+/// Whether an open queue row is already known to stay a preview with Open into
+/// Decide, without needing to wait for its bead read.
+func isExcludedFromInline(_ ask: OpenAsk) -> Bool {
+    ask.run != nil
+        || ask.secret != nil
+        || ask.depotPush != nil
+        || ask.identity != nil
+        || ask.showsCode
+        || !ask.weight.isEmpty
+        || !ask.follows.isEmpty
+}
+
+/// Synthesizes a `BeadAsk` from an `OpenAsk` row where the queue already
+/// carries options, so the inline card can build `DecisionState` through the
+/// shared builder before or without a separate bead read.
+func beadAsk(from open: OpenAsk) -> BeadAsk {
+    BeadAsk(
+        ask: open.ask,
+        asker: open.asker,
+        since: open.since,
+        question: open.question,
+        options: open.options,
+        recommend: open.recommended.first ?? 0,
+        several: open.several,
+        recommended: open.recommended,
+        state: "open",
+        secret: open.secret,
+        run: open.run,
+        identity: open.identity,
+        depotPush: open.depotPush,
+        weight: open.weight,
+        follows: open.follows,
+        showsCode: open.showsCode,
+        default: open.default,
+        defaultAt: open.defaultAt,
+        files: open.files
+    )
+}
+
+/// Synthesizes a `BeadAsk` from a `DecidedAsk` row so the inline card can draw
+/// its decided state through `buildDecisionState` immediately from the board,
+/// before or without a bead read.
+func beadAsk(from decided: DecidedAsk) -> BeadAsk {
+    BeadAsk(
+        ask: decided.ask,
+        asker: decided.asker,
+        since: decided.since,
+        question: decided.question,
+        several: decided.picks.count > 1,
+        state: decided.state,
+        option: decided.option,
+        words: decided.words,
+        by: decided.by,
+        returnAt: decided.returnAt,
+        secret: decided.secret,
+        run: decided.run,
+        identity: decided.identity,
+        depotPush: decided.depotPush,
+        weight: decided.weight,
+        showsCode: decided.showsCode,
+        picks: decided.picks,
+        default: decided.default,
+        defaultAt: decided.defaultAt,
+        byDefault: decided.byDefault,
+        answeredAt: decided.answeredAt
+    )
+}
+
+/// Inputs to `buildDecisionState`, shared between `DecisionModel` and inline
+/// ask cards in `ConversationModel` so both build the one `DecisionState`.
+struct DecisionStateInput {
+    var bead: String
+    var askNumber: Int64
+    var ask: BeadAsk
+    var board: Board?
+    var chosen: Int64 = 0
+    var ticked: Set<Int64>? = nil
+    var words: String = ""
+    var typed: String = ""
+    var unlocking: String? = nil
+    var declining: Bool = false
+    var declineWords: String = ""
+    var sending: Bool = false
+    var refused: Bool = false
+    var refusal: String? = nil
+    var error: String? = nil
+    var changing: Bool = false
+    var closed: Bool = false
+    var sealed: Bool = false
+    var details: [AboutDetail] = []
+    var sheet: DecisionSheet? = nil
+    var shownText: Int? = nil
+    var shownPicture: String? = nil
+    var pairing: PairingScreen? = nil
+    var ran: String? = nil
+    var typeBackGate: Bool = false
+    /// When set (inline card folding), initial pre-ticked recommended options
+    /// and user ticks are bounded to the visible options.
+    var visibleOptionLimit: Int? = nil
+    var askFile: (BlobRef) -> AskFile
+    var now: Date
+    var zone: TimeZone
+}
+
+/// Builds `DecisionState` from one bead's ask and the current board: the one
+/// builder shared by `DecisionModel` and inline ask cards in conversations.
+func buildDecisionState(_ input: DecisionStateInput) -> DecisionState {
+    let ask = input.ask
+    let board = input.board
+    let bead = input.bead
+    let askNumber = input.askNumber
+    let weight = weightOf(board: board, bead: bead, askNumber: askNumber, ask: ask)
+    let follows = followsOf(board: board, bead: bead, askNumber: askNumber, ask: ask)
+    let openInBoard = board?.open.contains { $0.bead == bead && $0.ask == askNumber } == true
+    let decidedRow = board?.decided.first { $0.bead == bead && $0.ask == askNumber }
+    let takenByDefault = ask.takenByDefault || (!openInBoard && decidedRow?.byDefault == true && decidedRow?.state == "answered")
+    let doneFromBoard = openInBoard ? nil : decidedRow.map { became($0, now: input.now, zone: input.zone) }
+    let doneFromAsk = (!ask.isOpen && !takenByDefault) ? became(ask, now: input.now, zone: input.zone) : nil
+    let done = doneFromBoard ?? doneFromAsk
+    let approvable = ask.run != nil && !input.refused
+    let givable = offersSecrets(ask.secret, sealed: input.sealed) && !input.refused
+    let ticks = resolvedTicks(
+        of: ask,
+        ticked: input.ticked,
+        changing: input.changing,
+        visibleOptionLimit: input.visibleOptionLimit
+    )
+    let sortedTicks = ticks.sorted()
+    // An approval always passes the gate: a run wants nothing
+    // picked. So does the giving of secrets.
+    let pickNeedsGate = ask.several
+        ? sortedTicks.contains { needsGate(weight: weight, identity: ask.identity, options: ask.options, option: $0) }
+        : (input.chosen > 0 && needsGate(weight: weight, identity: ask.identity, options: ask.options, option: input.chosen))
+    let gated = approvable || givable || pickNeedsGate
+    let pairs = ask.run.map(isDevicePairRun) ?? false
+    let files = ask.run?.files ?? []
+    // The options the yard takes, or took, are marked while the ask is
+    // open with a default the yard will take (it sends the time with it)
+    // and on a card it took, whose default is the ask's own.
+    let defaults: [Int64] = takenByDefault || (ask.isOpen && done == nil && !ask.defaultAt.isEmpty) ? ask.default : []
+    let recommended = recommendedOptions(ask)
+    let firstRecommended = recommended.first
+    // A recommendation past the last option names none of them, and stands
+    // as a line of its own past the list (a card of words alone has no list).
+    let recommendsUnlisted = !ask.options.isEmpty && recommended.isEmpty
+        && (ask.recommend > Int64(ask.options.count) || ask.recommended.contains { $0 > Int64(ask.options.count) })
+    let contextFiles = ask.files.map(input.askFile)
+    let choices = ask.options.enumerated().map { index, option in
+        let number = Int64(index + 1)
+        let isRecommended = recommended.contains(number)
+        return Choice(
+            number: number, label: option.label, consequence: option.consequence,
+            recommended: isRecommended, defaulted: defaults.contains(number),
+            why: number == firstRecommended ? ask.why : "",
+            file: option.file.map(input.askFile)
+        )
+    }
+    let fullPicture: ShownImage? = input.sheet == nil ? input.shownPicture.flatMap { hash in
+        (contextFiles + choices.compactMap(\.file))
+            .compactMap(\.picture)
+            .first { $0.hash == hash }
+    } : nil
+    let taken: TakenDefault?
+    if takenByDefault {
+        let line: String
+        if ask.takenByDefault && !ask.options.isEmpty {
+            line = takenLine(ask, now: input.now, zone: input.zone)
+        } else if let decidedRow, decidedRow.byDefault {
+            line = takenLine(decidedRow, now: input.now, zone: input.zone)
+        } else {
+            line = takenLine(ask, now: input.now, zone: input.zone)
         }
-        switch askFileKind(ref) {
-        case .picture:
-            return AskFile(ref: ref, kind: .picture, picture: notePictures.shownImage(ref), shown: shown, openable: true)
-        case .text:
-            if let result = askTexts[ref.hash] {
-                if result.valid {
-                    return AskFile(ref: ref, kind: .text, text: result.words, cut: result.cut, shown: shown, openable: true)
-                }
-                return AskFile(ref: ref, kind: .link, shown: shown, openable: true)
+        taken = TakenDefault(line: line, changeable: !input.closed, changing: input.changing && !input.closed)
+    } else {
+        taken = nil
+    }
+    return DecisionState(
+        read: true,
+        ask: askNumber,
+        weighty: weight.map(weightLine),
+        door: pairs && approvable && done == nil ? pairDoor(sealed: input.sealed) : nil,
+        pairing: input.pairing,
+        askLine: askLine(bead: bead, ask: askNumber, asker: ask.asker, since: ask.since, now: input.now),
+        question: ask.question,
+        defaultLine: takenByDefault || defaults.isEmpty ? nil : defaultLine(ask, now: input.now, zone: input.zone),
+        taken: taken,
+        context: ask.context,
+        contextFiles: contextFiles,
+        details: input.details,
+        knownBeads: Set(input.details.map(\.id)),
+        sheet: input.sheet,
+        fullPicture: fullPicture,
+        options: choices,
+        optionsLayout: askOptionsLayout(choices),
+        recommendedLine: recommendsUnlisted ? recommendedLine(why: ask.why) : nil,
+        several: ask.several,
+        chosen: input.chosen,
+        ticked: ticks,
+        words: input.words,
+        proposes: proposes(ask),
+        follows: followRows(follows),
+        files: files.map(\.name),
+        text: input.shownText.flatMap { files.indices.contains($0) ? PackText(files[$0]) : nil },
+        approvable: approvable,
+        elsewhere: elsewhereCommand(bead: bead, ask: ask, chosen: input.chosen, picks: sortedTicks, refused: input.refused, sealed: input.sealed),
+        refusal: input.refusal,
+        secret: ask.secret != nil,
+        secretElsewhere: answeredElsewhere(ask.secret, sealed: input.sealed),
+        givable: givable,
+        secretNames: givable ? ask.secret?.env ?? [] : [],
+        codeAsk: givesLoginCode(ask.secret),
+        typeBack: gated && input.typeBackGate,
+        typed: input.typed,
+        unlocking: input.unlocking,
+        declining: input.declining,
+        declineWords: input.declineWords,
+        sending: input.sending,
+        done: input.ran ?? done,
+        error: input.error
+    )
+}
+
+/// The boxes ticked on `ask`: empty on a plain ask and on a taken ask whose
+/// Change is shut; what the person left them as once touched, else every
+/// standing pick on a taken ask and every recommended option on an open one.
+/// When `visibleOptionLimit` is set, ticks are bounded to visible options so
+/// an inline folded card never pre-ticks or sends an option behind the fold.
+func resolvedTicks(
+    of ask: BeadAsk,
+    ticked: Set<Int64>?,
+    changing: Bool = false,
+    visibleOptionLimit: Int? = nil
+) -> Set<Int64> {
+    guard ask.several, !ask.options.isEmpty else { return [] }
+    if ask.takenByDefault && !changing { return [] }
+    let base: Set<Int64>
+    if let ticked {
+        base = ticked
+    } else if ask.takenByDefault {
+        base = Set(standingPicks(ask))
+    } else {
+        base = Set(recommendedOptions(ask))
+    }
+    let count = visibleOptionLimit.map { min(ask.options.count, $0) } ?? ask.options.count
+    let limit = Int64(count)
+    return base.filter { $0 >= 1 && $0 <= limit }
+}
+
+/// `ref` as an ask card draws it: picture, plain text (falling back to a file
+/// row when unreadable or invalid UTF-8), or a file row. A hash that is
+/// not 64 lowercase hex characters is always a non-openable file row.
+@MainActor
+func makeAskFile(
+    _ ref: BlobRef,
+    pictures: NotePictures,
+    texts: [String: AskTextResult],
+    fileStates: [String: FileState]
+) -> AskFile {
+    let openable = isLowerSHA256Hash(ref.hash)
+    let shown = ShownFile(ref, state: openable ? fileStates[ref.hash] : nil)
+    guard openable else {
+        return AskFile(ref: ref, kind: .link, shown: shown, openable: false)
+    }
+    switch askFileKind(ref) {
+    case .picture:
+        return AskFile(ref: ref, kind: .picture, picture: pictures.shownImage(ref), shown: shown, openable: true)
+    case .text:
+        if let result = texts[ref.hash] {
+            if result.valid {
+                return AskFile(ref: ref, kind: .text, text: result.words, cut: result.cut, shown: shown, openable: true)
             }
-            return AskFile(ref: ref, kind: .text, shown: shown, openable: true)
-        case .link:
             return AskFile(ref: ref, kind: .link, shown: shown, openable: true)
         }
+        return AskFile(ref: ref, kind: .text, shown: shown, openable: true)
+    case .link:
+        return AskFile(ref: ref, kind: .link, shown: shown, openable: true)
     }
 }
 
@@ -1741,7 +1942,7 @@ func toggleTick(_ ticked: Set<Int64>, option: Int64, youDecide: Int64?) -> Set<I
 
 /// The card's weight: the queue's, which is read again with it, else
 /// the bead's own.
-private func weightOf(board: Board?, bead: String, askNumber: Int64, ask: BeadAsk) -> [AskWeight] {
+func weightOf(board: Board?, bead: String, askNumber: Int64, ask: BeadAsk) -> [AskWeight] {
     board?.open.first { $0.bead == bead && $0.ask == askNumber }?.weight
         ?? board?.decided.first { $0.bead == bead && $0.ask == askNumber }?.weight
         ?? ask.weight
@@ -1751,7 +1952,7 @@ private func weightOf(board: Board?, bead: String, askNumber: Int64, ask: BeadAs
 /// holds every class of theirs: the queue's, which is read again with it,
 /// else the bead's own. The yard keeps them on a waiting card alone, so a
 /// card the queue no longer holds has the bead's, if any.
-private func followsOf(board: Board?, bead: String, askNumber: Int64, ask: BeadAsk) -> [Follow] {
+func followsOf(board: Board?, bead: String, askNumber: Int64, ask: BeadAsk) -> [Follow] {
     board?.open.first { $0.bead == bead && $0.ask == askNumber }?.follows ?? ask.follows
 }
 

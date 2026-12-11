@@ -482,11 +482,11 @@ final class CrewScreenshotTests: XCTestCase {
         ], moreAsks: [secret, ring])
         XCTAssertEqual(conversation.state.letters.map { $0.asks.map(\.id) }, [[], ["yd-links 3", "yd-gate 9"], ["yd-links 3"], ["yd-ring 12"]])
         XCTAssertEqual(
-            conversation.state.letters[1].asks.map(\.head),
+            conversation.state.letters[1].asks.compactMap(\.preview).map(\.head),
             ["Waiting on you · ask 3 · asked 7m", "Waiting on you · secret ask 9 · asked 2h"]
         )
-        XCTAssertEqual(conversation.state.letters[3].asks.map(\.head), ["ask 12 · asked 2h"])
-        XCTAssertEqual(conversation.state.letters[3].asks.map(\.defaultLine), ["No answer by 13:00: takes 2"])
+        XCTAssertEqual(conversation.state.letters[3].asks.compactMap(\.preview).map(\.head), ["ask 12 · asked 2h"])
+        XCTAssertEqual(conversation.state.letters[3].asks.compactMap(\.preview).map(\.defaultLine), ["No answer by 13:00: takes 2"])
         let dir = try shotsDirectory()
         let window = try await renderWindow(
             ConversationScreen(model: conversation, line: line, yard: "", with: "yardmaster"),
@@ -495,6 +495,246 @@ final class CrewScreenshotTests: XCTestCase {
         defer { window.isHidden = true }
         try await shootAppearances(of: window, named: "conversation-ask-previews", in: dir)
         conversation.leave()
+    }
+
+    /// Inline ask cards in a conversation (footplate-ios-8k58): light and dark
+    /// iPhone shots of a plain ask (with recommended mark and default line),
+    /// a picture-tile ask, a several-pick ask, a folded 6-option ask, answered
+    /// and taken states, and a run ask keeping its preview with Open card.
+    func testInlineAskCardsRenderInLightAndDark() async throws {
+        let scene = try XCTUnwrap(
+            UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }.first,
+            "no window scene to render in"
+        )
+        let dir = try shotsDirectory()
+
+        let swatchFormat = UIGraphicsImageRendererFormat()
+        swatchFormat.scale = 1
+        func tilePNG(_ r: CGFloat, _ g: CGFloat, _ b: CGFloat, accent: UIColor) -> Data {
+            UIGraphicsImageRenderer(size: CGSize(width: 240, height: 180), format: swatchFormat).pngData { ctx in
+                UIColor(red: r, green: g, blue: b, alpha: 1).setFill()
+                ctx.fill(CGRect(x: 0, y: 0, width: 240, height: 180))
+                accent.setFill()
+                ctx.fill(CGRect(x: 24, y: 24, width: 192, height: 32))
+                UIColor(white: 1, alpha: 0.25).setFill()
+                ctx.fill(CGRect(x: 24, y: 74, width: 140, height: 18))
+                ctx.fill(CGRect(x: 24, y: 104, width: 180, height: 18))
+            }
+        }
+        let duskPNG = tilePNG(0.11, 0.12, 0.14, accent: UIColor(red: 0.83, green: 0.38, blue: 0.18, alpha: 1))
+        let slatePNG = tilePNG(0.16, 0.20, 0.24, accent: UIColor(red: 0.30, green: 0.76, blue: 0.54, alpha: 1))
+        let duskHash = sha256Hex(duskPNG)
+        let slateHash = sha256Hex(slatePNG)
+
+        // 1. Plain ask with recommended mark, why and default line.
+        do {
+            let plainAsk = BeadAsk(
+                ask: 3, to: "jo", asker: "yardmaster", since: "2026-10-08T11:53:00Z",
+                question: "Land the departures cache today, or after Friday's release?",
+                options: [
+                    AskOption(label: "Land it today", consequence: "the cache reaches main tonight"),
+                    AskOption(label: "After Friday", consequence: "waits until the release is out"),
+                    AskOption(label: "You decide", consequence: "leave it to yardmaster"),
+                ],
+                recommend: 1, why: "review found nothing to change", state: "open",
+                default: [2], defaultAt: "2026-10-08T15:00:00Z"
+            )
+            let (conversation, line) = try await openConversation(
+                [Letter(seq: 20, at: "2026-10-08T11:54:00Z", from: "yardmaster", to: "jo", text: "yd-4k2m passed review. I put the timing to you in ask 3 on yd-4k2m.")],
+                moreAsks: [OpenAsk(bead: "yd-4k2m", ask: 3, question: plainAsk.question, asker: "yardmaster", since: plainAsk.since, default: [2], defaultAt: plainAsk.defaultAt)],
+                prepare: { home in
+                    home.beadRefuse = nil
+                    home.beads["yd-4k2m"] = Bead(id: "yd-4k2m", title: "Departures cache", asks: [plainAsk])
+                }
+            )
+            let deadline = ContinuousClock.now + .seconds(10)
+            while conversation.state.letters.first?.asks.first?.cardState == nil, ContinuousClock.now <= deadline {
+                try await Task.sleep(for: .milliseconds(10))
+            }
+            XCTAssertEqual(conversation.state.letters[0].asks[0].cardState?.options.count, 3)
+            XCTAssertEqual(conversation.state.letters[0].asks[0].cardState?.defaultLine, "No answer by 15:00: takes 2 · After Friday")
+            conversation.chooseInline(bead: "yd-4k2m", ask: 3, option: 1)
+            let window = try await renderWindow(
+                ConversationScreen(model: conversation, line: line, yard: "", with: "yardmaster"),
+                scene: scene, to: dir.appendingPathComponent("inline-ask-plain.png")
+            )
+            defer { window.isHidden = true }
+            try await shootAppearances(of: window, named: "inline-ask-plain", in: dir)
+            conversation.leave()
+        }
+
+        // 2. Picture ask (2-column picture tiles + trailing You decide).
+        do {
+            let picAsk = BeadAsk(
+                ask: 12, to: "jo", asker: "yardmaster", since: "2026-10-08T11:40:00Z",
+                question: "Which departure board treatment?",
+                options: [
+                    AskOption(label: "Dusk rust", consequence: "Matches the rail yard palette", file: BlobRef(hash: duskHash, kind: "image/png", bytes: Int64(duskPNG.count), name: "dusk.png")),
+                    AskOption(label: "Slate signal", consequence: "Cooler surface with signal bar", file: BlobRef(hash: slateHash, kind: "image/png", bytes: Int64(slatePNG.count), name: "slate.png")),
+                    AskOption(label: "You decide"),
+                ],
+                recommend: 1, state: "open"
+            )
+            let (conversation, line) = try await openConversation(
+                [Letter(seq: 21, at: "2026-10-08T11:41:00Z", from: "yardmaster", to: "jo", text: "Two board mockups are ready in ask 12 on yd-board.")],
+                moreAsks: [OpenAsk(bead: "yd-board", ask: 12, question: picAsk.question, asker: "yardmaster", since: picAsk.since)],
+                prepare: { home in
+                    home.beadRefuse = nil
+                    home.blobs[duskHash] = duskPNG
+                    home.blobs[slateHash] = slatePNG
+                    home.beads["yd-board"] = Bead(id: "yd-board", title: "Board treatment", asks: [picAsk])
+                }
+            )
+            let deadline = ContinuousClock.now + .seconds(10)
+            while conversation.state.letters.first?.asks.first?.cardState?.options.first?.file?.picture?.bytes == nil,
+                  ContinuousClock.now <= deadline {
+                try await Task.sleep(for: .milliseconds(10))
+            }
+            XCTAssertEqual(conversation.state.letters[0].asks[0].cardState?.optionsLayout, .tiles)
+            conversation.chooseInline(bead: "yd-board", ask: 12, option: 1)
+            let window = try await renderWindow(
+                ConversationScreen(model: conversation, line: line, yard: "", with: "yardmaster"),
+                scene: scene, to: dir.appendingPathComponent("inline-ask-picture.png")
+            )
+            defer { window.isHidden = true }
+            try await shootAppearances(of: window, named: "inline-ask-picture", in: dir)
+            conversation.leave()
+        }
+
+        // 3. Several-pick ask (checkboxes with recommended pre-ticked).
+        do {
+            let sevAsk = BeadAsk(
+                ask: 15, to: "jo", asker: "yardmaster", since: "2026-10-08T11:30:00Z",
+                question: "Which review findings go into this release?",
+                options: [
+                    AskOption(label: "The race in the queue", consequence: "blocks landing"),
+                    AskOption(label: "The timetable padding", consequence: "small layout tidy"),
+                    AskOption(label: "The slow simulator test", consequence: "saves a minute per gate"),
+                    AskOption(label: "You decide"),
+                ],
+                recommend: 1, several: true, recommended: [1, 3], state: "open"
+            )
+            let (conversation, line) = try await openConversation(
+                [Letter(seq: 22, at: "2026-10-08T11:31:00Z", from: "yardmaster", to: "jo", text: "Pick the findings to include in ask 15 on yd-find.")],
+                moreAsks: [OpenAsk(bead: "yd-find", ask: 15, question: sevAsk.question, asker: "yardmaster", since: sevAsk.since)],
+                prepare: { home in
+                    home.beadRefuse = nil
+                    home.beads["yd-find"] = Bead(id: "yd-find", title: "Findings", asks: [sevAsk])
+                }
+            )
+            let deadline = ContinuousClock.now + .seconds(10)
+            while conversation.state.letters.first?.asks.first?.cardState == nil, ContinuousClock.now <= deadline {
+                try await Task.sleep(for: .milliseconds(10))
+            }
+            XCTAssertEqual(conversation.state.letters[0].asks[0].cardState?.ticked, [1, 3])
+            let window = try await renderWindow(
+                ConversationScreen(model: conversation, line: line, yard: "", with: "yardmaster"),
+                scene: scene, to: dir.appendingPathComponent("inline-ask-several.png")
+            )
+            defer { window.isHidden = true }
+            try await shootAppearances(of: window, named: "inline-ask-several", in: dir)
+            conversation.leave()
+        }
+
+        // 4. Folded ask (6 options -> shows first 4 and "Open").
+        do {
+            let longAsk = BeadAsk(
+                ask: 16, to: "jo", asker: "yardmaster", since: "2026-10-08T11:20:00Z",
+                question: "Which depot gets the new timetable flow first?",
+                options: [
+                    AskOption(label: "south-main"),
+                    AskOption(label: "north-freight"),
+                    AskOption(label: "west-siding"),
+                    AskOption(label: "east-branch"),
+                    AskOption(label: "harbour-loop"),
+                    AskOption(label: "You decide"),
+                ],
+                recommend: 1, state: "open"
+            )
+            let (conversation, line) = try await openConversation(
+                [Letter(seq: 23, at: "2026-10-08T11:21:00Z", from: "yardmaster", to: "jo", text: "Six depots are ready; choose one in ask 16 on yd-rollout.")],
+                moreAsks: [OpenAsk(bead: "yd-rollout", ask: 16, question: longAsk.question, asker: "yardmaster", since: longAsk.since)],
+                prepare: { home in
+                    home.beadRefuse = nil
+                    home.beads["yd-rollout"] = Bead(id: "yd-rollout", title: "Rollout", asks: [longAsk])
+                }
+            )
+            let deadline = ContinuousClock.now + .seconds(10)
+            while conversation.state.letters.first?.asks.first?.cardState == nil, ContinuousClock.now <= deadline {
+                try await Task.sleep(for: .milliseconds(10))
+            }
+            XCTAssertEqual(conversation.state.letters[0].asks[0].cardState?.options.count, 6)
+            let window = try await renderWindow(
+                ConversationScreen(model: conversation, line: line, yard: "", with: "yardmaster"),
+                scene: scene, to: dir.appendingPathComponent("inline-ask-folded.png")
+            )
+            defer { window.isHidden = true }
+            try await shootAppearances(of: window, named: "inline-ask-folded", in: dir)
+            conversation.leave()
+        }
+
+        // 5. Answered, taken-by-default and taken-back inline cards (read-only).
+        do {
+            let answered = DecidedAsk(
+                bead: "yd-4k2m", ask: 21, question: "Land the departures cache today, or after Friday's release?",
+                asker: "yardmaster", since: "2026-10-08T10:00:00Z",
+                state: "answered", option: 1, optionLabel: "Land it today"
+            )
+            let taken = DecidedAsk(
+                bead: "yd-ring", ask: 22, question: "Which ring colour for a late train?",
+                asker: "yardmaster", since: "2026-10-08T09:00:00Z",
+                state: "answered", option: 2, optionLabel: "Amber",
+                default: [2], defaultAt: "2026-10-08T11:00:00Z",
+                byDefault: true, answeredAt: "2026-10-08T11:01:00Z"
+            )
+            let takenBack = DecidedAsk(
+                bead: "yd-old", ask: 23, question: "Split the migration into two beads?",
+                asker: "yardmaster", since: "2026-10-08T08:30:00Z",
+                state: "taken back", by: "yardmaster"
+            )
+            let (conversation, line) = try await openConversation(
+                [
+                    Letter(seq: 24, at: "2026-10-08T10:05:00Z", from: "yardmaster", to: "jo", text: "Timing is in ask 21 on yd-4k2m."),
+                    Letter(seq: 25, at: "2026-10-08T10:10:00Z", from: "yardmaster", to: "jo", text: "Ring colour was ask 22 on yd-ring, and the split was ask 23 on yd-old."),
+                ],
+                moreDecided: [answered, taken, takenBack],
+                prepare: { home in home.beadRefuse = nil }
+            )
+            XCTAssertEqual(conversation.state.letters[0].asks[0].cardState?.done, "answered: Land it today")
+            XCTAssertEqual(conversation.state.letters[1].asks[0].cardState?.taken?.line, "Taken by default at 11:01: 2 · Amber")
+            XCTAssertEqual(conversation.state.letters[1].asks[1].cardState?.done, "taken back by yardmaster")
+            let window = try await renderWindow(
+                ConversationScreen(model: conversation, line: line, yard: "", with: "yardmaster"),
+                scene: scene, to: dir.appendingPathComponent("inline-ask-answered.png")
+            )
+            defer { window.isHidden = true }
+            try await shootAppearances(of: window, named: "inline-ask-answered", in: dir)
+            conversation.leave()
+        }
+
+        // 6. Run ask preview (stays preview with Open card into Decide).
+        do {
+            let runAsk = OpenAsk(
+                bead: "yd-cmd", ask: 30,
+                question: "Run yardr source add ledger.yaml on the yard?\nAdds the ledger source to the depot.",
+                asker: "yardmaster", since: "2026-10-08T11:45:00Z",
+                run: Run(command: "yardr source add ledger.yaml", description: "Add a source to the yard")
+            )
+            let (conversation, line) = try await openConversation(
+                [Letter(seq: 26, at: "2026-10-08T11:46:00Z", from: "yardmaster", to: "jo", text: "I filed the source command for approval as ask 30 on yd-cmd.")],
+                moreAsks: [runAsk],
+                prepare: { home in home.beadRefuse = nil }
+            )
+            XCTAssertNotNil(conversation.state.letters[0].asks[0].preview)
+            XCTAssertNil(conversation.state.letters[0].asks[0].cardState)
+            let window = try await renderWindow(
+                ConversationScreen(model: conversation, line: line, yard: "", with: "yardmaster"),
+                scene: scene, to: dir.appendingPathComponent("inline-ask-run-preview.png")
+            )
+            defer { window.isHidden = true }
+            try await shootAppearances(of: window, named: "inline-ask-run-preview", in: dir)
+            conversation.leave()
+        }
     }
 
     /// A letter's files are rows (footplate-ios-6frj): the crew's letter that
@@ -613,7 +853,7 @@ final class CrewScreenshotTests: XCTestCase {
     /// on a board that holds `moreAsks` open beside the fixture's own;
     /// `prepare` is handed the fake yard before the conversation opens.
     private func openConversation(
-        _ letters: [Letter], moreAsks: [OpenAsk] = [], prepare: (FakeFollowed) -> Void = { _ in }
+        _ letters: [Letter], moreAsks: [OpenAsk] = [], moreDecided: [DecidedAsk] = [], prepare: (FakeFollowed) -> Void = { _ in }
     ) async throws -> (ConversationModel, LineModel) {
         let fake = FakeYard()
         let records = Records(secret: MemoryShelf(), plain: MemoryShelf(), origin: fake.origin)
@@ -629,13 +869,16 @@ final class CrewScreenshotTests: XCTestCase {
         var quiet = loaded()
         quiet.inbox = Inbox()
         quiet.asks.open += moreAsks
+        quiet.asks.decided = (quiet.asks.decided ?? []) + moreDecided
         home.up(quiet)
         home.pages["yardmaster|0"] = Page(letters: letters, more: false)
         // The yard knows no bead by the id-shaped words of a message
         // (read-only, ORGNAME-ACCOUNTNAME), as a real yard says.
         home.beadRefuse = ApiError.refused(code: "no_bead", message: "no such bead")
         prepare(home)
-        let conversation = ConversationModel(mailroom: mailroom, now: { now }, zone: { TimeZone(secondsFromGMT: 0)! })
+        let picturesDir = FileManager.default.temporaryDirectory.appendingPathComponent("crew-ask-pics-\(UUID().uuidString)")
+        let pictures = Pictures(directory: picturesDir)
+        let conversation = ConversationModel(mailroom: mailroom, pictures: pictures, now: { now }, zone: { TimeZone(secondsFromGMT: 0)! })
         let line = LineModel(
             followers: { ["": home] }, records: records, pairer: Pairer(edge: try fake.edge(), records: records),
             nav: Nav(), conversation: conversation, origins: { _ in "https://edge.example" },
