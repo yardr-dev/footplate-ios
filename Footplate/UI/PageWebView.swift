@@ -41,6 +41,9 @@ func withPolicy(_ html: String) -> String {
 
 struct PageHTML: View {
     let file: BlobRef
+    /// The page fills the screen under the bar. A caller that leaves this
+    /// false keeps the fixed height.
+    var fill: Bool = false
     let read: () async -> String?
 
     @State private var content: (html: String, rules: WKContentRuleList)?
@@ -49,13 +52,21 @@ struct PageHTML: View {
     var body: some View {
         Group {
             if let content {
-                PageWebView(html: content.html, rules: content.rules)
-                    .frame(maxWidth: .infinity)
-                    .frame(height: 400)
-                    .clipped()
+                if fill {
+                    PageWebView(html: content.html, rules: content.rules)
+                        .frame(maxWidth: .infinity, maxHeight: .infinity)
+                        .clipped()
+                } else {
+                    PageWebView(html: content.html, rules: content.rules)
+                        .frame(maxWidth: .infinity)
+                        .frame(height: 400)
+                        .clipped()
+                }
             } else if failed {
                 VStack(alignment: .leading, spacing: 4) {
-                    Text(file.name).themeType(.label)
+                    // A published page's file has no name, so the line says
+                    // what it is.
+                    Text(fileLine(file)).themeType(.label)
                     Text("This page cannot be shown here").themeType(.meta)
                         .foregroundStyle(ThemeColor.textSecondary.color)
                 }

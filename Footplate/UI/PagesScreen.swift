@@ -50,69 +50,104 @@ struct PageView: View {
     @State var model: PagesModel
     var route: PageRoute
     var openBead: (String) -> Void
+    /// Comments, versions and information, one at a time.
+    @State private var sheet: PageSheet?
 
     var body: some View {
+        Group {
+            // An HTML file fills the screen under the bar. A page with
+            // none, still loading, or failed, keeps the list.
+            if let page = model.page, let html = model.html {
+                full(page, html)
+            } else {
+                scrolling
+            }
+        }
+        .foregroundStyle(ThemeColor.textPrimary.color)
+        .background(ThemeColor.surfaceApp.color.ignoresSafeArea())
+        .navigationBarTitleDisplayMode(.inline)
+        .toolbar(.hidden, for: .tabBar)
+        .task(id: route) { await model.open(route) }
+        // Here, not on the full-screen layout: a read that swaps the layout
+        // must not take an open sheet with it.
+        .sheet(item: $sheet) { sheetView($0) }
+    }
+
+    private func full(_ page: Bead, _ html: BlobRef) -> some View {
+        PageHTML(file: html, fill: true) { await model.readHTML(html, on: route) }
+            .id([route.yard, route.bead, html.hash])
+            .accessibilityIdentifier("page-html")
+            .ignoresSafeArea(edges: .bottom)
+            .navigationTitle(page.title.isEmpty ? route.bead : page.title)
+            .toolbar {
+                ToolbarItemGroup(placement: .topBarTrailing) {
+                    Button { sheet = .comments } label: {
+                        Image(systemName: "bubble.left")
+                    }
+                    .accessibilityLabel(model.comments.isEmpty ? "Comments" : "Comments, \(model.comments.count)")
+                    .accessibilityIdentifier("page-comments")
+                    Menu {
+                        Button("Versions") { sheet = .versions }
+                        Button("Information") { sheet = .information }
+                    } label: {
+                        Image(systemName: "ellipsis.circle")
+                    }
+                    .accessibilityLabel("More")
+                    .accessibilityIdentifier("page-menu")
+                }
+            }
+    }
+
+    private func sheetView(_ which: PageSheet) -> some View {
+        NavigationStack {
+            ScrollView {
+                VStack(alignment: .leading, spacing: 12) {
+                    sheetBody(which)
+                }
+                .padding(20)
+                .frame(maxWidth: .infinity, alignment: .leading)
+            }
+            .navigationTitle(which.title)
+            .navigationBarTitleDisplayMode(.inline)
+            .toolbar {
+                ToolbarItem(placement: .confirmationAction) {
+                    Button("Done") { sheet = nil }
+                        .accessibilityIdentifier("sheet-done")
+                }
+            }
+        }
+        .presentationDetents([.medium, .large])
+        .foregroundStyle(ThemeColor.textPrimary.color)
+        .background(ThemeColor.surfaceApp.color.ignoresSafeArea())
+    }
+
+    @ViewBuilder
+    private func sheetBody(_ which: PageSheet) -> some View {
+        switch which {
+        case .comments:
+            PageComments(model: model, headed: false)
+        case .versions:
+            PageVersions(model: model, headed: false) { index in
+                model.select(index)
+                sheet = nil
+            }
+        case .information:
+            // The bead opens under this sheet, so the sheet goes first.
+            PageInfo(model: model) { bead in
+                sheet = nil
+                openBead(bead)
+            }
+        }
+    }
+
+    private var scrolling: some View {
         ScrollView {
             VStack(alignment: .leading, spacing: 12) {
                 if let page = model.page {
                     Text(page.title).themeType(.title).accessibilityAddTraits(.isHeader)
-                    if let who = model.originator {
-                        Text(who.isEmpty ? "for the yard's operator" : "for \(who)")
-                            .themeType(.meta).foregroundStyle(ThemeColor.textSecondary.color)
-                    }
-                    if !page.pageFrom.isEmpty {
-                        Button { openBead(page.pageFrom) } label: {
-                            ChipLabel(text: page.pageFrom, selected: false)
-                        }
-                        .buttonStyle(.plain)
-                        .frame(minHeight: 48)
-                    }
-                    if let html = model.html {
-                        PageHTML(file: html) { await model.readHTML(html, on: route) }
-                            .id([route.yard, route.bead, html.hash])
-                            .accessibilityIdentifier("page-html")
-                    }
-                    if let files = model.files { NoteFiles(note: files) }
-                    if let shown = model.shown, !shown.text.isEmpty {
-                        MessageText(text: shown.text, beads: [])
-                    }
-                    if !model.versions.isEmpty {
-                        Text("Versions").themeType(.section).accessibilityAddTraits(.isHeader)
-                        ForEach(Array(model.versions.enumerated().reversed()), id: \.offset) { index, version in
-                            Button { model.select(index) } label: {
-                                HStack {
-                                    Text(pageVersionWords(Int64(index + 1), author: version.author, at: version.at))
-                                        .themeType(.meta)
-                                    Spacer()
-                                    if model.version == index { Text("shown").themeType(.meta) }
-                                }
-                                .frame(minHeight: 48)
-                                .contentShape(Rectangle())
-                            }
-                            .buttonStyle(.plain)
-                            .foregroundStyle(model.version == index ? ThemeColor.textAccent.color : ThemeColor.textSecondary.color)
-                        }
-                    }
-                    Text("Comments").themeType(.section).accessibilityAddTraits(.isHeader)
-                    ForEach(Array(model.comments.enumerated()), id: \.offset) { _, note in
-                        VStack(alignment: .leading, spacing: 4) {
-                            Text([note.author, dayClock(note.at, now: Date(), zone: .current)].filter { !$0.isEmpty }.joined(separator: " · "))
-                                .themeType(.meta).foregroundStyle(ThemeColor.textSecondary.color)
-                            MessageText(text: note.text, beads: [])
-                        }
-                    }
-                    TextField("Comment on this page…", text: $model.draft, axis: .vertical)
-                        .themeType(.body).lineLimit(2...6)
-                        .padding(12)
-                        .background(ThemeColor.surfaceSunken.color, in: RoundedRectangle(cornerRadius: 8))
-                    Button(model.sending ? "Sending…" : "Send comment") {
-                        Task { await model.comment() }
-                    }
-                    .buttonStyle(FootplateButtonStyle(primary: true))
-                    .disabled(!model.canSend)
-                    if let error = model.commentError {
-                        Text(error).themeType(.body).foregroundStyle(ThemeColor.textError.color)
-                    }
+                    PageInfo(model: model, openBead: openBead)
+                    PageVersions(model: model, headed: true) { model.select($0) }
+                    PageComments(model: model, headed: true)
                 } else if model.pageError == nil {
                     ProgressView()
                 }
@@ -123,12 +158,117 @@ struct PageView: View {
             .padding(20)
             .frame(maxWidth: .infinity, alignment: .leading)
         }
-        .foregroundStyle(ThemeColor.textPrimary.color)
-        .background(ThemeColor.surfaceApp.color.ignoresSafeArea())
         .navigationTitle(route.bead)
-        .navigationBarTitleDisplayMode(.inline)
-        .toolbar(.hidden, for: .tabBar)
-        .task(id: route) { await model.open(route) }
         .refreshable { await model.open(route) }
+    }
+}
+
+/// Which sheet stands over a full-screen page.
+private enum PageSheet: String, Identifiable {
+    case comments
+    case versions
+    case information
+
+    var id: String { rawValue }
+
+    var title: String {
+        switch self {
+        case .comments: return "Comments"
+        case .versions: return "Versions"
+        case .information: return "Information"
+        }
+    }
+}
+
+/// For whom, the page it came from, and the shown version's files and note.
+private struct PageInfo: View {
+    var model: PagesModel
+    var openBead: (String) -> Void
+
+    var body: some View {
+        if let page = model.page {
+            VStack(alignment: .leading, spacing: 12) {
+                if let who = model.originator {
+                    Text(who.isEmpty ? "for the yard's operator" : "for \(who)")
+                        .themeType(.meta).foregroundStyle(ThemeColor.textSecondary.color)
+                }
+                if !page.pageFrom.isEmpty {
+                    Button { openBead(page.pageFrom) } label: {
+                        ChipLabel(text: page.pageFrom, selected: false)
+                    }
+                    .buttonStyle(.plain)
+                    .frame(minHeight: 48)
+                }
+                if let files = model.files { NoteFiles(note: files) }
+                if let shown = model.shown, !shown.text.isEmpty {
+                    MessageText(text: shown.text, beads: [])
+                }
+            }
+        }
+    }
+}
+
+/// The version rows, newest first. `headed` is the list's section title;
+/// the sheet uses its own.
+private struct PageVersions: View {
+    var model: PagesModel
+    var headed: Bool
+    var pick: (Int) -> Void
+
+    var body: some View {
+        if !model.versions.isEmpty {
+            VStack(alignment: .leading, spacing: 12) {
+                if headed {
+                    Text("Versions").themeType(.section).accessibilityAddTraits(.isHeader)
+                }
+                ForEach(Array(model.versions.enumerated().reversed()), id: \.offset) { index, version in
+                    Button { pick(index) } label: {
+                        HStack {
+                            Text(pageVersionWords(Int64(index + 1), author: version.author, at: version.at))
+                                .themeType(.meta)
+                            Spacer()
+                            if model.version == index { Text("shown").themeType(.meta) }
+                        }
+                        .frame(minHeight: 48)
+                        .contentShape(Rectangle())
+                    }
+                    .buttonStyle(.plain)
+                    .foregroundStyle(model.version == index ? ThemeColor.textAccent.color : ThemeColor.textSecondary.color)
+                }
+            }
+        }
+    }
+}
+
+/// The comments, the field and the send button.
+private struct PageComments: View {
+    @Bindable var model: PagesModel
+    var headed: Bool
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 12) {
+            if headed {
+                Text("Comments").themeType(.section).accessibilityAddTraits(.isHeader)
+            }
+            ForEach(Array(model.comments.enumerated()), id: \.offset) { _, note in
+                VStack(alignment: .leading, spacing: 4) {
+                    Text([note.author, dayClock(note.at, now: Date(), zone: .current)].filter { !$0.isEmpty }.joined(separator: " · "))
+                        .themeType(.meta).foregroundStyle(ThemeColor.textSecondary.color)
+                    MessageText(text: note.text, beads: [])
+                }
+            }
+            TextField("Comment on this page…", text: $model.draft, axis: .vertical)
+                .themeType(.body).lineLimit(2...6)
+                .padding(12)
+                .background(ThemeColor.surfaceSunken.color, in: RoundedRectangle(cornerRadius: 8))
+            Button(model.sending ? "Sending…" : "Send comment") {
+                Task { await model.comment() }
+            }
+            .buttonStyle(FootplateButtonStyle(primary: true))
+            .disabled(!model.canSend)
+            if let error = model.commentError {
+                Text(error).themeType(.body).foregroundStyle(ThemeColor.textError.color)
+            }
+        }
     }
 }
