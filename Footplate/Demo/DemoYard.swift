@@ -193,8 +193,8 @@ struct DemoYard: Sendable {
         </body>
         </html>
         """.utf8)
-        let timetableRef = BlobRef(hash: sha256Hex(timetable), kind: "text/html",
-                                   bytes: Int64(timetable.count), name: "timetable.html")
+        let timetableRef = BlobRef(hash: sha256Hex(timetable), kind: "text/html; charset=utf-8",
+                                   bytes: Int64(timetable.count))
         let publication = BeadNote(seq: 4, kind: "note", author: "yardmaster", at: ago(hour), files: [timetableRef])
         let page = Bead(id: "yd-weekend", title: "Weekend timetable", stage: "page",
                         notes: [publication], pageFrom: "yd-2c5d")

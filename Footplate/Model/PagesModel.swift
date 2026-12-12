@@ -36,12 +36,7 @@ final class PagesModel {
         return selectedVersion.flatMap { versions.indices.contains($0) ? $0 : nil } ?? versions.indices.last
     }
     var shown: BeadNote? { version.map { versions[$0] } }
-    var html: BlobRef? {
-        shown?.files.first {
-            let name = $0.name.lowercased()
-            return name.hasSuffix(".html") || name.hasSuffix(".htm")
-        }
-    }
+    var html: BlobRef? { shown?.files.first(where: isPageHTML) }
     var files: CardNote? {
         guard var shown else { return nil }
         if let html, let index = shown.files.firstIndex(of: html) { shown.files.remove(at: index) }
@@ -154,6 +149,15 @@ final class PagesModel {
             commentError = error.localizedDescription
         }
     }
+}
+
+/// The first file a page draws. A published page's file has no name: it
+/// is HTML by its type, parameters cut. A name ending in `.html` or
+/// `.htm` still counts. XHTML and SVG stay with the other files.
+func isPageHTML(_ file: BlobRef) -> Bool {
+    if isHTML(file.kind) { return true }
+    let name = file.name.lowercased()
+    return name.hasSuffix(".html") || name.hasSuffix(".htm")
 }
 
 /// Equal publication times keep the yard's order; invalid times stand last.

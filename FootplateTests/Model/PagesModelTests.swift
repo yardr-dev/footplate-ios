@@ -136,6 +136,59 @@ final class PagesModelTests: XCTestCase {
         model.select(2)
         XCTAssertNil(model.html)
         XCTAssertEqual(model.files?.files, ["times.txt"])
+
+        // A published page's file has no name. The type names it HTML,
+        // parameters cut, and the drawn file leaves the rows. A plain
+        // file does not, and neither do XHTML or SVG. A name ending in
+        // .html still counts, and the first HTML file is the one drawn.
+        let unnamedBytes = Data("<p>No name.</p>".utf8)
+        let unnamed = BlobRef(
+            hash: sha256Hex(unnamedBytes), kind: "text/html; charset=utf-8", bytes: Int64(unnamedBytes.count)
+        )
+        home.blobs[unnamed.hash] = unnamedBytes
+        let plain = BlobRef(hash: String(repeating: "e", count: 64), kind: "text/plain", bytes: 4)
+        let xhtml = BlobRef(hash: String(repeating: "f", count: 64), kind: "application/xhtml+xml", bytes: 4)
+        let svg = BlobRef(hash: String(repeating: "a", count: 64), kind: "image/svg+xml", bytes: 4, name: "mark.svg")
+        let byName = BlobRef(hash: String(repeating: "b", count: 64), kind: "application/octet-stream", bytes: 4, name: "notes.HTML")
+        let pdf = BlobRef(hash: String(repeating: "c", count: 64), kind: "application/pdf", bytes: 9, name: "figures.pdf")
+        let upper = BlobRef(hash: String(repeating: "1", count: 64), kind: " TEXT/HTML ; charset=UTF-8", bytes: 8)
+        let second = BlobRef(hash: String(repeating: "2", count: 64), kind: "text/html", bytes: 8, name: "other.html")
+        home.beads[route.bead]?.notes.append(contentsOf: [
+            BeadNote(seq: 100, files: [unnamed]),
+            BeadNote(seq: 101, files: [plain]),
+            BeadNote(seq: 102, files: [xhtml, svg]),
+            BeadNote(seq: 103, files: [pdf, byName]),
+            BeadNote(seq: 104, files: [plain, unnamed, second]),
+            BeadNote(seq: 105, files: [upper]),
+        ])
+        await model.open(route)
+        model.select(3)
+        XCTAssertEqual(model.html, unnamed)
+        XCTAssertEqual(model.files?.files, [])
+        let drawn = await model.readHTML(unnamed, on: route)
+        XCTAssertEqual(drawn, "<p>No name.</p>")
+        model.select(4)
+        XCTAssertNil(model.html)
+        XCTAssertEqual(model.files?.files, ["File"])
+        model.select(5)
+        XCTAssertNil(model.html)
+        XCTAssertEqual(model.files?.files, ["File", "mark.svg"])
+        model.select(6)
+        XCTAssertEqual(model.html, byName)
+        XCTAssertEqual(model.files?.files, ["figures.pdf"])
+        model.select(7)
+        XCTAssertEqual(model.html, unnamed)
+        XCTAssertEqual(model.files?.files, ["File", "other.html"])
+        model.select(8)
+        XCTAssertEqual(model.html, upper)
+        XCTAssertEqual(model.files?.files, [])
+        model.select(0)
+        XCTAssertEqual(model.html?.name, "first.html")
+        XCTAssertFalse(isHTML("text/htmlfoo"))
+        XCTAssertFalse(isHTML("application/xhtml+xml"))
+        XCTAssertFalse(isHTML("image/svg+xml"))
+        XCTAssertEqual(fileLine(BlobRef(kind: "TEXT/HTML; charset=utf-8")), "Page")
+        XCTAssertEqual(fileLine(BlobRef(kind: "application/xhtml+xml")), "File")
     }
 
     func testMissingAndLateReads() async throws {

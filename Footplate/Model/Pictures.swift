@@ -14,10 +14,11 @@ func isImage(_ file: BlobRef) -> Bool {
 }
 
 /// The line a note says a file that is no image by: its name, or what
-/// it is where the sender gave none (a paste has no name).
+/// it is where the sender gave none (a paste has no name). A page is
+/// HTML by the same type a page's view draws.
 func fileLine(_ file: BlobRef) -> String {
     if !file.name.isEmpty { return file.name }
-    return file.kind.hasPrefix("text/html") ? "Page" : "File"
+    return isHTML(file.kind) ? "Page" : "File"
 }
 
 /// Whether the bytes are a PNG or a JPEG, by their magic: what the

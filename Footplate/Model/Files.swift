@@ -78,13 +78,25 @@ func savedFileName(_ file: BlobRef) -> String {
     return plain ? name : hashFileName(file)
 }
 
+/// The type a kind names, lower case, with its parameters cut at the
+/// semicolon (`text/html; charset=utf-8` is `text/html`). A page's HTML
+/// and the word "Page" both read it, and so does a saved file's extension.
+func mediaType(_ kind: String) -> String {
+    kind.split(separator: ";").first.map { $0.trimmingCharacters(in: .whitespaces).lowercased() } ?? ""
+}
+
+/// Whether `kind` is HTML. XHTML and SVG are not: a page's view was
+/// reviewed for HTML alone.
+func isHTML(_ kind: String) -> Bool {
+    mediaType(kind) == "text/html"
+}
+
 /// The file's hash, with the extension its kind names (`pdf`, `mp4`, `html`)
 /// so that the phone knows what it is, and `bin` where the kind names none,
 /// as the desktop's does: the name a file goes under where the sender's is
 /// not kept.
 func hashFileName(_ file: BlobRef) -> String {
-    let mime = file.kind.split(separator: ";").first.map { $0.trimmingCharacters(in: .whitespaces).lowercased() } ?? ""
-    let ext = UTType(mimeType: mime)?.preferredFilenameExtension ?? "bin"
+    let ext = UTType(mimeType: mediaType(file.kind))?.preferredFilenameExtension ?? "bin"
     return "\(file.hash).\(ext)"
 }
 
