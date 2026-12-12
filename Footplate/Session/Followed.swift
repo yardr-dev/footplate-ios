@@ -55,6 +55,9 @@ protocol Followed: AnyObject {
     func asks() async throws -> Asks
 
     /// One bead whole, with its asks' options, recommendation and state.
+    func pages() async throws -> [PageRow]
+    func addNote(bead: String, text: String) async throws
+
     func bead(_ bead: String) async throws -> Bead
 
     /// The flows view, read-only: the depots as lines with the open

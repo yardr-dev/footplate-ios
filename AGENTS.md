@@ -123,6 +123,8 @@ Under `Footplate/`:
   Shell cards switch under Forget this yard), the shared
   controls (`NoteFiles` among them: a note's pictures and files under its
   words; a letter's file rows, with their Save, are `ConversationScreen`'s),
+  `PagesScreen` (the yard sheet’s Pages list and the page viewer, its versions
+  and comments; a conversation’s page chip opens the same viewer),
   `PairingQR` (the QR screen of an approved pairing, its QR drawn
   by CoreImage from the yard's string as it stands), `MessageText` (a letter's words drawn by their `Markdown`
   blocks, a code block with its Copy), the scanner, theme and resources

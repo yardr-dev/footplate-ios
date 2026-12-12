@@ -36,6 +36,23 @@ final class YardClientTests: XCTestCase {
         let laptop = f.laptop
         // Each call, the arguments it sends, and a check of its answer.
         let calls: [(String, String, () async throws -> Void)] = [
+            ("Pages", "{}", {
+                let pages = try await laptop.pages()
+                XCTAssertEqual(pages.first?.id, "yd-report")
+                XCTAssertEqual(pages.first?.version, 2)
+                XCTAssertEqual(pages.first?.originator, "jo")
+                XCTAssertEqual(pages.first?.publishedAt, "2026-10-08T09:30:00Z")
+                XCTAssertEqual(pages.first?.shared, true)
+                let bare = try JSONDecoder().decode(PageRow.self, from: Data(#"{"id":"yd-private"}"#.utf8))
+                XCTAssertFalse(bare.shared)
+                XCTAssertEqual(bare.originator, "")
+                let bead = try JSONDecoder().decode(Bead.self, from: Data(#"{"page_from":"yd-source"}"#.utf8))
+                XCTAssertEqual(bead.pageFrom, "yd-source")
+                XCTAssertEqual(Bead().pageFrom, "")
+            }),
+            ("AddNote", #"{"bead":"yd-report","text":"Keep the night run.","actor":"jo"}"#, {
+                try await laptop.addNote(bead: "yd-report", text: "Keep the night run.", actor: "jo")
+            }),
             ("Head", "{}", { let head = try await laptop.head(); XCTAssertEqual(head, 151) }),
             ("Settings", "{}", {
                 let settings = try await laptop.settings()

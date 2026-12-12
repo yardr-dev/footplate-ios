@@ -556,6 +556,12 @@ final class LineModelTests: XCTestCase {
         await model.refresh()
         XCTAssertEqual(pushedLines, ["yard"])
 
+        // Published pages stand outside the travelling board. Its refresh
+        // keeps both their list and a viewer, even with no page in Flows.
+        nav.linesPath += [.pages(""), .page(PageRoute(yard: "", bead: "yd-report"))]
+        await model.refresh()
+        XCTAssertEqual(Array(nav.linesPath.suffix(2)), [.pages(""), .page(PageRoute(yard: "", bead: "yd-report"))])
+
         // The other yard's line is none of the yard switched to.
         model.open(yard: "laptop")
         try await waitFor("the laptop's board") { [model] in model?.state.read == true }
@@ -616,6 +622,10 @@ final class LineModelTests: XCTestCase {
         let now = parseInstant("2026-10-08T10:11:00Z")!
         let zone = TimeZone(secondsFromGMT: 0)!
         let details = cardDetails(train, me: "jo", error: nil, now: now, zone: zone)
+        XCTAssertFalse(details.page)
+        var published = train
+        published.stage = "page"
+        XCTAssertTrue(cardDetails(published, me: "jo", error: nil, now: now, zone: zone).page)
         XCTAssertEqual(details.asks.map(\.ask), [4])
         XCTAssertEqual(details.asks[0].kind, "run ask")
         XCTAssertTrue(details.asks[0].head.contains("Waiting on you · run ask 4"))

@@ -45,6 +45,12 @@ struct BeadRoute: Hashable, Sendable {
     var bead: String
 }
 
+/// A published page in one paired yard.
+struct PageRoute: Hashable, Sendable {
+    var yard: String
+    var bead: String
+}
+
 /// A depot pushed onto the lines stack as its line: the depot
 /// `depot` of the yard named `yard`, read whole with `Line`.
 struct DepotRoute: Hashable, Sendable {
@@ -64,6 +70,8 @@ enum LinesRoute: Hashable, Sendable {
     case line(LineRoute)
     case bead(BeadRoute)
     case depot(DepotRoute)
+    case pages(String)
+    case page(PageRoute)
 
     /// The yard named at the edge whose line, bead or depot this is.
     var yard: String {
@@ -71,6 +79,8 @@ enum LinesRoute: Hashable, Sendable {
         case .line(let line): line.yard
         case .bead(let bead): bead.yard
         case .depot(let depot): depot.yard
+        case .pages(let yard): yard
+        case .page(let page): page.yard
         }
     }
 }
@@ -159,6 +169,12 @@ final class Nav {
         let route = LinesRoute.bead(BeadRoute(yard: yard, bead: bead))
         guard linesPath.last != route else { return }
         linesPath.append(route)
+    }
+
+    func showPages(yard: String) {
+        yardListShown = false
+        place = .lines
+        linesPath = [.pages(yard)]
     }
 
     /// Pushes the depot's line, unless it is the one pushed already.

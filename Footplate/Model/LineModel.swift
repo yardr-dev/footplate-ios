@@ -214,6 +214,7 @@ struct CardMedia: Equatable, Sendable, Identifiable {
 /// What the `Bead` call adds to a card: the bead's labels, its body
 /// and its notes, the newest last, plus the open asks to the reader.
 struct CardDetails: Equatable, Sendable {
+    var page: Bool = false
     /// The call has answered; what is below is the yard's.
     var read: Bool = false
     var labels: [String] = []
@@ -900,7 +901,7 @@ func cardDetails(_ bead: Bead?, me: String, error: String?, now: Date, zone: Tim
         .filter { ($0.state.isEmpty || $0.state == "open") && !me.isEmpty && $0.to == me }
         .sorted { $0.ask < $1.ask }
         .map { askPreview(of: $0, bead: bead.id, now: now, zone: zone) }
-    return CardDetails(read: true, labels: bead.labels, body: bead.body, notes: notes, asks: asks, error: error)
+    return CardDetails(page: bead.stage == "page", read: true, labels: bead.labels, body: bead.body, notes: notes, asks: asks, error: error)
 }
 
 /// A bead's notes as a decision's Activity stands them, and an about-bead's
@@ -1176,6 +1177,7 @@ func flowBeads(_ board: Flows) -> Set<String> {
 /// a line, the bead of a card, open or landed, or the depot of a line.
 private func holds(_ board: Flows, _ route: LinesRoute) -> Bool {
     switch route {
+    case .pages, .page: return true
     case .line(let line):
         return flowNamed(board, depot: line.depot, flow: line.flow) != nil
     case .depot(let depot):

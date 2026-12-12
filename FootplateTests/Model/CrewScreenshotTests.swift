@@ -1046,6 +1046,39 @@ final class CrewScreenshotTests: XCTestCase {
         XCTAssertEqual(home.observerCount, observersBeforeLine, "dismissing the sheet releases its line observer")
         conversation.leave()
         line.leave()
+        askWindow.isHidden = true
+
+        // A page chip uses the viewer in both appearances. Each gets its
+        // own models: hiding a test window neither guarantees disappearance
+        // nor preserves a presented sheet for the next window.
+        var page = publishedPage()
+        page.id = "yd-train"
+        home.beads["yd-train"] = page
+        home.publishedPages = [PageRow(id: "yd-train", originator: "jo")]
+        for (style, word) in [(UIUserInterfaceStyle.light, "light"), (.dark, "dark")] {
+            let pageConversation = ConversationModel(mailroom: mailroom, now: { now })
+            let pageLine = LineModel(
+                followers: { ["": home] }, records: records, pairer: pairer,
+                nav: Nav(), conversation: pageConversation, origins: { _ in fake.origin }, now: { now }
+            )
+            pageConversation.open(yard: "", with: "yardmaster")
+            pageLine.open(yard: "")
+            pageLine.peekBead("yd-train")
+            pageConversation.openBead("yd-train")
+            let pageDeadline = ContinuousClock.now + .seconds(10)
+            while pageLine.card(for: route)?.details.page != true, ContinuousClock.now <= pageDeadline {
+                try await Task.sleep(for: .milliseconds(10))
+            }
+            XCTAssertTrue(pageLine.card(for: route)?.details.page == true)
+            let pageWindow = try await renderWindow(
+                ConversationScreen(model: pageConversation, line: pageLine, yard: "", with: "yardmaster"),
+                scene: scene, style: style, to: dir.appendingPathComponent("conversation-sheet-page-\(word).png")
+            )
+            XCTAssertEqual(pageConversation.state.sheet, route)
+            pageWindow.isHidden = true
+            pageConversation.leave()
+            pageLine.leave()
+        }
     }
 
     /// The yard switch with the edge's own yard and a yard of its own
@@ -1385,6 +1418,7 @@ final class CrewScreenshotTests: XCTestCase {
         let hosting = UIHostingController(rootView: AnyView(view))
         hosting.overrideUserInterfaceStyle = style
         let window = UIWindow(windowScene: scene)
+        window.overrideUserInterfaceStyle = style
         window.frame = CGRect(x: 0, y: 0, width: 402, height: 874)
         window.rootViewController = hosting
         window.makeKeyAndVisible()

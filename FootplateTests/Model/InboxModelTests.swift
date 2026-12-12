@@ -1922,6 +1922,33 @@ final class FakeFollowed: Followed {
         pending.continuation.resume(returning: pending.answer)
     }
 
+    var publishedPages: [PageRow] = []
+    var pagesRefuse: ApiError?
+    var notesAdded: [(String, String)] = []
+    var holdNextNote = false
+    private var pendingNote: CheckedContinuation<Void, Never>?
+    var notePending: Bool { pendingNote != nil }
+
+    func releaseNote() {
+        pendingNote?.resume()
+        pendingNote = nil
+    }
+
+    func pages() async throws -> [PageRow] {
+        if let pagesRefuse { throw pagesRefuse }
+        return publishedPages
+    }
+
+    func addNote(bead: String, text: String) async throws {
+        if let refuse { throw refuse }
+        notesAdded.append((bead, text))
+        if holdNextNote {
+            holdNextNote = false
+            await withCheckedContinuation { pendingNote = $0 }
+        }
+        beads[bead]?.notes.append(BeadNote(seq: 100, author: "jo", text: text))
+    }
+
     func bead(_ bead: String) async throws -> Bead {
         beadAsked.append(bead)
         defer { beadCompleted.append(bead) }

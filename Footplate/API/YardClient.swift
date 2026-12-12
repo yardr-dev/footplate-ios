@@ -302,6 +302,16 @@ final class YardClient: Sendable {
         try await answer(method: "Bead", args: ["bead": bead], as: Bead.self)
     }
 
+    /// The pages this device's user may read; the yard fills in the viewer.
+    func pages() async throws -> [PageRow] {
+        try await list(method: "Pages", args: [:], of: PageRow.self)
+    }
+
+    /// A comment is a plain note, with no files.
+    func addNote(bead: String, text: String, actor: String) async throws {
+        _ = try await call(method: "AddNote", args: ["bead": bead, "text": text, "actor": actor])
+    }
+
     /// The flows view: the depots as lines with the open beads on
     /// each. A device's viewer is its user, which the yard reads from
     /// the token and fills in where the call leaves it out, so none is

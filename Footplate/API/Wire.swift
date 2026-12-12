@@ -640,6 +640,16 @@ struct BeadNote: Equatable, Sendable {
     var files: [BlobRef] = []
 }
 
+struct PageRow: Equatable, Sendable {
+    var id: String = ""
+    var title: String = ""
+    var originator: String = ""
+    var version: Int64 = 0
+    var publishedAt: String = ""
+    var author: String = ""
+    var shared: Bool = false
+}
+
 /// One bead whole: body, stage, labels, notes and its asks.
 struct Bead: Equatable, Sendable {
     var id: String = ""
@@ -652,6 +662,7 @@ struct Bead: Equatable, Sendable {
     /// `open` or `closed`. A yard that does not say (yardr-zkec) leaves it
     /// empty, and an empty one is an open bead.
     var status: String = ""
+    var pageFrom: String = ""
 }
 
 /// The flows view: the yard's depots as lines with the open beads on
@@ -1336,8 +1347,25 @@ extension BeadNote: Codable {
     }
 }
 
+extension PageRow: Codable {
+    enum CodingKeys: String, CodingKey {
+        case id, title, originator, version, author, shared
+        case publishedAt = "published_at"
+    }
+    init(from decoder: Decoder) throws {
+        let box = try decoder.container(keyedBy: CodingKeys.self)
+        id = box.string(.id)
+        title = box.string(.title)
+        originator = box.string(.originator)
+        version = box.int64(.version)
+        publishedAt = box.string(.publishedAt)
+        author = box.string(.author)
+        shared = box.bool(.shared)
+    }
+}
+
 extension Bead: Codable {
-    enum CodingKeys: String, CodingKey { case id, title, body, stage, labels, notes, asks, status }
+    enum CodingKeys: String, CodingKey { case id, title, body, stage, labels, notes, asks, status; case pageFrom = "page_from" }
     init(from decoder: Decoder) throws {
         let box = try decoder.container(keyedBy: CodingKeys.self)
         id = box.string(.id)
@@ -1348,6 +1376,7 @@ extension Bead: Codable {
         notes = box.list(.notes, of: BeadNote.self)
         asks = box.list(.asks, of: BeadAsk.self)
         status = box.string(.status)
+        pageFrom = box.string(.pageFrom)
     }
 }
 

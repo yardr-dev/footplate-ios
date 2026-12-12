@@ -591,6 +591,14 @@ extension Follower: Followed {
         try await client.userAsks(name: me())
     }
 
+    func pages() async throws -> [PageRow] {
+        try await client.pages()
+    }
+
+    func addNote(bead: String, text: String) async throws {
+        try await client.addNote(bead: bead, text: text, actor: me())
+    }
+
     func bead(_ bead: String) async throws -> Bead {
         try await client.bead(bead)
     }

@@ -74,6 +74,9 @@ struct TabsView: View {
                     newName = inbox.renaming()?.given ?? ""
                     nav.renaming = true
                 },
+                onPages: {
+                    if let yard = records.kept.selected { nav.showPages(yard: yard) }
+                },
                 onForget: {
                     nav.yardListShown = false
                     nav.confirmingForget = true
