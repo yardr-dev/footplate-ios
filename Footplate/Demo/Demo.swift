@@ -76,7 +76,7 @@ final class Demo {
             unlock: LAUnlockPrompt(), notePictures: notePictures
         )
         inbox = InboxModel(pairer: pairer, records: records, followers: { [:] }, mailroom: mailroom, nav: nav, leave: leave)
-        // No web view: a demo bead has no page to open.
+        // The demo's beads have no external web view address.
         line = LineModel(
             followers: { [:] }, records: records, pairer: pairer, nav: nav, conversation: conversation,
             notePictures: notePictures, origins: { _ in "" }

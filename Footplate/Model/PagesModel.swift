@@ -126,6 +126,14 @@ final class PagesModel {
         }
     }
 
+    func readHTML(_ file: BlobRef, on route: PageRoute) async -> String? {
+        guard self.route == route, html?.hash == file.hash, let followed = followers()[route.yard] else { return nil }
+        guard let bytes = try? await followed.blob(hash: file.hash),
+              !Task.isCancelled, self.route == route, html?.hash == file.hash, followers()[route.yard] === followed,
+              holds(file.hash, bytes) else { return nil }
+        return String(validating: bytes, as: UTF8.self)
+    }
+
     func comment() async {
         guard canSend, let route, let followed = followers()[route.yard] else { return }
         let text = draft

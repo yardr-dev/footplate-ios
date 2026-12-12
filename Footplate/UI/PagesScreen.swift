@@ -68,12 +68,9 @@ struct PageView: View {
                         .frame(minHeight: 48)
                     }
                     if let html = model.html {
-                        VStack(alignment: .leading, spacing: 4) {
-                            Text(html.name).themeType(.label)
-                            Text("Shown in the app soon.").themeType(.meta)
-                                .foregroundStyle(ThemeColor.textSecondary.color)
-                        }
-                        .accessibilityIdentifier("page-html")
+                        PageHTML(file: html) { await model.readHTML(html, on: route) }
+                            .id([route.yard, route.bead, html.hash])
+                            .accessibilityIdentifier("page-html")
                     }
                     if let files = model.files { NoteFiles(note: files) }
                     if let shown = model.shown, !shown.text.isEmpty {

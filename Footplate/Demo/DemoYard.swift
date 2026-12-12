@@ -36,6 +36,7 @@ struct DemoYard: Sendable {
     private var open: [OpenAsk]
     private var decided: [DecidedAsk]
     private var beads: [String: Bead]
+    let pages: [PageRow]
     private var board: Flows
     private var blobs: [String: Data] = [:]
     private var refs: [String: BlobRef] = [:]
@@ -168,7 +169,39 @@ struct DemoYard: Sendable {
                 state: "answered", option: 1, optionLabel: "In minutes", by: Self.user
             ),
         ]
+        let timetable = Data("""
+        <!doctype html>
+        <html lang="en">
+        <head>
+          <meta name="viewport" content="width=device-width, initial-scale=1">
+          <style>
+            :root { color-scheme: light dark; }
+            body { margin: 20px; font: 16px/1.5 system-ui; }
+            h1 { font-size: 1.4rem; }
+            table { width: 100%; border-collapse: collapse; text-align: left; }
+            th, td { padding: 8px 0; border-bottom: 1px solid currentColor; }
+          </style>
+        </head>
+        <body>
+          <h1>Friday and Saturday</h1>
+          <p>The night service leaves from platforms 2 and 3.</p>
+          <table>
+            <tr><th>Departure</th><th>Platform</th></tr>
+            <tr><td>23:40</td><td>2</td></tr>
+            <tr><td>00:25</td><td>3</td></tr>
+          </table>
+        </body>
+        </html>
+        """.utf8)
+        let timetableRef = BlobRef(hash: sha256Hex(timetable), kind: "text/html",
+                                   bytes: Int64(timetable.count), name: "timetable.html")
+        let publication = BeadNote(seq: 4, kind: "note", author: "yardmaster", at: ago(hour), files: [timetableRef])
+        let page = Bead(id: "yd-weekend", title: "Weekend timetable", stage: "page",
+                        notes: [publication], pageFrom: "yd-2c5d")
+        pages = [PageRow(id: page.id, title: page.title, originator: Self.user, version: 1,
+                         publishedAt: publication.at, author: publication.author)]
         beads = [
+            page.id: page,
             "yd-4k2m": Bead(
                 id: "yd-4k2m", title: "Cache the departures board",
                 body: "Keep the last departures answer for ten seconds, so the board stops asking the timetable on every screen.",
@@ -272,6 +305,7 @@ struct DemoYard: Sendable {
         )
         blobs[boardRef.hash] = boardPicture
         refs[boardRef.hash] = boardRef
+        blobs[timetableRef.hash] = timetable
     }
 
     // MARK: - What a yard answers
@@ -502,6 +536,13 @@ struct DemoYard: Sendable {
         blobs[hash] = bytes
         refs[hash] = ref
         return ref
+    }
+
+    mutating func comment(on id: String, text: String) -> Bool {
+        guard beads[id]?.stage == "page" else { return false }
+        let note = emit(kind: "note", bead: id, data: ["text": .string(text)])
+        beads[id]?.notes.append(BeadNote(seq: note.seq, kind: note.kind, author: note.actor, text: text, at: note.at))
+        return true
     }
 
     /// Picks `option` (0: none), or every option in `picks` on an ask that

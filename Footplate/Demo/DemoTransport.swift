@@ -154,6 +154,11 @@ final class DemoTransport: HTTPTransport, @unchecked Sendable {
             return result(withYard { $0.asks })
         case "UserOpenAsks":
             return result(withYard { OpenAsksAnswer(open: $0.asks.open) })
+        case "Pages":
+            return result(withYard { $0.pages })
+        case "AddNote":
+            return withYard({ $0.comment(on: args.text("bead"), text: args.text("text")) })
+                ? done : refused("not-found", "This page is missing.")
         case "Bead":
             let id = args.text("bead")
             guard let bead = withYard({ $0.bead(id) }) else {

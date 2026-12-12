@@ -13,12 +13,13 @@ import XCTest
 /// returning the image drawn. `opaque` leaves the alpha channel out of the PNG,
 /// which App Store Connect refuses. `settle` is how long the window stands
 /// before it is drawn: a view that opens with a push or a sheet needs more than
-/// the default.
+/// the default. `ready` can wait for the view's content in place of that delay.
 @MainActor
 @discardableResult
 func renderScreenshot(
     _ view: some View, scene: UIWindowScene, size: CGSize, scale: CGFloat = 3, style: UIUserInterfaceStyle,
-    opaque: Bool = false, settle: Duration = .milliseconds(700), to file: URL
+    opaque: Bool = false, settle: Duration = .milliseconds(700), to file: URL,
+    ready: ((UIView) async throws -> Void)? = nil
 ) async throws -> UIImage {
     // As the scene draws it: the accent is the app's, not the system's.
     let hosting = UIHostingController(rootView: AnyView(view.tint(ThemeColor.textAccent.color)))
@@ -29,8 +30,13 @@ func renderScreenshot(
     window.frame = CGRect(origin: .zero, size: size)
     window.rootViewController = hosting
     window.makeKeyAndVisible()
+    defer { window.isHidden = true }
     hosting.view.frame = window.bounds
-    try await Task.sleep(for: settle)
+    if let ready {
+        try await ready(hosting.view)
+    } else {
+        try await Task.sleep(for: settle)
+    }
     hosting.view.layoutIfNeeded()
     let format = UIGraphicsImageRendererFormat()
     format.scale = scale
@@ -45,6 +51,5 @@ func renderScreenshot(
     XCTAssertEqual(image.size, size)
     try png.write(to: file)
     XCTAssertGreaterThan(png.count, 10000, "the rendered screen looks blank")
-    window.isHidden = true
     return image
 }

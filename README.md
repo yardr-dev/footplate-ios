@@ -115,6 +115,10 @@ A bead opened from the lines place shows what the yard holds of it, its
 labels, description and notes, with its page in the web view one tap away
 for the rest; a yard the account is only a member of has none, the edge's
 web view being its owner's alone.
+Pages in the yard sheet lists the pages published for you. The viewer draws
+the shown version's HTML on iOS 18.6 and later, with scripts and network loads
+blocked. A tap on an HTTP or HTTPS link opens it in the phone's browser.
+
 A note that carries pictures draws them under its words, on the
 bead's card and in a decision's Activity and About alike, and a tap opens one full
 screen; its pages and other files are told by name. A bead's card whose notes

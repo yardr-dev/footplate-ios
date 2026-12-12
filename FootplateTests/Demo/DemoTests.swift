@@ -137,6 +137,20 @@ final class DemoTests: XCTestCase {
         let route = try XCTUnwrap(demo.line.routeMap(for: LineRoute(yard: "demo", depot: "timetable", flow: "default")))
         XCTAssertEqual(route.stations.map(\.name), ["backlog", "new", "review", "decide", "merged"])
         XCTAssertEqual(route.stations.last?.landings.map(\.id), ["yd-9w1x"])
+
+        // The published page and its blob use the same in-memory edge.
+        let pages = PagesModel(followers: demo.line.followers)
+        await pages.list(yard: "demo")
+        let page = try XCTUnwrap(pages.rows.first)
+        let pageRoute = PageRoute(yard: "demo", bead: page.id)
+        await pages.open(pageRoute)
+        let file = try XCTUnwrap(pages.html)
+        let html = await pages.readHTML(file, on: pageRoute)
+        XCTAssertTrue(html?.contains("Friday and Saturday") == true)
+        XCTAssertTrue(demo.transport.requests.contains("GET /user/blobs/\(file.hash)"))
+        pages.draft = "Keep both departures."
+        await pages.comment()
+        XCTAssertEqual(pages.comments.last?.text, "Keep both departures.")
     }
 
     func testALetterIsSentAndAQuestionAnsweredInMemory() async throws {

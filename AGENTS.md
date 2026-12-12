@@ -125,6 +125,8 @@ Under `Footplate/`:
   words; a letter's file rows, with their Save, are `ConversationScreen`'s),
   `PagesScreen` (the yard sheet’s Pages list and the page viewer, its versions
   and comments; a conversation’s page chip opens the same viewer),
+  `PageWebView` (the shown version's HTML, in WebKit with scripts off and
+  a data-only content rule; a tapped HTTP(S) link opens in the browser),
   `PairingQR` (the QR screen of an approved pairing, its QR drawn
   by CoreImage from the yard's string as it stands), `MessageText` (a letter's words drawn by their `Markdown`
   blocks, a code block with its Copy), the scanner, theme and resources

@@ -36,7 +36,11 @@ final class PagesModelTests: XCTestCase {
 
     func testVersionsCommentsSelectionAndCommentWrite() async throws {
         let home = FakeFollowed()
-        home.beads["yd-report"] = publishedPage()
+        let oldBytes = Data("<p>First publication.</p>".utf8)
+        let latestBytes = Data("<p>Départs de nuit.</p>".utf8)
+        home.beads["yd-report"] = publishedPage(firstHTML: oldBytes, latestHTML: latestBytes)
+        home.blobs[sha256Hex(oldBytes)] = oldBytes
+        home.blobs[sha256Hex(latestBytes)] = latestBytes
         home.publishedPages = [PageRow(id: "yd-report", originator: "jo")]
         let model = PagesModel(followers: { ["": home] })
         let route = PageRoute(yard: "", bead: "yd-report")
@@ -48,8 +52,33 @@ final class PagesModelTests: XCTestCase {
         XCTAssertEqual(model.version, 1)
         XCTAssertEqual(model.html?.name, "summary.htm")
         XCTAssertEqual(model.files?.files.count, 1)
+        let latest = try XCTUnwrap(model.html)
+        let latestHTML = await model.readHTML(latest, on: route)
+        XCTAssertEqual(latestHTML, "<p>Départs de nuit.</p>")
+        XCTAssertEqual(home.blobAsked, [latest.hash])
+        home.blobs[latest.hash] = oldBytes
+        let mismatched = await model.readHTML(latest, on: route)
+        XCTAssertNil(mismatched)
+        home.blobs[latest.hash] = nil
+        let missing = await model.readHTML(latest, on: route)
+        XCTAssertNil(missing)
+        home.blobRefuse = .away
+        let refused = await model.readHTML(latest, on: route)
+        XCTAssertNil(refused)
+        home.blobRefuse = nil
+        home.holdNextBlob = true
+        let loading = Task { await model.readHTML(latest, on: route) }
+        let blobDeadline = ContinuousClock.now + .seconds(3)
+        while !home.blobHeld, ContinuousClock.now < blobDeadline { await Task.yield() }
+        XCTAssertTrue(home.blobHeld)
         model.select(0)
         XCTAssertEqual(model.html?.name, "first.html")
+        home.releaseBlob(latestBytes)
+        let stale = await loading.value
+        XCTAssertNil(stale)
+        let first = try XCTUnwrap(model.html)
+        let firstHTML = await model.readHTML(first, on: route)
+        XCTAssertEqual(firstHTML, "<p>First publication.</p>")
         model.select(20)
         XCTAssertEqual(model.version, 0)
         model.draft = " \n "
@@ -99,6 +128,14 @@ final class PagesModelTests: XCTestCase {
         await sending.value
         XCTAssertEqual(model.draft, "A new draft.")
         XCTAssertFalse(model.sending)
+
+        home.beads[route.bead]?.notes.append(BeadNote(seq: 99, files: [
+            BlobRef(hash: String(repeating: "d", count: 64), kind: "text/plain", bytes: 24, name: "times.txt"),
+        ]))
+        await model.open(route)
+        model.select(2)
+        XCTAssertNil(model.html)
+        XCTAssertEqual(model.files?.files, ["times.txt"])
     }
 
     func testMissingAndLateReads() async throws {
@@ -136,14 +173,14 @@ final class PagesModelTests: XCTestCase {
     }
 }
 
-func publishedPage() -> Bead {
+func publishedPage(firstHTML: Data = Data(), latestHTML: Data = Data()) -> Bead {
     Bead(id: "yd-report", title: "Weekly summary", stage: "page", notes: [
         BeadNote(seq: 1, author: "yardmaster", text: "First publication", at: "2026-10-07T09:30:00Z", files: [
-            BlobRef(hash: String(repeating: "a", count: 64), kind: "text/html", bytes: 140, name: "first.html"),
+            BlobRef(hash: sha256Hex(firstHTML), kind: "text/html", bytes: Int64(firstHTML.count), name: "first.html"),
         ]),
         BeadNote(seq: 2, author: "jo", text: "Keep the night run.", at: "2026-10-08T08:30:00Z"),
         BeadNote(seq: 3, author: "yardmaster", text: "The departures are ready.", at: "2026-10-08T09:30:00Z", files: [
-            BlobRef(hash: String(repeating: "b", count: 64), kind: "text/html", bytes: 260, name: "summary.htm"),
+            BlobRef(hash: sha256Hex(latestHTML), kind: "text/html", bytes: Int64(latestHTML.count), name: "summary.htm"),
             BlobRef(hash: String(repeating: "c", count: 64), kind: "text/plain", bytes: 42, name: "departures.txt"),
         ]),
         BeadNote(seq: 4, text: " \n "),
