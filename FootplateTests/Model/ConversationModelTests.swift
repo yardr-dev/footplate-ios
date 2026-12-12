@@ -346,6 +346,16 @@ final class ConversationModelTests: XCTestCase {
             AskPreview(bead: "yd-r", ask: 10, kind: "run ask", question: "Ring the\tbell?", waits: "2d"),
         ])
         XCTAssertEqual(asks.map(\.head), ["Waiting on you · secret ask 9 · asked now", "Waiting on you · run ask 10 · asked 2d"])
+        let now = parseInstant("2026-10-08T10:11:00Z")!
+        let zone = TimeZone(secondsFromGMT: 0)!
+        for ask in [secret, run, openAsk("yd-plain", 11)] {
+            let beadAsk = BeadAsk(
+                ask: ask.ask, since: ask.since, question: ask.question,
+                secret: ask.secret, run: ask.run
+            )
+            XCTAssertEqual(askPreview(of: beadAsk, bead: ask.bead, now: now, zone: zone),
+                           askPreview(of: ask, now: now, zone: zone))
+        }
         // A part the yard gave no word for leaves the head.
         XCTAssertEqual(AskPreview(bead: "yd-s", ask: 25527, kind: "ask", question: "", waits: "").head, "Waiting on you · ask 25527")
     }
@@ -392,6 +402,17 @@ final class ConversationModelTests: XCTestCase {
             "", "", "", "",
         ])
         XCTAssertEqual(asks[0].question, "Which ring colour?", "the question stands under the line, as it did under the head")
+        let now = parseInstant("2026-10-08T10:11:00Z")!
+        let zone = TimeZone(secondsFromGMT: 0)!
+        for (number, at) in [(Int64(12), "2026-10-08T13:00:00Z"), (14, ""), (16, "not a time")] {
+            let open = ask(number, default: [2], at: at)
+            var beadAsk = BeadAsk(ask: number, since: open.since, question: open.question, default: [2], defaultAt: at)
+            XCTAssertEqual(askPreview(of: beadAsk, bead: open.bead, now: now, zone: zone),
+                           askPreview(of: open, now: now, zone: zone))
+            beadAsk.options = [AskOption(label: "Today"), AskOption(label: "After Friday")]
+            XCTAssertEqual(askPreview(of: beadAsk, bead: open.bead, now: now, zone: zone).defaultLine,
+                           defaultLine(beadAsk, now: now, zone: zone) ?? "")
+        }
         // A head without the words of a wait says no more than it has.
         XCTAssertEqual(
             AskPreview(bead: "yd-ring", ask: 12, kind: "run ask", question: "", waits: "", defaultLine: "No answer by 13:00: takes 2").head,

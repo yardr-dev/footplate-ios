@@ -285,7 +285,14 @@ struct ConversationScreen: View {
                     // A chip in the sheet's card hands off to the line,
                     // as Open on the line does: the sheet is no place to
                     // push another card behind.
-                    BeadCardScreen(model: line, route: route, openBead: { openOnLine(BeadRoute(yard: route.yard, bead: $0)) })
+                    BeadCardScreen(
+                        model: line, route: route,
+                        openBead: { openOnLine(BeadRoute(yard: route.yard, bead: $0)) },
+                        openAsk: { bead, ask in
+                            model.closeBeadSheet()
+                            openAsk(bead, ask)
+                        }
+                    )
                     Button("Open on the line") {
                         openOnLine(route)
                     }
@@ -609,7 +616,7 @@ struct ConversationScreen: View {
                 ForEach(letter.asks) { ask in
                     switch ask {
                     case .preview(let preview):
-                        askPreview(preview)
+                        AskPreviewView(ask: preview, openAsk: openAsk)
                     case .card(let bead, let number, let card):
                         InlineAskCard(
                             bead: bead,
@@ -679,49 +686,6 @@ struct ConversationScreen: View {
                     .accessibilityIdentifier("file-error-\(file.hash)")
             }
         }
-    }
-
-    /// An open ask the letter names, as the desktop draws it under a mail:
-    /// what it asks, how long it has waited, the question's first line and
-    /// the one button, which opens the card in Decide; for an ask the yard
-    /// will take the default of, the line that says what the yard will do
-    /// stands under the head, in its text. No ground and no border of its
-    /// own: the cards are Decide's alone.
-    private func askPreview(_ ask: AskPreview) -> some View {
-        VStack(alignment: .leading, spacing: 4) {
-            Text(ask.head)
-                .themeType(.meta)
-                .foregroundStyle(ThemeColor.textSecondary.color)
-            if !ask.defaultLine.isEmpty {
-                Text(ask.defaultLine)
-                    .themeType(.meta)
-                    .foregroundStyle(ThemeColor.textSecondary.color)
-            }
-            if !ask.question.isEmpty {
-                Text(ask.question)
-                    .themeType(.body)
-                    .foregroundStyle(ThemeColor.textPrimary.color)
-            }
-            Button {
-                openAsk(ask.bead, ask.ask)
-            } label: {
-                // A bordered button of 32 points in a target of 48, as the
-                // code block's Copy is, standing on the text's own edge.
-                Text("Open card")
-                    .themeType(.label)
-                    .foregroundStyle(ThemeColor.textAccent.color)
-                    .padding(.horizontal, 12)
-                    .frame(minWidth: 48, minHeight: 32)
-                    .overlay { RoundedRectangle(cornerRadius: 6).strokeBorder(ThemeColor.borderStrong.color, lineWidth: 1) }
-                    .frame(minHeight: 48)
-                    .contentShape(Rectangle())
-            }
-            .buttonStyle(.plain)
-            .accessibilityLabel("Open card for ask \(ask.ask)")
-            .accessibilityIdentifier("open-card-\(ask.bead)-\(ask.ask)")
-        }
-        .frame(maxWidth: .infinity, alignment: .leading)
-        .padding(.top, 8)
     }
 
     /// One image of a letter under its text, at no more than its

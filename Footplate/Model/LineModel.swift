@@ -212,13 +212,15 @@ struct CardMedia: Equatable, Sendable, Identifiable {
 }
 
 /// What the `Bead` call adds to a card: the bead's labels, its body
-/// and its notes, the newest last, as footplate's bead view has them.
+/// and its notes, the newest last, plus the open asks to the reader.
 struct CardDetails: Equatable, Sendable {
     /// The call has answered; what is below is the yard's.
     var read: Bool = false
     var labels: [String] = []
     var body: String = ""
     var notes: [CardNote] = []
+    /// Open asks to the reader, by number, each with Open card into Decide.
+    var asks: [AskPreview] = []
     /// Why the last read said something; the card stays whole, with
     /// what an earlier read gave where there was one.
     var error: String? = nil
@@ -565,7 +567,7 @@ final class LineModel {
             )
         }
         let read = cardReads[route.bead]
-        var details = cardDetails(read?.bead, error: read?.error, now: now(), zone: zone())
+        var details = cardDetails(read?.bead, me: me, error: read?.error, now: now(), zone: zone())
         details.notes = details.notes.map(notePictures.shown)
         card?.details = details
         card?.knownBeads = flowBeads(board)
@@ -887,13 +889,18 @@ private struct LineRead {
 /// notes oldest first; the order by seq stands where it serves them
 /// otherwise, and notes of one seq keep the order served. A note's files
 /// are told apart as a letter's are: the images to draw, the rest by name.
+/// The open asks to `me` stand by number; an ask is no note.
 /// With no bead read yet there is nothing to show but why.
-func cardDetails(_ bead: Bead?, error: String?, now: Date, zone: TimeZone) -> CardDetails {
+func cardDetails(_ bead: Bead?, me: String, error: String?, now: Date, zone: TimeZone) -> CardDetails {
     guard let bead else { return CardDetails(error: error) }
     let notes = bead.notes.enumerated()
         .sorted { ($0.element.seq, $0.offset) < ($1.element.seq, $1.offset) }
         .map { cardNote($0.element, now: now, zone: zone) }
-    return CardDetails(read: true, labels: bead.labels, body: bead.body, notes: notes, error: error)
+    let asks = bead.asks
+        .filter { ($0.state.isEmpty || $0.state == "open") && !me.isEmpty && $0.to == me }
+        .sorted { $0.ask < $1.ask }
+        .map { askPreview(of: $0, bead: bead.id, now: now, zone: zone) }
+    return CardDetails(read: true, labels: bead.labels, body: bead.body, notes: notes, asks: asks, error: error)
 }
 
 /// A bead's notes as a decision's Activity stands them, and an about-bead's

@@ -20,7 +20,10 @@ struct LinesScreen: View {
                 .navigationDestination(for: LinesRoute.self) { route in
                     switch route {
                     case .line(let line): RouteMapScreen(model: model, route: line)
-                    case .bead(let bead): BeadCardScreen(model: model, route: bead)
+                    case .bead(let bead):
+                        BeadCardScreen(model: model, route: bead, openAsk: {
+                            nav.showDecision(yard: bead.yard, bead: $0, ask: $1)
+                        })
                     case .depot(let depot): DepotLineScreen(model: model, route: depot)
                     }
                 }

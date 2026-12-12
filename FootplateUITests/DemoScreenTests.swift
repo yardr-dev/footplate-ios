@@ -202,6 +202,42 @@ final class DemoScreenTests: XCTestCase {
         XCTAssertEqual(field.value as? String, "Run this:\n```\nselect 1;\nselect 2;\n```")
         app.navigationBars.buttons.element(boundBy: 0).tap()
 
+        // The same ask opens in Decide from the chat's bead sheet and
+        // the Lines card. Neither place answers it; Lines keeps its stack.
+        master.tap()
+        XCTAssertTrue(field.waitForExistence(timeout: 5))
+        field.tap()
+        field.typeText("yd-4k2m")
+        app.buttons["Send"].tap()
+        let link = app.links["yd-4k2m"].firstMatch
+        XCTAssertTrue(link.waitForExistence(timeout: 10))
+        link.tap()
+        let openAsk = app.buttons["open-card-yd-4k2m-3"]
+        XCTAssertTrue(openAsk.waitForExistence(timeout: 10))
+        attach(app, "Demo bead sheet with an open ask")
+        openAsk.tap()
+        XCTAssertTrue(app.navigationBars["Decision"].waitForExistence(timeout: 10))
+        XCTAssertTrue(app.staticTexts["decision-ask-line"].label.contains("ask 3"))
+        XCTAssertFalse(app.buttons["bead-open-on-line"].exists)
+        app.navigationBars.buttons.element(boundBy: 0).tap()
+        app.tabBars.buttons["Crew"].tap()
+        XCTAssertTrue(field.waitForExistence(timeout: 5))
+        XCTAssertFalse(app.buttons["bead-open-on-line"].exists, "the sheet closed before opening Decide")
+        app.navigationBars.buttons.element(boundBy: 0).tap()
+        app.tabBars.buttons["Lines"].tap()
+        let waitingBead = app.buttons["bead-id/yd-4k2m"]
+        XCTAssertTrue(waitingBead.waitForExistence(timeout: 10))
+        waitingBead.tap()
+        XCTAssertTrue(openAsk.waitForExistence(timeout: 10))
+        attach(app, "Demo Lines bead card with an open ask")
+        openAsk.tap()
+        XCTAssertTrue(app.navigationBars["Decision"].waitForExistence(timeout: 10))
+        XCTAssertTrue(app.staticTexts["decision-ask-line"].label.contains("ask 3"))
+        app.navigationBars.buttons.element(boundBy: 0).tap()
+        app.tabBars.buttons["Lines"].tap()
+        XCTAssertTrue(openAsk.waitForExistence(timeout: 10), "Lines kept the bead card on its stack")
+        app.navigationBars.buttons.element(boundBy: 0).tap()
+
         // The one question: opened, a pick made, answered and gone from
         // the waiting, written under Decided.
         app.tabBars.buttons["Decide"].tap()

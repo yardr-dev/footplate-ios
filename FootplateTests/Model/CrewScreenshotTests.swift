@@ -1017,6 +1017,27 @@ final class CrewScreenshotTests: XCTestCase {
             scene: scene, to: dir.appendingPathComponent("conversation-sheet.png")
         )
         defer { window.isHidden = true }
+        window.isHidden = true
+        home.beads["yd-train"] = Bead(id: "yd-train", title: "Release train", asks: [
+            BeadAsk(ask: 40014, to: "jo", since: "2026-10-08T11:58:00Z",
+                    question: "Run the release train?\nThe command is on the card.",
+                    state: "open", run: Run(command: "yardr doctor")),
+        ])
+        line.peekBead("yd-train")
+        let askDeadline = ContinuousClock.now + .seconds(10)
+        while line.card(for: route)?.details.asks.isEmpty != false, ContinuousClock.now <= askDeadline {
+            try await Task.sleep(for: .milliseconds(10))
+        }
+        XCTAssertEqual(line.card(for: route)?.details.asks.first?.head, "Waiting on you · run ask 40014 · asked 2m")
+        let askWindow = try await renderWindow(
+            ConversationScreen(
+                model: conversation, line: line, yard: "", with: "yardmaster",
+                openAsk: { nav.showDecision(yard: "", bead: $0, ask: $1) },
+                beadSheetDismissed: { if nav.place != .lines { line.leave() } }
+            ), scene: scene, to: dir.appendingPathComponent("conversation-sheet-open-ask.png")
+        )
+        try await shootAppearances(of: askWindow, named: "conversation-sheet-open-ask", in: dir)
+        defer { askWindow.isHidden = true }
         conversation.closeBeadSheet()
         let dismissDeadline = ContinuousClock.now + .seconds(3)
         while home.observerCount > observersBeforeLine, ContinuousClock.now <= dismissDeadline {

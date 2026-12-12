@@ -359,6 +359,18 @@ func askPreview(of ask: OpenAsk, now: Date, zone: TimeZone) -> AskPreview {
     )
 }
 
+/// The same preview from a bead read, whose options also name the default's labels.
+func askPreview(of ask: BeadAsk, bead: String, now: Date, zone: TimeZone) -> AskPreview {
+    AskPreview(
+        bead: bead,
+        ask: ask.ask,
+        kind: ask.run != nil ? "run ask" : ask.secret != nil ? "secret ask" : "ask",
+        question: questionLine(ask.question),
+        waits: waits(ask.since, now: now),
+        defaultLine: defaultLine(ask, now: now, zone: zone) ?? ""
+    )
+}
+
 /// The open asks `text` names, one preview each in the order its words name
 /// them, as footplate's `entry_refs` has it for a mail.
 func askPreviews(in text: String, board: Board, now: Date, zone: TimeZone) -> [AskPreview] {

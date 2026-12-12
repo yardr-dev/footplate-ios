@@ -16,6 +16,8 @@ struct BeadCardScreen: View {
     /// A chip tapped: its bead opens. On the Lines place the card pushes
     /// onto the stack; over the chat the sheet hands off to the line.
     var openBead: ((String) -> Void)? = nil
+    /// A preview opens its ask in Decide.
+    var openAsk: ((String, Int64) -> Void)? = nil
     @Environment(\.openURL) private var openURL
     /// The Media grid is pushed over the card.
     @State private var showMedia = false
@@ -56,6 +58,11 @@ struct BeadCardScreen: View {
             .themeType(.meta)
             .foregroundStyle(ThemeColor.textSecondary.color)
             .padding(.top, 4)
+        if let openAsk {
+            ForEach(card.details.asks) { ask in
+                AskPreviewView(ask: ask, openAsk: openAsk)
+            }
+        }
         // The head already says the stage in words; the strip's colours
         // are for the eyes, as the route map's rail.
         if !card.stages.isEmpty {

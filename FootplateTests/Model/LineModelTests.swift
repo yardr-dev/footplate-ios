@@ -608,6 +608,20 @@ final class LineModelTests: XCTestCase {
             BlobRef(hash: String(repeating: "ee", count: 32), kind: "text/html; charset=utf-8", bytes: 900),
             BlobRef(hash: String(repeating: "ff", count: 32), kind: "application/octet-stream", bytes: 12),
         ]
+        train.asks = [
+            BeadAsk(ask: 4, to: "jo", question: "Run the train?", state: "open", run: Run(command: "yardr doctor")),
+            BeadAsk(ask: 5, to: "someone-else", state: "open"),
+            BeadAsk(ask: 6, to: "jo", state: "answered"),
+        ]
+        let now = parseInstant("2026-10-08T10:11:00Z")!
+        let zone = TimeZone(secondsFromGMT: 0)!
+        let details = cardDetails(train, me: "jo", error: nil, now: now, zone: zone)
+        XCTAssertEqual(details.asks.map(\.ask), [4])
+        XCTAssertEqual(details.asks[0].kind, "run ask")
+        XCTAssertTrue(details.asks[0].head.contains("Waiting on you · run ask 4"))
+        train.asks += [BeadAsk(ask: 2, to: "jo"), BeadAsk(ask: 3, to: "jo", state: "taken back")]
+        XCTAssertEqual(cardDetails(train, me: "jo", error: nil, now: now, zone: zone).asks.map(\.ask), [2, 4])
+        XCTAssertEqual(cardDetails(train, me: "", error: nil, now: now, zone: zone).asks, [])
         home.beads["yd-train"] = train
         home.blobs[shotHash] = shotBytes
         home.holdBeadReads("yd-train", count: 1)
@@ -631,6 +645,7 @@ final class LineModelTests: XCTestCase {
         try await waitFor("the bead read again") { [home] in (home?.beadCompleted.count ?? 0) >= 2 }
 
         let card = try XCTUnwrap(model.card(for: route))
+        XCTAssertEqual(card.details.asks.map(\.ask), [2, 4], "the model passes the followed reader into the details")
         XCTAssertEqual(card.knownBeads, flowBeads(richBoard()))
         var landed = board()
         landed.depots[1].flows[0].landings = [FlowLanding(bead: "yd-points", title: "Oil the points", landedAt: "2026-10-08T11:41:00Z")]
@@ -675,7 +690,7 @@ final class LineModelTests: XCTestCase {
         // notes sorted by seq even when the yard served them otherwise.
         func media(_ notes: [BeadNote]) -> [CardMedia] {
             cardDetails(
-                Bead(id: "yd-train", notes: notes), error: nil,
+                Bead(id: "yd-train", notes: notes), me: "jo", error: nil,
                 now: parseInstant("2026-10-08T10:11:00Z")!, zone: TimeZone(secondsFromGMT: 0)!
             ).media
         }
@@ -732,7 +747,7 @@ final class LineModelTests: XCTestCase {
         XCTAssertEqual(media([BeadNote(seq: 1, author: "mckean", text: "Words.")]), [])
         XCTAssertEqual(media([BeadNote(seq: 1, author: "mckean", text: "A page.", files: [page])]), [])
         XCTAssertEqual(
-            cardDetails(nil, error: "Details not read", now: parseInstant("2026-10-08T10:11:00Z")!, zone: TimeZone(secondsFromGMT: 0)!).media,
+            cardDetails(nil, me: "jo", error: "Details not read", now: parseInstant("2026-10-08T10:11:00Z")!, zone: TimeZone(secondsFromGMT: 0)!).media,
             []
         )
         XCTAssertEqual(CardMedia(id: 0, image: ShownImage(hash: "a", name: "a"), author: "", at: "").caption, "")

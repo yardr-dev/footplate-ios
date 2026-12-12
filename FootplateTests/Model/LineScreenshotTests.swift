@@ -276,6 +276,29 @@ final class LineScreenshotTests: XCTestCase {
         )
         memberWindow.isHidden = true
         try await Task.sleep(for: .milliseconds(200))
+        // The bead's only content is a run ask to the reader: no note or
+        // description can stand in for it. Open card stays above Ask.
+        line.open(yard: "")
+        home.beads["yd-train"] = Bead(id: "yd-train", title: "Release train", asks: [
+            BeadAsk(ask: 40014, to: "jo", since: "2026-10-08T11:58:00Z",
+                    question: "Run the release train?\nThe command is on the card.",
+                    state: "open", run: Run(command: "yardr doctor")),
+        ])
+        line.openBead("yd-train")
+        let askDeadline = ContinuousClock.now + .seconds(10)
+        while line.card(for: route)?.details.asks.isEmpty != false, ContinuousClock.now <= askDeadline {
+            try await Task.sleep(for: .milliseconds(10))
+        }
+        XCTAssertEqual(line.card(for: route)?.details.asks.first?.head, "Waiting on you · run ask 40014 · asked 2m")
+        let askWindow = try await renderWindow(
+            NavigationStack {
+                BeadCardScreen(model: line, route: route, openAsk: {
+                    nav.showDecision(yard: route.yard, bead: $0, ask: $1)
+                })
+            }, scene: scene, to: dir.appendingPathComponent("bead-card-open-ask.png"), height: 874
+        )
+        try await shootAppearances(of: askWindow, named: "bead-card-open-ask", in: dir)
+        askWindow.isHidden = true
         line.leave()
     }
 

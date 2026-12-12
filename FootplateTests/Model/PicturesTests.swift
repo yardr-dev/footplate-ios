@@ -142,7 +142,7 @@ final class PicturesTests: XCTestCase {
             BlobRef(hash: String(repeating: "dd", count: 32), kind: "text/html; charset=utf-8", bytes: 9, name: "page.html"),
         ]
         let notes = [BeadNote(seq: 1, author: "builder", text: "Shots.", files: files)]
-        let note = cardDetails(Bead(id: "yd-a", notes: notes), error: nil, now: parseInstant("2026-10-08T10:11:00Z")!, zone: TimeZone(secondsFromGMT: 0)!).notes[0]
+        let note = cardDetails(Bead(id: "yd-a", notes: notes), me: "jo", error: nil, now: parseInstant("2026-10-08T10:11:00Z")!, zone: TimeZone(secondsFromGMT: 0)!).notes[0]
         let pictures = NotePictures(pictures: Pictures(directory: dir))
         // Nothing asked yet: the pictures are boxes, the page a line.
         XCTAssertEqual(pictures.shown(note).images, [ShownImage(hash: hashA, name: "a.png"), ShownImage(hash: hashB, name: "b.jpg")])
