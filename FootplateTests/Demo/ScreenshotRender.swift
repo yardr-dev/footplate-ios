@@ -1,6 +1,7 @@
 @testable import Footplate
 import SwiftUI
 import UIKit
+import Vision
 import XCTest
 
 // The window draw the screenshot classes of this folder share: a view hosted
@@ -8,6 +9,18 @@ import XCTest
 // it, and drawn at a given scale. A window draw has no status bar and no home
 // indicator, since the system draws both. `DemoScreenshotTests` draws the demo's
 // screens with it and `StoreShotsTests` the store listing's.
+
+/// The words a drawn image shows, line by line. SwiftUI draws its text
+/// without a UILabel, so a test that asks what stands on screen reads the
+/// bitmap.
+func words(in image: UIImage) throws -> String {
+    guard let bitmap = image.cgImage else { return "" }
+    let request = VNRecognizeTextRequest()
+    request.recognitionLevel = .accurate
+    let handler = VNImageRequestHandler(cgImage: bitmap, options: [:])
+    try handler.perform([request])
+    return (request.results ?? []).compactMap { $0.topCandidates(1).first?.string }.joined(separator: "\n")
+}
 
 /// Draws `view` in a window of `size` points and writes its PNG to `file`,
 /// returning the image drawn. `opaque` leaves the alpha channel out of the PNG,

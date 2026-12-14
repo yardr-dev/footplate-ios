@@ -117,7 +117,9 @@ for the rest; a yard the account is only a member of has none, the edge's
 web view being its owner's alone.
 Pages in the yard sheet lists the pages published for you. The viewer draws
 the shown version's HTML on iOS 18.6 and later, with scripts and network loads
-blocked. A tap on an HTTP or HTTPS link opens it in the phone's browser.
+blocked. A tap on an HTTP or HTTPS link opens it in the phone's browser. A
+page with HTML fills the screen, its comments, versions and information in
+sheets: each reads the page again as it opens, and on a pull down.
 
 A note that carries pictures draws them under its words, on the
 bead's card and in a decision's Activity and About alike, and a tap opens one full

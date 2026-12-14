@@ -104,10 +104,12 @@ final class PagesModel {
             guard visit == asked, !Task.isCancelled else { return }
             // A failed list must not hide a page already read from Bead.
             guard !read else { return }
-            page = nil
             if case .refused(let code, _) = error as? ApiError, code == "not-found" {
+                page = nil
                 pageError = "This page is missing."
             } else {
+                // A page already read stays: a sheet reads it again over the
+                // page, and a failed read must not take it from under them.
                 pageError = error.localizedDescription
             }
         }

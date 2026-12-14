@@ -109,6 +109,101 @@ final class PagesScreenshotTests: XCTestCase {
                 XCTAssertEqual(web.url?.absoluteString, "about:blank")
                 try await self.captureWebContent(web, withInlineImage: true)
             }
+            // The full-screen page has no pull of its own, so a sheet over it
+            // reads the page again when it opens and on a pull. A read that
+            // fails leaves the page, its words and a half-written comment, and
+            // says why.
+            home.beads["yd-report"] = publishedPage(latestHTML: untrustedHTML)
+            let sheetModel = PagesModel(followers: { ["": home] })
+            try await renderScreenshot(
+                NavigationStack {
+                    PageView(model: sheetModel, route: PageRoute(yard: "", bead: "yd-report"), openBead: { _ in })
+                }, scene: scene, size: CGSize(width: 402, height: 874), style: style,
+                to: dir.appendingPathComponent("page-comments-\(word).png")
+            ) { root in
+                _ = try await self.loadedPage(in: root)
+                home.beads["yd-report"]?.notes.append(
+                    BeadNote(seq: 100, author: "jo", text: "Posted before.", at: "2026-10-08T10:30:00Z"))
+                XCTAssertFalse(sheetModel.comments.contains { $0.text == "Posted before." }, "the open page has not read it")
+                try self.pressComments(in: root)
+                try await self.until("the sheet's read as it opens") { sheetModel.comments.last?.text == "Posted before." }
+                sheetModel.draft = "Half written."
+                home.beads["yd-report"]?.notes.append(
+                    BeadNote(seq: 101, author: "jo", text: "Posted after.", at: "2026-10-08T10:31:00Z"))
+                try await self.pull(in: root)
+                try await self.until("the pull's read") { sheetModel.comments.last?.text == "Posted after." }
+                home.beadRefuse = .away
+                try await self.pull(in: root)
+                try await self.until("the failed pull's reason") { sheetModel.pageError != nil }
+                home.beadRefuse = nil
+                XCTAssertNotNil(sheetModel.page, "a failed read keeps the page")
+                XCTAssertNotNil(self.webView(in: try XCTUnwrap(root.window)), "the page stays full screen")
+                XCTAssertEqual(sheetModel.draft, "Half written.", "a read keeps a half-written comment")
+                try await self.seeWords(
+                    ["Posted before.", "Posted after.", "Half written.", "the yard is away"],
+                    in: try XCTUnwrap(root.window))
+            }
+        }
+    }
+
+    /// Waits until the window, sheet and all, shows each of `said`: SwiftUI
+    /// draws a change some time after the model holds it.
+    private func seeWords(_ said: [String], in window: UIWindow) async throws {
+        let deadline = ContinuousClock.now + .seconds(30)
+        var seen = ""
+        while ContinuousClock.now < deadline {
+            seen = try words(in: UIGraphicsImageRenderer(bounds: window.bounds).image { _ in
+                window.drawHierarchy(in: window.bounds, afterScreenUpdates: true)
+            })
+            if said.allSatisfy({ seen.localizedCaseInsensitiveContains($0) }) { return }
+            try await Task.sleep(for: .milliseconds(100))
+        }
+        XCTFail("the window does not show all of \(said):\n\(seen)")
+    }
+
+    /// Presses the bar's comments button. SwiftUI gives a plain toolbar
+    /// button a target and an action, and the menu beside it neither.
+    private func pressComments(in root: UIView) throws {
+        let bar = try XCTUnwrap(
+            firstView(in: try XCTUnwrap(root.window), of: UINavigationBar.self) { _ in true }, "no navigation bar")
+        let items = (bar.topItem?.rightBarButtonItems ?? [])
+            + (bar.topItem?.trailingItemGroups.flatMap(\.barButtonItems) ?? [])
+        let button = try XCTUnwrap(items.first { $0.action != nil }, "no comments button in the bar")
+        XCTAssertTrue(UIApplication.shared.sendAction(
+            try XCTUnwrap(button.action), to: button.target, from: button, for: nil))
+    }
+
+    /// Pulls the sheet, once it stands and its scroll view can be pulled:
+    /// nothing else on this screen can. The sheet's read is often done while
+    /// it is still coming up, and SwiftUI can drop a pull that comes then.
+    private func pull(in root: UIView) async throws {
+        let window = try XCTUnwrap(root.window)
+        let sheet = try XCTUnwrap(window.rootViewController?.presentedViewController, "no sheet is up")
+        try await until("the sheet to stand") { !sheet.isBeingPresented && sheet.transitionCoordinator == nil }
+        var control: UIRefreshControl?
+        try await until("the sheet's pull") {
+            control = self.firstView(in: window, of: UIScrollView.self) { $0.refreshControl != nil }?.refreshControl
+            return control != nil
+        }
+        try XCTUnwrap(control).sendActions(for: .valueChanged)
+    }
+
+    private func firstView<V: UIView>(in view: UIView, of type: V.Type, where match: (V) -> Bool) -> V? {
+        if let found = view as? V, match(found) { return found }
+        for sub in view.subviews {
+            if let found = firstView(in: sub, of: type, where: match) { return found }
+        }
+        return nil
+    }
+
+    private func until(_ what: String, _ done: () -> Bool) async throws {
+        let deadline = ContinuousClock.now + .seconds(10)
+        while !done() {
+            if ContinuousClock.now > deadline {
+                XCTFail("timed out waiting for \(what)")
+                throw TestTimeout(what: what)
+            }
+            try await Task.sleep(for: .milliseconds(20))
         }
     }
 

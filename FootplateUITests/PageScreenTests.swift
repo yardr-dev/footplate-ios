@@ -27,6 +27,7 @@ final class PageScreenTests: XCTestCase {
             })
             XCTAssertTrue(app.navigationBars["Comments"].waitForExistence(timeout: 5))
             shoot(app, "comments-\(word)")
+            pullDown(app, under: "Comments")
             app.buttons["sheet-done"].tap()
             XCTAssertTrue(waitFor { !app.buttons["sheet-done"].exists })
 
@@ -38,6 +39,7 @@ final class PageScreenTests: XCTestCase {
             versions.tap()
             let shown = app.staticTexts["shown"]
             XCTAssertTrue(shown.waitForExistence(timeout: 5))
+            pullDown(app, under: "Versions")
             shown.tap()
             XCTAssertTrue(waitFor { !shown.exists })
             XCTAssertTrue(html.exists)
@@ -48,6 +50,7 @@ final class PageScreenTests: XCTestCase {
             XCTAssertTrue(app.staticTexts["for guest"].waitForExistence(timeout: 5))
             // The page it came from is a chip, drawn as a button.
             XCTAssertTrue(app.buttons["yd-2c5d"].exists)
+            pullDown(app, under: "Information")
             // It opens that bead's card, which the sheet must not cover.
             app.buttons["yd-2c5d"].tap()
             XCTAssertTrue(waitFor { !app.buttons["sheet-done"].exists }, "the sheet closes for the bead")
@@ -58,6 +61,19 @@ final class PageScreenTests: XCTestCase {
             app.navigationBars["Weekend timetable"].buttons.element(boundBy: 0).tap()
             XCTAssertTrue(app.navigationBars["Pages"].waitForExistence(timeout: 5))
         }
+    }
+
+    /// A pull down on the open sheet, under its bar. It reads the page
+    /// again and leaves the sheet up: a sheet with no pull of its own takes
+    /// this drag as a dismissal.
+    @MainActor
+    private func pullDown(_ app: XCUIApplication, under title: String) {
+        let bar = app.navigationBars[title]
+        let start = bar.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 1))
+            .withOffset(CGVector(dx: 0, dy: 60))
+        start.press(forDuration: 0.05, thenDragTo: start.withOffset(CGVector(dx: 0, dy: 260)))
+        XCTAssertTrue(bar.waitForExistence(timeout: 5), "a pull leaves the sheet up")
+        XCTAssertTrue(app.buttons["sheet-done"].isHittable, "a pull leaves the sheet up")
     }
 
     /// Try a demo, open Pages, and open the unnamed timetable.

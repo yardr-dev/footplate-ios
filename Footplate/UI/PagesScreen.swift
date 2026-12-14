@@ -102,11 +102,17 @@ struct PageView: View {
         NavigationStack {
             ScrollView {
                 VStack(alignment: .leading, spacing: 12) {
+                    readFailure
                     sheetBody(which)
                 }
                 .padding(20)
                 .frame(maxWidth: .infinity, alignment: .leading)
             }
+            // The page fills the screen with a web view that scrolls itself,
+            // so it has no pull of its own: a sheet reads the page again
+            // when it opens, and on a pull.
+            .task { await model.open(route) }
+            .refreshable { await model.open(route) }
             .navigationTitle(which.title)
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
@@ -143,6 +149,7 @@ struct PageView: View {
     private var scrolling: some View {
         ScrollView {
             VStack(alignment: .leading, spacing: 12) {
+                readFailure
                 if let page = model.page {
                     Text(page.title).themeType(.title).accessibilityAddTraits(.isHeader)
                     PageInfo(model: model, openBead: openBead)
@@ -151,15 +158,21 @@ struct PageView: View {
                 } else if model.pageError == nil {
                     ProgressView()
                 }
-                if let error = model.pageError {
-                    Text(error).themeType(.body).foregroundStyle(ThemeColor.textError.color)
-                }
             }
             .padding(20)
             .frame(maxWidth: .infinity, alignment: .leading)
         }
         .navigationTitle(route.bead)
         .refreshable { await model.open(route) }
+    }
+
+    /// Why the page could not be read, at the top of what is pulled, so a
+    /// pull that failed is seen to fail.
+    @ViewBuilder
+    private var readFailure: some View {
+        if let error = model.pageError {
+            Text(error).themeType(.body).foregroundStyle(ThemeColor.textError.color)
+        }
     }
 }
 

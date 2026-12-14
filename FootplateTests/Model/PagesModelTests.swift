@@ -223,6 +223,16 @@ final class PagesModelTests: XCTestCase {
         XCTAssertTrue(model.read)
         XCTAssertNotNil(model.page)
         XCTAssertNil(model.pageError)
+        // A failed re-read leaves the page that was read, as a sheet's own
+        // read must: only the yard saying it is gone takes it away.
+        home.beadRefuse = .away
+        await model.open(route)
+        XCTAssertNotNil(model.page)
+        XCTAssertNotNil(model.pageError)
+        home.beadRefuse = .refused(code: "not-found", message: "bead not found")
+        await model.open(route)
+        XCTAssertNil(model.page)
+        XCTAssertEqual(model.pageError, "This page is missing.")
     }
 }
 

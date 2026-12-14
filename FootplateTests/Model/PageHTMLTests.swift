@@ -1,7 +1,6 @@
 @testable import Footplate
 import SwiftUI
 import UIKit
-import Vision
 import XCTest
 
 @MainActor
@@ -34,7 +33,7 @@ final class PageHTMLTests: XCTestCase {
             let image = UIGraphicsImageRenderer(bounds: hosting.view.bounds).image { _ in
                 hosting.view.drawHierarchy(in: hosting.view.bounds, afterScreenUpdates: true)
             }
-            seen = try read(image)
+            seen = try words(in: image)
             if saysPage(seen) { return }
             try await Task.sleep(for: .milliseconds(100))
         }
@@ -45,14 +44,5 @@ final class PageHTMLTests: XCTestCase {
         let folded = text.lowercased()
         let pages = folded.split(whereSeparator: { !$0.isLetter }).filter { $0 == "page" }
         return pages.count >= 2 && folded.contains("this page cannot be shown here")
-    }
-
-    private func read(_ image: UIImage) throws -> String {
-        guard let bitmap = image.cgImage else { return "" }
-        let request = VNRecognizeTextRequest()
-        request.recognitionLevel = .accurate
-        let handler = VNImageRequestHandler(cgImage: bitmap, options: [:])
-        try handler.perform([request])
-        return (request.results ?? []).compactMap { $0.topCandidates(1).first?.string }.joined(separator: "\n")
     }
 }
