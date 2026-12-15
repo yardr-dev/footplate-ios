@@ -17,6 +17,8 @@ import UIKit
 /// of a line of text, on the spacing scale.
 private let apartGap: CGFloat = 12
 private let nearGap: CGFloat = 6
+/// An item stands a little farther from the item under it.
+private let itemGap: CGFloat = 4
 
 // Equatable on its words and beads alone (footplate-ios-g0jx): the
 // conversation draws it `.equatable()`, so a letter already drawn is
@@ -33,18 +35,19 @@ struct MessageText: View, Equatable {
         VStack(alignment: .leading, spacing: 0) {
             ForEach(Array(blocks.enumerated()), id: \.offset) { at, block in
                 BlockView(block: block, beads: beads)
-                    .padding(.top, at == 0 ? 0 : room(above: block, under: blocks[at - 1]))
+                    .padding(.top, at == 0 ? 0 : MessageText.room(above: block, under: blocks[at - 1]))
             }
         }
     }
 
-    private func room(above block: MessageBlock, under before: MessageBlock) -> CGFloat {
+    static func room(above block: MessageBlock, under before: MessageBlock) -> CGFloat {
         if block.apart { return apartGap }
         if case .heading = block.kind { return apartGap }
         if case .table = block.kind { return apartGap }
         if case .rule = block.kind { return apartGap }
         if case .rule = before.kind { return apartGap }
         if block.kind == .code || before.kind == .code { return nearGap }
+        if case .item = block.kind, case .item = before.kind { return itemGap }
         return 0
     }
 }
@@ -68,6 +71,8 @@ private struct BlockView: View {
     private let role: ThemeType
     /// The size of the role's words at the text size the person has set.
     @ScaledMetric private var size: CGFloat
+    /// Half the role's extra leading, padded around a block's words.
+    @ScaledMetric private var halfLeading: CGFloat
     /// The space an item's marker has, and between it and the words.
     @ScaledMetric(relativeTo: .body) private var markerWidth: CGFloat = 18
     @ScaledMetric(relativeTo: .body) private var markerGap: CGFloat = 6
@@ -78,6 +83,7 @@ private struct BlockView: View {
         let role = block.kind.role
         self.role = role
         _size = ScaledMetric(wrappedValue: role.size, relativeTo: role.textStyle)
+        _halfLeading = ScaledMetric(wrappedValue: role.extraLeading / 2, relativeTo: role.textStyle)
     }
 
     var body: some View {
@@ -119,6 +125,7 @@ private struct BlockView: View {
         Text(styledWords(block, role: role, size: size, beads: beads))
             .themeType(role)
             .foregroundStyle(ThemeColor.textPrimary.color)
+            .padding(.vertical, halfLeading)
     }
 }
 

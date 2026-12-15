@@ -12,6 +12,13 @@ import XCTest
 // `forms-shots` where that names none.
 @MainActor
 final class MarkdownFormsScreenshotTests: XCTestCase {
+    private static let spacing = """
+    Notes from the shed. This opening paragraph has enough words to read before the numbered list.
+    1. The first list item keeps enough words to wrap onto a second line beside the marker.
+    2. The second list item keeps enough words to wrap onto a second line beside the marker.
+    Filing these notes is the next step after the numbered list.
+    """
+
     /// A table wider than the phone: seven columns of two-word cells.
     private static let wide = """
     | One | Two | Three | Four | Five | Six | Seven |
@@ -46,6 +53,24 @@ final class MarkdownFormsScreenshotTests: XCTestCase {
             XCTAssertLessThanOrEqual(table.contentSize.width, table.bounds.width, "the narrow table fits the screen")
         }
         window.isHidden = true
+
+        let spacingAppeared = expectation(description: "the touching text blocks appeared")
+        let spacingWindow = try await render(
+            ScrollView {
+                MessageText(text: Self.spacing)
+                    .onAppear { spacingAppeared.fulfill() }
+                    .padding(.horizontal, 16)
+                    .padding(.vertical, 16)
+            },
+            scene: scene, to: dir.appendingPathComponent("spacing.png"), height: 360, appeared: spacingAppeared
+        )
+        XCTAssertEqual(messageBlocks(Self.spacing).map(\.kind), [
+            .text,
+            .item(marker: "1.", depth: 0),
+            .item(marker: "2.", depth: 0),
+            .text,
+        ])
+        spacingWindow.isHidden = true
 
         let wideTableAppeared = expectation(description: "the wide table appeared")
         let wideWindow = try await render(

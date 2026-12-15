@@ -110,6 +110,20 @@ final class MessageTextTests: XCTestCase {
         )
     }
 
+    func testRoomKeepsItemParagraphAndBlankLineGapsDistinct() {
+        let first = MessageBlock(kind: .item(marker: "1.", depth: 0), text: "first", marks: [], apart: false)
+        let second = MessageBlock(kind: .item(marker: "2.", depth: 0), text: "second", marks: [], apart: false)
+        XCTAssertEqual(MessageText.room(above: second, under: first), 4)
+
+        let paragraph = MessageBlock(kind: .text, text: "A paragraph.", marks: [], apart: false)
+        let item = MessageBlock(kind: .item(marker: "1.", depth: 0), text: "An item.", marks: [], apart: false)
+        XCTAssertEqual(MessageText.room(above: item, under: paragraph), 0)
+
+        let blankFirst = MessageBlock(kind: .text, text: "A paragraph.", marks: [], apart: false)
+        let blankSecond = MessageBlock(kind: .text, text: "A paragraph.", marks: [], apart: true)
+        XCTAssertEqual(MessageText.room(above: blankSecond, under: blankFirst), 12)
+    }
+
     func testACodeBlockHoldsNoChipAndItsWordsAsTheyStand() {
         let found = runs("```sh\nyardr bead show yd-links\n```")
         XCTAssertEqual(found.map(\.words), ["yardr bead show yd-links"])

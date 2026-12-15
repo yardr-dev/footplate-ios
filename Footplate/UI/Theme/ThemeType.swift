@@ -33,6 +33,10 @@ enum ThemeType: String, CaseIterable {
         }
     }
 
+    var extraLeading: CGFloat {
+        max(0, leading - (UIFont(name: face, size: size)?.lineHeight ?? size))
+    }
+
     var weight: Int {
         switch self {
         case .title, .section: 600
@@ -61,7 +65,7 @@ private struct ThemeTypeModifier: ViewModifier {
 
     init(role: ThemeType) {
         self.role = role
-        _extraLeading = ScaledMetric(wrappedValue: max(0, role.leading - (UIFont(name: role.face, size: role.size)?.lineHeight ?? role.size)), relativeTo: role.textStyle)
+        _extraLeading = ScaledMetric(wrappedValue: role.extraLeading, relativeTo: role.textStyle)
     }
 
     func body(content: Content) -> some View {
