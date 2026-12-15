@@ -648,6 +648,7 @@ struct PageRow: Equatable, Sendable {
     var publishedAt: String = ""
     var author: String = ""
     var shared: Bool = false
+    var host: String = ""
 }
 
 /// One bead whole: body, stage, labels, notes and its asks.
@@ -1349,7 +1350,7 @@ extension BeadNote: Codable {
 
 extension PageRow: Codable {
     enum CodingKeys: String, CodingKey {
-        case id, title, originator, version, author, shared
+        case id, title, originator, version, author, shared, host
         case publishedAt = "published_at"
     }
     init(from decoder: Decoder) throws {
@@ -1361,6 +1362,7 @@ extension PageRow: Codable {
         publishedAt = box.string(.publishedAt)
         author = box.string(.author)
         shared = box.bool(.shared)
+        host = box.string(.host)
     }
 }
 

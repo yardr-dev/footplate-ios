@@ -7,7 +7,7 @@ import Foundation
 
 enum Canned {
     static let replies: [String: String] = [
-        "Pages": #"{"result":[{"id":"yd-report","title":"Weekly summary","originator":"jo","version":2,"published_at":"2026-10-08T09:30:00Z","author":"yardmaster","shared":true}]}"#,
+        "Pages": #"{"result":[{"id":"yd-report","title":"Weekly summary","originator":"jo","version":2,"published_at":"2026-10-08T09:30:00Z","author":"yardmaster","shared":true,"host":"yard.example"}]}"#,
         "AddNote": #"{}"#,
         "Head": #"{"result": 151}"#,
         "Settings": #"{"result": {"blob_max_bytes": "8388608", "files_max": "64", "operator": "jo", "operator_note": "I read diffs, not prose", "operator_style": "show", "shell_cards": "false"}}"#,

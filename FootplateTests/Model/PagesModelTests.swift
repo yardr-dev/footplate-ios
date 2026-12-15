@@ -41,12 +41,13 @@ final class PagesModelTests: XCTestCase {
         home.beads["yd-report"] = publishedPage(firstHTML: oldBytes, latestHTML: latestBytes)
         home.blobs[sha256Hex(oldBytes)] = oldBytes
         home.blobs[sha256Hex(latestBytes)] = latestBytes
-        home.publishedPages = [PageRow(id: "yd-report", originator: "jo")]
+        home.publishedPages = [PageRow(id: "yd-report", originator: "jo", host: "yard.example")]
         let model = PagesModel(followers: { ["": home] })
         let route = PageRoute(yard: "", bead: "yd-report")
         await model.open(route)
         XCTAssertTrue(model.read)
         XCTAssertEqual(model.originator, "jo")
+        XCTAssertEqual(model.host, "yard.example")
         XCTAssertEqual(model.versions.map(\.seq), [1, 3])
         XCTAssertEqual(model.comments.map(\.seq), [2])
         XCTAssertEqual(model.version, 1)

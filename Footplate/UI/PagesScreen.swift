@@ -1,4 +1,5 @@
 import SwiftUI
+import UIKit
 
 struct PagesListView: View {
     @State var model: PagesModel
@@ -50,8 +51,10 @@ struct PageView: View {
     @State var model: PagesModel
     var route: PageRoute
     var openBead: (String) -> Void
+    @Environment(\.openURL) private var openURL
     /// Comments, versions and information, one at a time.
     @State private var sheet: PageSheet?
+    @State private var copied = false
 
     var body: some View {
         Group {
@@ -90,12 +93,34 @@ struct PageView: View {
                     Menu {
                         Button("Versions") { sheet = .versions }
                         Button("Information") { sheet = .information }
+                        if !model.host.isEmpty {
+                            Button("Open in browser") {
+                                if let url = URL(string: "https://\(model.host)/") {
+                                    openURL(url)
+                                }
+                            }
+                            .accessibilityIdentifier("page-open-browser")
+                            Button(copied ? "Copied" : "Copy link") {
+                                UIPasteboard.general.string = "https://\(model.host)/"
+                                copied = true
+                            }
+                            .accessibilityIdentifier("page-copy-link")
+                        }
                     } label: {
-                        Image(systemName: "ellipsis.circle")
+                        if copied {
+                            Label("Copied", systemImage: "checkmark")
+                        } else {
+                            Image(systemName: "ellipsis.circle")
+                        }
                     }
-                    .accessibilityLabel("More")
+                    .accessibilityLabel(copied ? "Copied" : "More")
                     .accessibilityIdentifier("page-menu")
                 }
+            }
+            .task(id: copied) {
+                guard copied else { return }
+                try? await Task.sleep(for: .seconds(2))
+                copied = false
             }
     }
 

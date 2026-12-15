@@ -198,8 +198,9 @@ struct DemoYard: Sendable {
         let publication = BeadNote(seq: 4, kind: "note", author: "yardmaster", at: ago(hour), files: [timetableRef])
         let page = Bead(id: "yd-weekend", title: "Weekend timetable", stage: "page",
                         notes: [publication], pageFrom: "yd-2c5d")
+        let host = ProcessInfo.processInfo.environment["DEMO_PAGE_HOST"] ?? ""
         pages = [PageRow(id: page.id, title: page.title, originator: Self.user, version: 1,
-                         publishedAt: publication.at, author: publication.author)]
+                         publishedAt: publication.at, author: publication.author, host: host)]
         beads = [
             page.id: page,
             "yd-4k2m": Bead(

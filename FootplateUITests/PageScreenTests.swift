@@ -61,6 +61,25 @@ final class PageScreenTests: XCTestCase {
             app.navigationBars["Weekend timetable"].buttons.element(boundBy: 0).tap()
             XCTAssertTrue(app.navigationBars["Pages"].waitForExistence(timeout: 5))
         }
+
+        let hosted = XCUIApplication()
+        hosted.launchEnvironment["DEMO_PAGE_HOST"] = "yard.example"
+        openThePage(hosted)
+        let pageMenu = hosted.buttons["page-menu"]
+        pageMenu.tap()
+        XCTAssertTrue(hosted.buttons["Open in browser"].waitForExistence(timeout: 5))
+        XCTAssertTrue(hosted.buttons["Copy link"].exists)
+        shoot(hosted, "page-menu-host")
+        hosted.buttons["Copy link"].tap()
+        XCTAssertTrue(pageMenu.label.contains("Copied"))
+
+        let unhosted = XCUIApplication()
+        unhosted.launchEnvironment["DEMO_PAGE_HOST"] = ""
+        openThePage(unhosted)
+        unhosted.buttons["page-menu"].tap()
+        XCTAssertTrue(unhosted.buttons["Versions"].waitForExistence(timeout: 5))
+        XCTAssertFalse(unhosted.buttons["Open in browser"].exists)
+        XCTAssertFalse(unhosted.buttons["Copy link"].exists)
     }
 
     /// A pull down on the open sheet, under its bar. It reads the page

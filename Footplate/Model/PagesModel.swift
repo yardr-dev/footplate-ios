@@ -16,6 +16,7 @@ final class PagesModel {
     var draft = ""
     var sending = false
     var commentError: String?
+    var host: String = ""
     private var route: PageRoute?
     private var visit = UUID()
     private var commentVisit = UUID()
@@ -79,6 +80,7 @@ final class PagesModel {
             draft = ""
             commentError = nil
             sending = false
+            host = ""
         }
         self.route = route
         read = false
@@ -99,7 +101,13 @@ final class PagesModel {
             // rows also for a page opened directly from a conversation chip.
             let rows = try await followed.pages()
             guard visit == asked, !Task.isCancelled, followers()[route.yard] === followed else { return }
-            originator = rows.first { $0.id == route.bead }?.originator
+            if let row = rows.first(where: { $0.id == route.bead }) {
+                originator = row.originator
+                host = row.host
+            } else {
+                originator = nil
+                host = ""
+            }
         } catch {
             guard visit == asked, !Task.isCancelled else { return }
             // A failed list must not hide a page already read from Bead.
