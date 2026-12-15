@@ -7,10 +7,15 @@ private final class PageProbeStandIn {
     private let queue = DispatchQueue(label: "FootplateTests.PageProbeStandIn")
     private var tcpSocket: Int32 = -1
     private var udpSocket: Int32 = -1
+    private var dnsSocket: Int32 = -1
     private var tcpSource: DispatchSourceRead?
+    private var dnsSource: DispatchSourceRead?
     private let lock = NSLock()
     private var tcpConnections = 0
     private var udpDatagrams = 0
+    private var dnsQueries = 0
+    private var dnsNames: [String] = []
+    private var dnsProbeName: String?
     private var tcpPaths: [String: Int] = [:]
 
     private(set) var port = 0
@@ -111,18 +116,119 @@ private final class PageProbeStandIn {
         }
 
         tcpSource?.resume()
+
+        dnsSocket = socket(AF_INET, SOCK_DGRAM, IPPROTO_UDP)
+        guard dnsSocket >= 0 else { throw URLError(.cannotCreateFile) }
+        var reuseDNS = 1
+        setsockopt(dnsSocket, SOL_SOCKET, SO_REUSEADDR, &reuseDNS, socklen_t(MemoryLayout<Int>.size))
+        setsockopt(dnsSocket, SOL_SOCKET, SO_REUSEPORT, &reuseDNS, socklen_t(MemoryLayout<Int>.size))
+        var dnsAddress = sockaddr_in()
+        dnsAddress.sin_len = __uint8_t(MemoryLayout<sockaddr_in>.size)
+        dnsAddress.sin_family = sa_family_t(AF_INET)
+        dnsAddress.sin_port = UInt16(5353).bigEndian
+        inet_pton(AF_INET, "0.0.0.0", &dnsAddress.sin_addr)
+        try withUnsafePointer(to: &dnsAddress) { pointer in
+            guard pointer.withMemoryRebound(to: sockaddr.self, capacity: 1, { bind(dnsSocket, $0, socklen_t(MemoryLayout<sockaddr_in>.size)) }) == 0 else {
+                throw URLError(.cannotOpenFile)
+            }
+        }
+        var membership = ip_mreq()
+        inet_pton(AF_INET, "224.0.0.251", &membership.imr_multiaddr)
+        membership.imr_interface.s_addr = INADDR_ANY
+        guard setsockopt(dnsSocket, IPPROTO_IP, IP_ADD_MEMBERSHIP,
+                         &membership, socklen_t(MemoryLayout<ip_mreq>.size)) == 0 else {
+            throw URLError(.cannotOpenFile)
+        }
+        let dnsFlags = fcntl(dnsSocket, F_GETFL)
+        guard dnsFlags >= 0, fcntl(dnsSocket, F_SETFL, dnsFlags | O_NONBLOCK) == 0 else {
+            throw URLError(.cannotOpenFile)
+        }
+        dnsSource = DispatchSource.makeReadSource(fileDescriptor: dnsSocket, queue: queue)
+        dnsSource?.setEventHandler { [weak self] in
+            guard let self else { return }
+            while true {
+                var peer = sockaddr_in()
+                var peerLength = socklen_t(MemoryLayout<sockaddr_in>.size)
+                var packet = [UInt8](repeating: 0, count: 4096)
+                let received = packet.withUnsafeMutableBytes { bytes in
+                    withUnsafeMutablePointer(to: &peer) { peerPointer in
+                        peerPointer.withMemoryRebound(to: sockaddr.self, capacity: 1) { addressPointer in
+                            recvfrom(self.dnsSocket, bytes.baseAddress, bytes.count, 0,
+                                     addressPointer, &peerLength)
+                        }
+                    }
+                }
+                if received <= 0 {
+                    if errno == EAGAIN || errno == EWOULDBLOCK { break }
+                    continue
+                }
+                let names = Self.dnsQuestionNames(Array(packet.prefix(received)))
+                self.lock.lock()
+                for name in names {
+                    self.dnsNames.append(name)
+                    if let dnsProbeName = self.dnsProbeName,
+                       name.lowercased() == dnsProbeName.lowercased() {
+                        self.dnsQueries += 1
+                    }
+                }
+                self.lock.unlock()
+            }
+        }
+        dnsSource?.resume()
+    }
+
+    private static func dnsQuestionNames(_ packet: [UInt8]) -> [String] {
+        guard packet.count >= 12 else { return [] }
+        let questionCount = (Int(packet[4]) << 8) | Int(packet[5])
+        var offset = 12
+        var names: [String] = []
+
+        for _ in 0..<questionCount {
+            var labels: [String] = []
+            var cursor = offset
+            var nameComplete = false
+            while cursor < packet.count {
+                let length = Int(packet[cursor])
+                cursor += 1
+                if length == 0 {
+                    nameComplete = true
+                    break
+                }
+                if length & 0xc0 == 0xc0 {
+                    guard cursor < packet.count else { break }
+                    cursor += 1
+                    nameComplete = true
+                    break
+                }
+                guard length > 0, cursor + length <= packet.count else { break }
+                if let label = String(bytes: packet[cursor..<cursor + length], encoding: .utf8) {
+                    labels.append(label)
+                }
+                cursor += length
+            }
+            guard nameComplete, cursor + 4 <= packet.count else { break }
+            offset = cursor + 4
+            if !labels.isEmpty {
+                names.append(labels.joined(separator: "."))
+            }
+        }
+        return names
     }
 
     deinit {
         tcpSource?.cancel()
+        dnsSource?.cancel()
         if tcpSocket >= 0 { close(tcpSocket) }
         if udpSocket >= 0 { close(udpSocket) }
+        if dnsSocket >= 0 { close(dnsSocket) }
     }
 
     func reset() {
         lock.lock()
         tcpConnections = 0
         udpDatagrams = 0
+        dnsQueries = 0
+        dnsNames.removeAll()
         tcpPaths.removeAll()
         lock.unlock()
     }
@@ -133,7 +239,7 @@ private final class PageProbeStandIn {
         return tcpPaths[path, default: 0]
     }
 
-    func snapshot() -> (tcp: Int, udp: Int) {
+    func snapshot() -> (tcp: Int, udp: Int, dns: Int, names: [String]) {
         if udpSocket >= 0 {
             var buffer = [UInt8](repeating: 0, count: 2048)
             while true {
@@ -148,7 +254,7 @@ private final class PageProbeStandIn {
         }
         lock.lock()
         defer { lock.unlock() }
-        return (tcpConnections, udpDatagrams)
+        return (tcpConnections, udpDatagrams, dnsQueries, dnsNames)
     }
 
     func positiveTCP() async throws {
@@ -175,6 +281,37 @@ private final class PageProbeStandIn {
             }
         }
         guard count == bytes.count else { throw URLError(.cannotWriteToFile) }
+    }
+
+    func positiveDNS(_ name: String) throws {
+        lock.lock()
+        dnsProbeName = name
+        lock.unlock()
+        let sent = socket(AF_INET, SOCK_DGRAM, IPPROTO_UDP)
+        guard sent >= 0 else { throw URLError(.cannotCreateFile) }
+        defer { close(sent) }
+        var address = sockaddr_in()
+        address.sin_len = __uint8_t(MemoryLayout<sockaddr_in>.size)
+        address.sin_family = sa_family_t(AF_INET)
+        address.sin_port = UInt16(5353).bigEndian
+        inet_pton(AF_INET, "224.0.0.251", &address.sin_addr)
+        var packet = [UInt8](repeating: 0, count: 12)
+        packet[5] = 1
+        for label in name.split(separator: ".", omittingEmptySubsequences: false) {
+            packet.append(UInt8(label.utf8.count))
+            packet.append(contentsOf: label.utf8)
+        }
+        packet.append(0)
+        packet.append(contentsOf: [0, 1, 0, 1])
+        let count = packet.withUnsafeBytes { bytes in
+            withUnsafePointer(to: &address) { target in
+                target.withMemoryRebound(to: sockaddr.self, capacity: 1) { sockaddrPointer in
+                    sendto(sent, bytes.baseAddress, bytes.count, 0,
+                           sockaddrPointer, socklen_t(MemoryLayout<sockaddr_in>.size))
+                }
+            }
+        }
+        guard count == packet.count else { throw URLError(.cannotWriteToFile) }
     }
 }
 
@@ -251,14 +388,17 @@ final class PageWebViewTests: XCTestCase {
         let standIn = try PageProbeStandIn()
         try await standIn.positiveTCP()
         try standIn.positiveUDP()
+        let dnsName = "footplate-\(UUID().uuidString.lowercased()).probe.local"
+        try standIn.positiveDNS(dnsName)
         let controlDeadline = ContinuousClock.now + .seconds(2)
         var controls = standIn.snapshot()
-        while ContinuousClock.now < controlDeadline, controls.tcp == 0 || controls.udp == 0 {
+        while ContinuousClock.now < controlDeadline, controls.tcp == 0 || controls.udp == 0 || controls.dns == 0 {
             try await Task.sleep(for: .milliseconds(20))
             controls = standIn.snapshot()
         }
         XCTAssertGreaterThan(controls.tcp, 0, "TCP positive control reached no stand-in")
         XCTAssertGreaterThan(controls.udp, 0, "UDP positive control reached no stand-in")
+        XCTAssertGreaterThan(controls.dns, 0, "The mDNS listener heard no lookup from its own positive control")
         standIn.reset()
 
         let bundle = Bundle(for: PageWebViewTests.self)
@@ -266,7 +406,6 @@ final class PageWebViewTests: XCTestCase {
         var html = try String(contentsOf: resource, encoding: .utf8)
         html = html.replacingOccurrences(of: "__TCP_PORT__", with: String(standIn.port))
         html = html.replacingOccurrences(of: "__UDP_PORT__", with: String(standIn.port))
-        let dnsName = "footplate-\(UUID().uuidString.lowercased()).probe.invalid"
         html = html.replacingOccurrences(of: "__DNS_NAME__", with: dnsName)
 
         let store = try XCTUnwrap(WKContentRuleListStore.default())
@@ -284,7 +423,9 @@ final class PageWebViewTests: XCTestCase {
         configuration.mediaTypesRequiringUserActionForPlayback = .all
         configuration.allowsInlineMediaPlayback = false
         configuration.userContentController.add(rules)
-        let handler = PageSchemeHandler(url: page, html: Data(html.utf8), scriptsAllowed: true)
+        let scriptedPolicy = "sandbox allow-scripts; default-src 'none'; script-src 'unsafe-inline'; connect-src 'none'; frame-src 'none'; child-src 'none'; worker-src 'none'; webrtc 'block'; object-src 'none'; font-src 'none'; media-src 'none'; img-src data:; style-src 'unsafe-inline'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'"
+        let handler = PageSchemeHandler(url: page, html: Data(html.utf8),
+                                        scriptedPolicy: scriptedPolicy)
         configuration.setURLSchemeHandler(handler, forURLScheme: "footplate-page")
 
         let web = WKWebView(frame: .zero, configuration: configuration)
@@ -331,8 +472,10 @@ final class PageWebViewTests: XCTestCase {
         let linkActivationTCP = standIn.tcpCount(for: "/script-click")
         rows["script-click"] = linkActivationTCP == 0 ? "cancelled" : "connected"
         let gatedTCP = counts.tcp - linkActivationTCP
-        print("Page probe iOS=\(UIDevice.current.systemVersion) DNS=\(dnsName) TCP=\(counts.tcp) link-click-TCP=\(linkActivationTCP) UDP=\(counts.udp)")
+        rows["dns"] = counts.dns == 0 ? "blocked" : "sent"
+        print("Page probe iOS=\(UIDevice.current.systemVersion) DNS=\(dnsName) DNS queries=\(counts.dns) DNS names=\(counts.names) TCP=\(counts.tcp) link-click-TCP=\(linkActivationTCP) UDP=\(counts.udp)")
         print("Page probe rows=\(rows)")
+        XCTAssertEqual(counts.dns, 0, "The page looked up its run label over mDNS")
 
         let expected: [String: String] = [
             "runs": "ran",
@@ -352,7 +495,6 @@ final class PageWebViewTests: XCTestCase {
             "service-worker": "refused",
             "form": "blocked",
             "preconnect": "added",
-            "dns": "manual",
             "script-navigation": "cancelled",
             "window": "null",
             "modal": "suppressed",
@@ -383,22 +525,31 @@ final class PageWebViewTests: XCTestCase {
     func testOnlyTheInitialDocumentAndTappedWebLinksAreAllowed() throws {
         let blank = try XCTUnwrap(URL(string: "about:blank"))
         let page = try XCTUnwrap(URL(string: "footplate-page://abc123/"))
-        XCTAssertEqual(navigate(url: page, linkActivated: false, first: true, pageURL: page), .allow)
-        XCTAssertEqual(navigate(url: page, linkActivated: false, first: false, pageURL: page), .cancel)
-        XCTAssertEqual(navigate(url: page, linkActivated: true, first: true, pageURL: page), .cancel)
-        XCTAssertEqual(navigate(url: blank, linkActivated: false, first: false), .cancel)
-        XCTAssertEqual(navigate(url: blank, linkActivated: true, first: true), .cancel)
+        var firstLoad = true
+        XCTAssertEqual(navigate(url: page, linkActivated: false, first: &firstLoad, pageURL: page), .allow)
+        XCTAssertFalse(firstLoad, "The initial allowance is consumed as soon as the page URL is accepted")
+        XCTAssertEqual(navigate(url: page, linkActivated: false, first: &firstLoad, pageURL: page), .cancel)
+        XCTAssertEqual(navigate(url: page, linkActivated: true, first: &firstLoad, pageURL: page), .cancel)
+        var notFirst = false
+        XCTAssertEqual(navigate(url: blank, linkActivated: false, first: &notFirst, pageURL: page), .cancel)
+        var unusedFirst = true
+        XCTAssertEqual(navigate(url: blank, linkActivated: true, first: &unusedFirst, pageURL: page), .cancel)
         for address in ["https://example.invalid/path", "http://example.invalid/path"] {
             let url = try XCTUnwrap(URL(string: address))
-            XCTAssertEqual(navigate(url: url, linkActivated: true, first: false, pageURL: page), .browse(url))
-            XCTAssertEqual(navigate(url: url, linkActivated: false, first: false, pageURL: page), .cancel)
-            XCTAssertEqual(navigate(url: url, linkActivated: false, first: true, pageURL: page), .cancel)
+            var tapped = false
+            XCTAssertEqual(navigate(url: url, linkActivated: true, first: &tapped, pageURL: page), .browse(url))
+            var notTapped = false
+            XCTAssertEqual(navigate(url: url, linkActivated: false, first: &notTapped, pageURL: page), .cancel)
+            var redirect = true
+            XCTAssertEqual(navigate(url: url, linkActivated: false, first: &redirect, pageURL: page), .cancel)
+            XCTAssertTrue(redirect, "A refused redirect does not consume the initial-load allowance")
         }
         for address in ["file:///tmp/a", "data:text/html,body", "javascript:0", "tel:01234",
                         "yardr:page", "about:blank#fragment", "https:path"] {
             let url = try XCTUnwrap(URL(string: address))
             for activated in [false, true] {
-                XCTAssertEqual(navigate(url: url, linkActivated: activated, first: true), .cancel, address)
+                var first = true
+                XCTAssertEqual(navigate(url: url, linkActivated: activated, first: &first), .cancel, address)
             }
         }
     }
@@ -427,6 +578,9 @@ final class PageWebViewTests: XCTestCase {
         XCTAssertEqual(response.value(forHTTPHeaderField: "Referrer-Policy"), "no-referrer")
         XCTAssertEqual(response.value(forHTTPHeaderField: "X-Content-Type-Options"), "nosniff")
         XCTAssertEqual(response.value(forHTTPHeaderField: "Cache-Control"), "no-store")
+        let scripted = "sandbox allow-scripts; default-src 'none'; script-src 'unsafe-inline'; connect-src 'none'; frame-src 'none'; child-src 'none'; worker-src 'none'; webrtc 'block'; object-src 'none'; font-src 'none'; media-src 'none'; img-src data:; style-src 'unsafe-inline'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'"
+        let running = pageResponse(for: page, scriptedPolicy: scripted)
+        XCTAssertEqual(running.value(forHTTPHeaderField: "Content-Security-Policy"), scripted)
     }
 
     func testPageKeyVectors() {

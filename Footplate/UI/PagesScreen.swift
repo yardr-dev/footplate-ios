@@ -78,7 +78,8 @@ struct PageView: View {
 
     private func full(_ page: Bead, _ html: BlobRef) -> some View {
         PageHTML(file: html, origin: model.pageOrigin(on: route),
-                 name: model.pageName(on: route), bead: route.bead, fill: true) { await model.readHTML(html, on: route) }
+                 name: model.pageName(on: route), bead: route.bead,
+                 scriptedPolicy: page.scriptedPolicy, fill: true) { await model.readHTML(html, on: route) }
             .id([route.yard, route.bead, html.hash])
             .accessibilityIdentifier("page-html")
             .ignoresSafeArea(edges: .bottom)

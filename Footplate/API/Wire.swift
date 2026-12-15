@@ -660,6 +660,7 @@ struct Bead: Equatable, Sendable {
     var labels: [String] = []
     var notes: [BeadNote] = []
     var asks: [BeadAsk] = []
+    var scriptedPolicy: String = ""
     /// `open` or `closed`. A yard that does not say (yardr-zkec) leaves it
     /// empty, and an empty one is an open bead.
     var status: String = ""
@@ -1367,7 +1368,12 @@ extension PageRow: Codable {
 }
 
 extension Bead: Codable {
-    enum CodingKeys: String, CodingKey { case id, title, body, stage, labels, notes, asks, status; case pageFrom = "page_from" }
+    enum CodingKeys: String, CodingKey {
+        case id, title, body, stage, labels, notes, asks, status
+        case pageFrom = "page_from"
+        case scriptedPolicy = "scripted_policy"
+        case scriptedPolicyCamel = "scriptedPolicy"
+    }
     init(from decoder: Decoder) throws {
         let box = try decoder.container(keyedBy: CodingKeys.self)
         id = box.string(.id)
@@ -1377,8 +1383,25 @@ extension Bead: Codable {
         labels = box.list(.labels, of: String.self)
         notes = box.list(.notes, of: BeadNote.self)
         asks = box.list(.asks, of: BeadAsk.self)
+        scriptedPolicy = box.string(.scriptedPolicy)
+        if scriptedPolicy.isEmpty {
+            scriptedPolicy = box.string(.scriptedPolicyCamel)
+        }
         status = box.string(.status)
         pageFrom = box.string(.pageFrom)
+    }
+    func encode(to encoder: Encoder) throws {
+        var box = encoder.container(keyedBy: CodingKeys.self)
+        try box.encode(id, forKey: .id)
+        try box.encode(title, forKey: .title)
+        try box.encode(body, forKey: .body)
+        try box.encode(stage, forKey: .stage)
+        try box.encode(labels, forKey: .labels)
+        try box.encode(notes, forKey: .notes)
+        try box.encode(asks, forKey: .asks)
+        try box.encode(scriptedPolicy, forKey: .scriptedPolicy)
+        try box.encode(status, forKey: .status)
+        try box.encode(pageFrom, forKey: .pageFrom)
     }
 }
 

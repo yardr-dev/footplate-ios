@@ -8,8 +8,11 @@ enum PageNavigation: Equatable {
     case cancel
 }
 
-func navigate(url: URL, linkActivated: Bool, first: Bool, pageURL: URL? = nil) -> PageNavigation {
-    if let pageURL, first, !linkActivated, url == pageURL { return .allow }
+func navigate(url: URL, linkActivated: Bool, first: inout Bool, pageURL: URL? = nil) -> PageNavigation {
+    if let pageURL, first, !linkActivated, url == pageURL {
+        first = false
+        return .allow
+    }
     guard linkActivated, let scheme = url.scheme?.lowercased(), scheme == "http" || scheme == "https",
           let host = url.host, !host.isEmpty else { return .cancel }
     return .browse(url)
@@ -33,13 +36,8 @@ let pageResponseHeaders = [
     "Cache-Control": "no-store",
 ]
 
-func pageResponse(for url: URL, scriptsAllowed: Bool = false) -> HTTPURLResponse {
-    let policy = scriptsAllowed
-        ? pageHeaderPolicy
-            .replacingOccurrences(of: "sandbox allow-top-navigation-by-user-activation",
-                                  with: "sandbox allow-scripts allow-top-navigation-by-user-activation")
-            .replacingOccurrences(of: "script-src 'none'", with: "script-src 'unsafe-inline'")
-        : pageHeaderPolicy
+func pageResponse(for url: URL, scriptedPolicy: String = "") -> HTTPURLResponse {
+    let policy = scriptedPolicy.isEmpty ? pageHeaderPolicy : scriptedPolicy
     var headers = pageResponseHeaders
     headers["Content-Security-Policy"] = policy
     return HTTPURLResponse(
@@ -70,12 +68,12 @@ func pageURL(origin: String, name: String, bead: String) -> URL {
 final class PageSchemeHandler: NSObject, WKURLSchemeHandler {
     let url: URL
     let html: Data
-    let scriptsAllowed: Bool
+    let scriptedPolicy: String
 
-    init(url: URL, html: Data, scriptsAllowed: Bool = false) {
+    init(url: URL, html: Data, scriptedPolicy: String = "") {
         self.url = url
         self.html = html
-        self.scriptsAllowed = scriptsAllowed
+        self.scriptedPolicy = scriptedPolicy
     }
 
     func webView(_ webView: WKWebView, start urlSchemeTask: WKURLSchemeTask) {
@@ -84,7 +82,7 @@ final class PageSchemeHandler: NSObject, WKURLSchemeHandler {
             urlSchemeTask.didFailWithError(URLError(.unsupportedURL))
             return
         }
-        urlSchemeTask.didReceive(pageResponse(for: url, scriptsAllowed: scriptsAllowed))
+        urlSchemeTask.didReceive(pageResponse(for: url, scriptedPolicy: scriptedPolicy))
         urlSchemeTask.didReceive(html)
         urlSchemeTask.didFinish()
     }
@@ -97,6 +95,7 @@ struct PageHTML: View {
     var origin: String = ""
     var name: String = ""
     var bead: String = ""
+    var scriptedPolicy: String = ""
     /// The page fills the screen under the bar. A caller that leaves this
     /// false keeps the fixed height.
     var fill: Bool = false
@@ -110,12 +109,14 @@ struct PageHTML: View {
             if let content {
                 if fill {
                     PageWebView(html: content.html, rules: content.rules,
-                                pageURL: pageURL(origin: origin, name: name, bead: bead))
+                                pageURL: pageURL(origin: origin, name: name, bead: bead),
+                                scriptedPolicy: scriptedPolicy)
                         .frame(maxWidth: .infinity, maxHeight: .infinity)
                         .clipped()
                 } else {
                     PageWebView(html: content.html, rules: content.rules,
-                                pageURL: pageURL(origin: origin, name: name, bead: bead))
+                                pageURL: pageURL(origin: origin, name: name, bead: bead),
+                                scriptedPolicy: scriptedPolicy)
                         .frame(maxWidth: .infinity)
                         .frame(height: 400)
                         .clipped()
@@ -154,13 +155,17 @@ struct PageWebView: View {
     let html: String
     let rules: WKContentRuleList
     let pageURL: URL
+    let scriptedPolicy: String
     @State private var terminated = false
     @State private var reloadID = UUID()
+    @State private var link: URL?
+    @Environment(\.openURL) private var openURL
 
     var body: some View {
         ZStack {
             PageKitView(html: html, rules: rules, pageURL: pageURL,
-                        reloadID: reloadID, terminated: $terminated)
+                        reloadID: reloadID, scriptedPolicy: scriptedPolicy,
+                        terminated: $terminated, link: $link)
             if terminated {
                 VStack(spacing: 12) {
                     Text("This page stopped.")
@@ -173,6 +178,20 @@ struct PageWebView: View {
                 .background(.regularMaterial)
             }
         }
+        .confirmationDialog(
+            link?.host.flatMap { $0.isEmpty ? nil : $0 } ?? "Open link",
+            isPresented: Binding(get: { link != nil }, set: { if !$0 { link = nil } })
+        ) {
+            Button("Open") {
+                if let link { openURL(link) }
+                link = nil
+            }
+            Button("Cancel", role: .cancel) { link = nil }
+        } message: {
+            if let link {
+                Text(link.absoluteString)
+            }
+        }
     }
 }
 
@@ -181,23 +200,27 @@ private struct PageKitView: UIViewRepresentable {
     let rules: WKContentRuleList
     let pageURL: URL
     let reloadID: UUID
+    let scriptedPolicy: String
     @Binding var terminated: Bool
+    @Binding var link: URL?
     @Environment(\.openURL) private var openURL
 
     func makeCoordinator() -> Coordinator {
-        Coordinator(openURL: openURL, pageURL: pageURL, reloadID: reloadID, terminated: $terminated)
+        Coordinator(openURL: openURL, pageURL: pageURL, reloadID: reloadID,
+                    terminated: $terminated, link: $link)
     }
 
     func makeUIView(context: Context) -> WKWebView {
         let configuration = WKWebViewConfiguration()
-        configuration.defaultWebpagePreferences.allowsContentJavaScript = false
+        configuration.defaultWebpagePreferences.allowsContentJavaScript = !scriptedPolicy.isEmpty
         configuration.preferences.javaScriptCanOpenWindowsAutomatically = false
         configuration.websiteDataStore = .nonPersistent()
         configuration.dataDetectorTypes = []
         configuration.mediaTypesRequiringUserActionForPlayback = .all
         configuration.allowsInlineMediaPlayback = false
         configuration.userContentController.add(rules)
-        let handler = PageSchemeHandler(url: pageURL, html: Data(html.utf8))
+        let handler = PageSchemeHandler(url: pageURL, html: Data(html.utf8),
+                                        scriptedPolicy: scriptedPolicy)
         context.coordinator.handler = handler
         configuration.setURLSchemeHandler(handler, forURLScheme: "footplate-page")
 
@@ -231,26 +254,34 @@ private struct PageKitView: UIViewRepresentable {
         var reloadID: UUID
         var first = true
         @Binding var terminated: Bool
+        @Binding var link: URL?
 
-        init(openURL: OpenURLAction, pageURL: URL, reloadID: UUID, terminated: Binding<Bool>) {
+        init(openURL: OpenURLAction, pageURL: URL, reloadID: UUID,
+             terminated: Binding<Bool>, link: Binding<URL?>) {
             self.openURL = openURL
             self.pageURL = pageURL
             self.reloadID = reloadID
             self._terminated = terminated
+            self._link = link
         }
 
         func webView(_ webView: WKWebView, decidePolicyFor action: WKNavigationAction) async -> WKNavigationActionPolicy {
             guard let url = action.request.url else { return .cancel }
-            switch navigate(
+            let mainFrameTarget = action.targetFrame == nil || action.targetFrame?.isMainFrame == true
+            let isFirstMainFrameLoad = first && mainFrameTarget
+            var firstForNavigation = isFirstMainFrameLoad
+            let navigation = navigate(
                 url: url,
                 linkActivated: action.sourceFrame.isMainFrame && action.navigationType == .linkActivated,
-                first: first && (action.targetFrame == nil || action.targetFrame?.isMainFrame == true),
+                first: &firstForNavigation,
                 pageURL: pageURL
-            ) {
+            )
+            if isFirstMainFrameLoad { first = firstForNavigation }
+            switch navigation {
             case .allow:
                 return .allow
             case .browse(let url):
-                openURL(url)
+                link = url
                 return .cancel
             case .cancel:
                 return .cancel

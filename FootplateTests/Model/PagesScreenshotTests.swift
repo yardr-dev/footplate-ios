@@ -38,8 +38,11 @@ final class PagesScreenshotTests: XCTestCase {
         </body>
         </html>
         """.utf8)
+        let scriptedPolicy = "sandbox allow-scripts; default-src 'none'; script-src 'unsafe-inline'; connect-src 'none'; frame-src 'none'; child-src 'none'; worker-src 'none'; webrtc 'block'; object-src 'none'; font-src 'none'; media-src 'none'; img-src data:; style-src 'unsafe-inline'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'"
         let home = FakeFollowed()
-        home.beads["yd-report"] = publishedPage(latestHTML: untrustedHTML)
+        var runningPage = publishedPage(latestHTML: untrustedHTML)
+        runningPage.scriptedPolicy = scriptedPolicy
+        home.beads["yd-report"] = runningPage
         home.blobs[sha256Hex(untrustedHTML)] = untrustedHTML
         home.publishedPages = [
             PageRow(id: "yd-report", title: "Weekly summary", originator: "jo", version: 2,
@@ -77,20 +80,24 @@ final class PagesScreenshotTests: XCTestCase {
                     PageView(model: PagesModel(followers: { ["": home] }), route: PageRoute(yard: "", bead: "yd-report"), openBead: { _ in })
                 },
                 scene: scene, size: CGSize(width: 402, height: 874), style: style,
-                to: dir.appendingPathComponent("page-inert-\(word).png")
+                to: dir.appendingPathComponent("page-running-\(word).png")
             ) { root in
                 let web = try await self.loadedPage(in: root)
-                XCTAssertFalse(web.configuration.defaultWebpagePreferences.allowsContentJavaScript)
-                XCTAssertTrue(web.configuration.userContentController.userScripts.isEmpty)
+                XCTAssertTrue(web.configuration.defaultWebpagePreferences.allowsContentJavaScript)
+                XCTAssertEqual(web.configuration.userContentController.userScripts.count, 0)
                 XCTAssertFalse(web.configuration.websiteDataStore.isPersistent)
                 XCTAssertEqual(web.url?.scheme, "footplate-page")
+                let ran = try await web.evaluateJavaScript("document.body.innerText.includes('SCRIPT RAN')")
+                XCTAssertEqual(ran as? Bool, true)
                 try await self.captureWebContent(web, withInlineImage: true)
             }
             // The full-screen page has no pull of its own, so a sheet over it
             // reads the page again when it opens and on a pull. A read that
             // fails leaves the page, its words and a half-written comment, and
             // says why.
-            home.beads["yd-report"] = publishedPage(latestHTML: untrustedHTML)
+            var commentsPage = publishedPage(latestHTML: untrustedHTML)
+            commentsPage.scriptedPolicy = scriptedPolicy
+            home.beads["yd-report"] = commentsPage
             let sheetModel = PagesModel(followers: { ["": home] })
             try await renderScreenshot(
                 NavigationStack {

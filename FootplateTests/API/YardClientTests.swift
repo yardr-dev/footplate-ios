@@ -51,6 +51,11 @@ final class YardClientTests: XCTestCase {
                 let bead = try JSONDecoder().decode(Bead.self, from: Data(#"{"page_from":"yd-source"}"#.utf8))
                 XCTAssertEqual(bead.pageFrom, "yd-source")
                 XCTAssertEqual(Bead().pageFrom, "")
+                let scripted = #"{"scripted_policy":"sandbox allow-scripts; default-src 'none'"}"#
+                let withPolicy = try JSONDecoder().decode(Bead.self, from: Data(scripted.utf8))
+                XCTAssertEqual(withPolicy.scriptedPolicy, "sandbox allow-scripts; default-src 'none'")
+                let camel = try JSONDecoder().decode(Bead.self, from: Data(#"{"scriptedPolicy":"sandbox allow-scripts"}"#.utf8))
+                XCTAssertEqual(camel.scriptedPolicy, "sandbox allow-scripts")
             }),
             ("AddNote", #"{"bead":"yd-report","text":"Keep the night run.","actor":"jo"}"#, {
                 try await laptop.addNote(bead: "yd-report", text: "Keep the night run.", actor: "jo")
