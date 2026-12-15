@@ -1664,6 +1664,8 @@ final class FakeFollowed: Followed {
             for observer in observers.values { observer(state) }
         }
     }
+    var origin: String = ""
+    var name: String = ""
 
     private var observers: [UUID: @MainActor (YardState) -> Void] = [:]
     var observerCount: Int { observers.count }

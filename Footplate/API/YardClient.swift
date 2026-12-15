@@ -12,6 +12,7 @@ import Synchronization
 
 final class YardClient: Sendable {
     private let edge: Edge
+    var origin: String { edge.origin }
     private let device: String
     /// The edge's session; empty for a yard of its own, and no
     /// `X-Edge-Token` is sent then.

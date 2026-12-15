@@ -1,5 +1,6 @@
 import SwiftUI
 import WebKit
+import CryptoKit
 
 enum PageNavigation: Equatable {
     case allow
@@ -7,40 +8,85 @@ enum PageNavigation: Equatable {
     case cancel
 }
 
-func navigate(url: URL, linkActivated: Bool, first: Bool) -> PageNavigation {
-    if first, !linkActivated, url.absoluteString == "about:blank" { return .allow }
+func navigate(url: URL, linkActivated: Bool, first: Bool, pageURL: URL? = nil) -> PageNavigation {
+    if let pageURL, first, !linkActivated, url == pageURL { return .allow }
     guard linkActivated, let scheme = url.scheme?.lowercased(), scheme == "http" || scheme == "https",
           let host = url.host, !host.isEmpty else { return .cancel }
     return .browse(url)
 }
 
 let pageContentRules = """
-[{"trigger":{"url-filter":".*"},"action":{"type":"block"}},{"trigger":{"url-filter":"^data:"},"action":{"type":"ignore-previous-rules"}}]
+[{"trigger":{"url-filter":".*"},"action":{"type":"block"}},{"trigger":{"url-filter":"^data:"},"action":{"type":"ignore-previous-rules"}},{"trigger":{"url-filter":"^footplate-page:"},"action":{"type":"ignore-previous-rules"}}]
 """
 
 // The yard's pagePolicy and Android's PAGE_POLICY. The sandbox and
 // frame-ancestors directives are unavailable in a meta policy.
 let pagePolicy = "default-src 'none'; script-src 'none'; connect-src 'none'; frame-src 'none'; child-src 'none'; object-src 'none'; font-src 'none'; media-src 'none'; img-src data:; style-src 'unsafe-inline'; base-uri 'none'; form-action 'none'"
+let pageHeaderPolicy = "sandbox allow-top-navigation-by-user-activation; " + pagePolicy + "; frame-ancestors 'none'"
+let pageResponseHeaders = [
+    "Content-Type": "text/html; charset=utf-8",
+    "Content-Security-Policy": pageHeaderPolicy,
+    "Connection-Allowlist": "(response-origin)",
+    "Cross-Origin-Resource-Policy": "same-origin",
+    "Referrer-Policy": "no-referrer",
+    "X-Content-Type-Options": "nosniff",
+    "Cache-Control": "no-store",
+]
 
-// Recognize a head only within a well-formed opening prefix. A later
-// match could be inside an attribute, a comment or the document body.
-private let htmlSpace = #"[\t\n\f\r ]"#
-private let htmlGap = #"(?:\#(htmlSpace)++|<!--[^>]*?-->)*+"#
-private let htmlAttributeValue = #"(?:"[^"]*+"|'[^']*+'|[^\t\n\f\r "'=<>`]+)"#
-private let htmlAttributes = #"(?:\#(htmlSpace)++[a-zA-Z_:][a-zA-Z0-9_.:-]*+(?:\#(htmlSpace)*+=\#(htmlSpace)*+\#(htmlAttributeValue))?)*+\#(htmlSpace)*/?>"#
+func pageResponse(for url: URL) -> HTTPURLResponse {
+    HTTPURLResponse(
+        url: url,
+        statusCode: 200,
+        httpVersion: "HTTP/1.1",
+        headerFields: pageResponseHeaders
+    )!
+}
 
-func withPolicy(_ html: String) -> String {
-    let meta = #"<meta http-equiv="Content-Security-Policy" content="\#(pagePolicy)">"#
-    let prefix = #"\A\uFEFF?\#(htmlGap)(?:<!doctype\#(htmlSpace)+html\#(htmlSpace)*>\#(htmlGap))?(?:<html\#(htmlAttributes)\#(htmlGap))?"#
-    if let head = html.range(of: prefix + "<head" + htmlAttributes, options: [.regularExpression, .caseInsensitive]) {
-        return String(html[..<head.upperBound]) + meta + html[head.upperBound...]
+private func pageLength(_ value: String) -> Data {
+    var length = UInt32(value.utf8.count).bigEndian
+    return withUnsafeBytes(of: &length) { Data($0) } + Data(value.utf8)
+}
+
+func pageKey(origin: String, name: String, bead: String) -> String {
+    var bytes = Data()
+    bytes.append(pageLength(origin))
+    bytes.append(pageLength(name))
+    bytes.append(pageLength(bead))
+    return SHA256.hash(data: bytes).prefix(16).map { String(format: "%02x", $0) }.joined()
+}
+
+func pageURL(origin: String, name: String, bead: String) -> URL {
+    URL(string: "footplate-page://" + pageKey(origin: origin, name: name, bead: bead) + "/")!
+}
+
+private final class PageSchemeHandler: NSObject, WKURLSchemeHandler {
+    let url: URL
+    let html: Data
+
+    init(url: URL, html: Data) {
+        self.url = url
+        self.html = html
     }
-    let at = html.range(of: prefix, options: [.regularExpression, .caseInsensitive])?.upperBound ?? html.startIndex
-    return String(html[..<at]) + "<head>" + meta + "</head>" + html[at...]
+
+    func webView(_ webView: WKWebView, start urlSchemeTask: WKURLSchemeTask) {
+        guard urlSchemeTask.request.url == url,
+              urlSchemeTask.request.httpMethod == nil || urlSchemeTask.request.httpMethod == "GET" else {
+            urlSchemeTask.didFailWithError(URLError(.unsupportedURL))
+            return
+        }
+        urlSchemeTask.didReceive(pageResponse(for: url))
+        urlSchemeTask.didReceive(html)
+        urlSchemeTask.didFinish()
+    }
+
+    func webView(_ webView: WKWebView, stop urlSchemeTask: WKURLSchemeTask) {}
 }
 
 struct PageHTML: View {
     let file: BlobRef
+    var origin: String = ""
+    var name: String = ""
+    var bead: String = ""
     /// The page fills the screen under the bar. A caller that leaves this
     /// false keeps the fixed height.
     var fill: Bool = false
@@ -53,11 +99,13 @@ struct PageHTML: View {
         Group {
             if let content {
                 if fill {
-                    PageWebView(html: content.html, rules: content.rules)
+                    PageWebView(html: content.html, rules: content.rules,
+                                pageURL: pageURL(origin: origin, name: name, bead: bead))
                         .frame(maxWidth: .infinity, maxHeight: .infinity)
                         .clipped()
                 } else {
-                    PageWebView(html: content.html, rules: content.rules)
+                    PageWebView(html: content.html, rules: content.rules,
+                                pageURL: pageURL(origin: origin, name: name, bead: bead))
                         .frame(maxWidth: .infinity)
                         .frame(height: 400)
                         .clipped()
@@ -92,13 +140,42 @@ struct PageHTML: View {
     }
 }
 
-private struct PageWebView: UIViewRepresentable {
+struct PageWebView: View {
     let html: String
     let rules: WKContentRuleList
+    let pageURL: URL
+    @State private var terminated = false
+    @State private var reloadID = UUID()
+
+    var body: some View {
+        ZStack {
+            PageKitView(html: html, rules: rules, pageURL: pageURL,
+                        reloadID: reloadID, terminated: $terminated)
+            if terminated {
+                VStack(spacing: 12) {
+                    Text("This page stopped.")
+                    Button("Reload") {
+                        terminated = false
+                        reloadID = UUID()
+                    }
+                }
+                .padding(20)
+                .background(.regularMaterial)
+            }
+        }
+    }
+}
+
+private struct PageKitView: UIViewRepresentable {
+    let html: String
+    let rules: WKContentRuleList
+    let pageURL: URL
+    let reloadID: UUID
+    @Binding var terminated: Bool
     @Environment(\.openURL) private var openURL
 
     func makeCoordinator() -> Coordinator {
-        Coordinator(openURL: openURL)
+        Coordinator(openURL: openURL, pageURL: pageURL, reloadID: reloadID, terminated: $terminated)
     }
 
     func makeUIView(context: Context) -> WKWebView {
@@ -110,17 +187,25 @@ private struct PageWebView: UIViewRepresentable {
         configuration.mediaTypesRequiringUserActionForPlayback = .all
         configuration.allowsInlineMediaPlayback = false
         configuration.userContentController.add(rules)
+        let handler = PageSchemeHandler(url: pageURL, html: Data(html.utf8))
+        context.coordinator.handler = handler
+        configuration.setURLSchemeHandler(handler, forURLScheme: "footplate-page")
 
         let view = WKWebView(frame: .zero, configuration: configuration)
         view.allowsLinkPreview = false
         view.navigationDelegate = context.coordinator
         view.uiDelegate = context.coordinator
-        view.loadHTMLString(withPolicy(html), baseURL: nil)
+        view.load(URLRequest(url: pageURL))
         return view
     }
 
     func updateUIView(_ view: WKWebView, context: Context) {
         context.coordinator.openURL = openURL
+        if context.coordinator.reloadID != reloadID {
+            context.coordinator.reloadID = reloadID
+            context.coordinator.first = true
+            view.load(URLRequest(url: pageURL))
+        }
     }
 
     static func dismantleUIView(_ view: WKWebView, coordinator: Coordinator) {
@@ -131,10 +216,17 @@ private struct PageWebView: UIViewRepresentable {
 
     final class Coordinator: NSObject, WKNavigationDelegate, WKUIDelegate {
         var openURL: OpenURLAction
-        private var first = true
+        var handler: PageSchemeHandler?
+        let pageURL: URL
+        var reloadID: UUID
+        var first = true
+        @Binding var terminated: Bool
 
-        init(openURL: OpenURLAction) {
+        init(openURL: OpenURLAction, pageURL: URL, reloadID: UUID, terminated: Binding<Bool>) {
             self.openURL = openURL
+            self.pageURL = pageURL
+            self.reloadID = reloadID
+            self._terminated = terminated
         }
 
         func webView(_ webView: WKWebView, decidePolicyFor action: WKNavigationAction) async -> WKNavigationActionPolicy {
@@ -142,10 +234,10 @@ private struct PageWebView: UIViewRepresentable {
             switch navigate(
                 url: url,
                 linkActivated: action.sourceFrame.isMainFrame && action.navigationType == .linkActivated,
-                first: first && action.targetFrame?.isMainFrame == true
+                first: first && (action.targetFrame == nil || action.targetFrame?.isMainFrame == true),
+                pageURL: pageURL
             ) {
             case .allow:
-                first = false
                 return .allow
             case .browse(let url):
                 openURL(url)
@@ -158,6 +250,14 @@ private struct PageWebView: UIViewRepresentable {
         func webView(_ webView: WKWebView, createWebViewWith configuration: WKWebViewConfiguration,
                      for navigationAction: WKNavigationAction, windowFeatures: WKWindowFeatures) -> WKWebView? {
             nil
+        }
+
+        func webView(_ webView: WKWebView, didFinish navigation: WKNavigation!) {
+            first = false
+        }
+
+        func webViewWebContentProcessDidTerminate(_ webView: WKWebView) {
+            terminated = true
         }
     }
 }

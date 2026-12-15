@@ -535,6 +535,8 @@ final class Follower {
 
 extension Follower: Followed {
     var sealed: Bool { client.sealed }
+    var origin: String { client.origin }
+    var name: String { client.name }
 
     /// The user every call is made as: what `/user/me` answered.
     private func me() throws -> String {

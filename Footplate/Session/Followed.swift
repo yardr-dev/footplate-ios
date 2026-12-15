@@ -8,6 +8,8 @@ import Foundation
 @MainActor
 protocol Followed: AnyObject {
     var state: YardState { get }
+    var origin: String { get }
+    var name: String { get }
 
     /// Whether its calls are sealed inside the yard's channel: the door an
     /// approval crosses.

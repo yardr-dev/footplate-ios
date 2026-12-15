@@ -131,6 +131,14 @@ final class PagesModel {
         return String(validating: bytes, as: UTF8.self)
     }
 
+    func pageOrigin(on route: PageRoute) -> String {
+        followers()[route.yard]?.origin ?? ""
+    }
+
+    func pageName(on route: PageRoute) -> String {
+        followers()[route.yard]?.name ?? route.yard
+    }
+
     func comment() async {
         guard canSend, let route, let followed = followers()[route.yard] else { return }
         let text = draft
