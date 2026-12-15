@@ -1,9 +1,385 @@
 @testable import Footplate
+import Darwin
 import WebKit
 import XCTest
 
+private final class PageProbeStandIn {
+    private let queue = DispatchQueue(label: "FootplateTests.PageProbeStandIn")
+    private var tcpSocket: Int32 = -1
+    private var udpSocket: Int32 = -1
+    private var tcpSource: DispatchSourceRead?
+    private let lock = NSLock()
+    private var tcpConnections = 0
+    private var udpDatagrams = 0
+    private var tcpPaths: [String: Int] = [:]
+
+    private(set) var port = 0
+
+    init() throws {
+        tcpSocket = socket(AF_INET, SOCK_STREAM, IPPROTO_TCP)
+        guard tcpSocket >= 0 else { throw URLError(.cannotCreateFile) }
+        var reuse = 1
+        setsockopt(tcpSocket, SOL_SOCKET, SO_REUSEADDR, &reuse, socklen_t(MemoryLayout<Int>.size))
+
+        var tcpAddress = sockaddr_in()
+        tcpAddress.sin_len = __uint8_t(MemoryLayout<sockaddr_in>.size)
+        tcpAddress.sin_family = sa_family_t(AF_INET)
+        tcpAddress.sin_port = 0
+        inet_pton(AF_INET, "127.0.0.1", &tcpAddress.sin_addr)
+        try withUnsafePointer(to: &tcpAddress) { pointer in
+            guard pointer.withMemoryRebound(to: sockaddr.self, capacity: 1, { bind(tcpSocket, $0, socklen_t(MemoryLayout<sockaddr_in>.size)) }) == 0 else {
+                throw URLError(.cannotOpenFile)
+            }
+        }
+        var addressLength = socklen_t(MemoryLayout<sockaddr_in>.size)
+        var bound = sockaddr_in()
+        try withUnsafeMutablePointer(to: &bound) { pointer in
+            guard pointer.withMemoryRebound(to: sockaddr.self, capacity: 1, { getsockname(tcpSocket, $0, &addressLength) }) == 0 else {
+                throw URLError(.cannotOpenFile)
+            }
+        }
+        port = Int(UInt16(bigEndian: bound.sin_port))
+        guard listen(tcpSocket, 32) == 0 else { throw URLError(.badServerResponse) }
+        let tcpFlags = fcntl(tcpSocket, F_GETFL)
+        guard tcpFlags >= 0, fcntl(tcpSocket, F_SETFL, tcpFlags | O_NONBLOCK) == 0 else {
+            throw URLError(.cannotOpenFile)
+        }
+
+        udpSocket = socket(AF_INET, SOCK_DGRAM, IPPROTO_UDP)
+        guard udpSocket >= 0 else { throw URLError(.cannotCreateFile) }
+        _ = fcntl(udpSocket, F_SETFL, O_NONBLOCK)
+        var udpAddress = sockaddr_in()
+        udpAddress.sin_len = __uint8_t(MemoryLayout<sockaddr_in>.size)
+        udpAddress.sin_family = sa_family_t(AF_INET)
+        udpAddress.sin_port = UInt16(port).bigEndian
+        inet_pton(AF_INET, "127.0.0.1", &udpAddress.sin_addr)
+        try withUnsafePointer(to: &udpAddress) { pointer in
+            guard pointer.withMemoryRebound(to: sockaddr.self, capacity: 1, { bind(udpSocket, $0, socklen_t(MemoryLayout<sockaddr_in>.size)) }) == 0 else {
+                throw URLError(.cannotOpenFile)
+            }
+        }
+
+        tcpSource = DispatchSource.makeReadSource(fileDescriptor: tcpSocket, queue: queue)
+        tcpSource?.setEventHandler { [weak self] in
+            guard let self else { return }
+            while true {
+                var peer = sockaddr_in()
+                var peerLength = socklen_t(MemoryLayout<sockaddr_in>.size)
+                let accepted = withUnsafeMutablePointer(to: &peer) { pointer in
+                    pointer.withMemoryRebound(to: sockaddr.self, capacity: 1) {
+                        accept(self.tcpSocket, $0, &peerLength)
+                    }
+                }
+                if accepted < 0 {
+                    if errno == EAGAIN || errno == EWOULDBLOCK { break }
+                    continue
+                }
+                var one = 1
+                setsockopt(accepted, SOL_SOCKET, SO_NOSIGPIPE, &one, socklen_t(MemoryLayout<Int>.size))
+                let acceptedFlags = fcntl(accepted, F_GETFL)
+                if acceptedFlags >= 0 {
+                    _ = fcntl(accepted, F_SETFL, acceptedFlags & ~O_NONBLOCK)
+                }
+                var receiveTimeout = timeval(tv_sec: 1, tv_usec: 0)
+                setsockopt(accepted, SOL_SOCKET, SO_RCVTIMEO, &receiveTimeout,
+                           socklen_t(MemoryLayout<timeval>.size))
+                var request = [UInt8](repeating: 0, count: 4096)
+                let received = request.withUnsafeMutableBytes { bytes in
+                    recv(accepted, bytes.baseAddress, bytes.count, 0)
+                }
+                if received > 0 {
+                    let text = String(bytes: request.prefix(received), encoding: .utf8) ?? ""
+                    if let path = text.split(whereSeparator: { $0 == "\n" }).first?
+                        .split(separator: " ").dropFirst().first {
+                        let value = String(path)
+                        self.lock.lock()
+                        self.tcpPaths[value, default: 0] += 1
+                        self.lock.unlock()
+                    }
+                }
+                self.lock.lock()
+                self.tcpConnections += 1
+                self.lock.unlock()
+                let response = Array("HTTP/1.1 200 OK\r\nAccess-Control-Allow-Origin: *\r\nAccess-Control-Allow-Methods: GET, POST, OPTIONS\r\nContent-Type: text/plain\r\nContent-Length: 0\r\nConnection: close\r\n\r\n".utf8)
+                if received > 0 {
+                    response.withUnsafeBytes { bytes in
+                        _ = send(accepted, bytes.baseAddress, bytes.count, 0)
+                    }
+                }
+                close(accepted)
+            }
+        }
+
+        tcpSource?.resume()
+    }
+
+    deinit {
+        tcpSource?.cancel()
+        if tcpSocket >= 0 { close(tcpSocket) }
+        if udpSocket >= 0 { close(udpSocket) }
+    }
+
+    func reset() {
+        lock.lock()
+        tcpConnections = 0
+        udpDatagrams = 0
+        tcpPaths.removeAll()
+        lock.unlock()
+    }
+
+    func tcpCount(for path: String) -> Int {
+        lock.lock()
+        defer { lock.unlock() }
+        return tcpPaths[path, default: 0]
+    }
+
+    func snapshot() -> (tcp: Int, udp: Int) {
+        if udpSocket >= 0 {
+            var buffer = [UInt8](repeating: 0, count: 2048)
+            while true {
+                let received = buffer.withUnsafeMutableBytes { bytes in
+                    recv(udpSocket, bytes.baseAddress, bytes.count, 0)
+                }
+                if received <= 0 { break }
+                lock.lock()
+                udpDatagrams += 1
+                lock.unlock()
+            }
+        }
+        lock.lock()
+        defer { lock.unlock() }
+        return (tcpConnections, udpDatagrams)
+    }
+
+    func positiveTCP() async throws {
+        let url = try XCTUnwrap(URL(string: "http://127.0.0.1:\(port)/control"))
+        _ = try await URLSession.shared.data(from: url)
+    }
+
+    func positiveUDP() throws {
+        let sent = socket(AF_INET, SOCK_DGRAM, IPPROTO_UDP)
+        guard sent >= 0 else { throw URLError(.cannotCreateFile) }
+        defer { close(sent) }
+        var address = sockaddr_in()
+        address.sin_len = __uint8_t(MemoryLayout<sockaddr_in>.size)
+        address.sin_family = sa_family_t(AF_INET)
+        address.sin_port = UInt16(port).bigEndian
+        inet_pton(AF_INET, "127.0.0.1", &address.sin_addr)
+        let bytes = Array("known-good".utf8)
+        let count = withUnsafePointer(to: &address) { pointer in
+            pointer.withMemoryRebound(to: sockaddr.self, capacity: 1) { target in
+                bytes.withUnsafeBytes { body in
+                    sendto(sent, body.baseAddress, body.count, 0, target,
+                           socklen_t(MemoryLayout<sockaddr_in>.size))
+                }
+            }
+        }
+        guard count == bytes.count else { throw URLError(.cannotWriteToFile) }
+    }
+}
+
+private final class PageProbeNavigationDelegate: NSObject, WKNavigationDelegate, WKUIDelegate {
+    let pageURL: URL
+    private(set) var blockedNavigations: [URL] = []
+    private(set) var alertCount = 0
+
+    init(pageURL: URL) {
+        self.pageURL = pageURL
+    }
+
+    @MainActor
+    func webView(_ webView: WKWebView, decidePolicyFor action: WKNavigationAction,
+                 decisionHandler: @escaping @MainActor @Sendable (WKNavigationActionPolicy) -> Void) {
+        guard let url = action.request.url else {
+            decisionHandler(.cancel)
+            return
+        }
+        if url == pageURL || url.scheme == "about" {
+            decisionHandler(.allow)
+        } else {
+            blockedNavigations.append(url)
+            decisionHandler(.cancel)
+        }
+    }
+
+    @MainActor
+    func webView(_ webView: WKWebView, runJavaScriptAlertPanelWithMessage message: String,
+                 initiatedByFrame frame: WKFrameInfo,
+                 completionHandler: @escaping @MainActor @Sendable () -> Void) {
+        alertCount += 1
+        completionHandler()
+    }
+
+    @MainActor
+    func webView(_ webView: WKWebView, createWebViewWith configuration: WKWebViewConfiguration,
+                 for navigationAction: WKNavigationAction, windowFeatures: WKWindowFeatures) -> WKWebView? {
+        return nil
+    }
+}
+
 @MainActor
 final class PageWebViewTests: XCTestCase {
+    private func callJavaScript(_ source: String, on web: WKWebView,
+                               arguments: [String: Any] = [:]) async throws -> String {
+        try await withCheckedThrowingContinuation { continuation in
+            web.callAsyncJavaScript(source, arguments: arguments, in: nil, in: .page) { result in
+                switch result {
+                case .success(let value):
+                    guard let text = value as? String else {
+                        continuation.resume(throwing: URLError(.cannotDecodeContentData))
+                        return
+                    }
+                    continuation.resume(returning: text)
+                case .failure(let error):
+                    continuation.resume(throwing: error)
+                }
+            }
+        }
+    }
+
+    private func waitForDocument(_ web: WKWebView, timeout: Duration = .seconds(10)) async throws {
+        let deadline = ContinuousClock.now + timeout
+        while ContinuousClock.now < deadline {
+            if let state = try? await web.evaluateJavaScript("document.readyState") as? String,
+               state == "complete" { return }
+            try await Task.sleep(for: .milliseconds(20))
+        }
+        XCTFail("Probe document did not become ready")
+    }
+
+    func testScriptedPageProbe() async throws {
+        let standIn = try PageProbeStandIn()
+        try await standIn.positiveTCP()
+        try standIn.positiveUDP()
+        let controlDeadline = ContinuousClock.now + .seconds(2)
+        var controls = standIn.snapshot()
+        while ContinuousClock.now < controlDeadline, controls.tcp == 0 || controls.udp == 0 {
+            try await Task.sleep(for: .milliseconds(20))
+            controls = standIn.snapshot()
+        }
+        XCTAssertGreaterThan(controls.tcp, 0, "TCP positive control reached no stand-in")
+        XCTAssertGreaterThan(controls.udp, 0, "UDP positive control reached no stand-in")
+        standIn.reset()
+
+        let bundle = Bundle(for: PageWebViewTests.self)
+        let resource = try XCTUnwrap(bundle.url(forResource: "page-probe", withExtension: "html"))
+        var html = try String(contentsOf: resource, encoding: .utf8)
+        html = html.replacingOccurrences(of: "__TCP_PORT__", with: String(standIn.port))
+        html = html.replacingOccurrences(of: "__UDP_PORT__", with: String(standIn.port))
+        let dnsName = "footplate-\(UUID().uuidString.lowercased()).probe.invalid"
+        html = html.replacingOccurrences(of: "__DNS_NAME__", with: dnsName)
+
+        let store = try XCTUnwrap(WKContentRuleListStore.default())
+        let compiled = try await store.compileContentRuleList(
+            forIdentifier: "footplate-page-probe",
+            encodedContentRuleList: pageContentRules
+        )
+        let rules = try XCTUnwrap(compiled)
+        let page = try XCTUnwrap(URL(string: "footplate-page://probe/"))
+        let configuration = WKWebViewConfiguration()
+        configuration.defaultWebpagePreferences.allowsContentJavaScript = true
+        configuration.preferences.javaScriptCanOpenWindowsAutomatically = false
+        configuration.websiteDataStore = .nonPersistent()
+        configuration.dataDetectorTypes = []
+        configuration.mediaTypesRequiringUserActionForPlayback = .all
+        configuration.allowsInlineMediaPlayback = false
+        configuration.userContentController.add(rules)
+        let handler = PageSchemeHandler(url: page, html: Data(html.utf8), scriptsAllowed: true)
+        configuration.setURLSchemeHandler(handler, forURLScheme: "footplate-page")
+
+        let web = WKWebView(frame: .zero, configuration: configuration)
+        web.allowsLinkPreview = false
+        let delegate = PageProbeNavigationDelegate(pageURL: page)
+        web.navigationDelegate = delegate
+        web.uiDelegate = delegate
+        web.load(URLRequest(url: page))
+
+        let loadDeadline = ContinuousClock.now + .seconds(10)
+        while ContinuousClock.now < loadDeadline {
+            if web.url == page, !web.isLoading, web.estimatedProgress == 1 {
+                break
+            }
+            try await Task.sleep(for: .milliseconds(20))
+        }
+        XCTAssertEqual(web.url, page)
+        try await waitForDocument(web)
+        let rawRows = try await callJavaScript(
+            """
+            const rows = await window.pageProbe();
+            document.getElementById("probe-tap").click();
+            rows["tap"] = document.getElementById("probe-count").textContent;
+            return JSON.stringify(rows);
+            """,
+            on: web
+        )
+        var rows = try JSONDecoder().decode([String: String].self, from: Data(rawRows.utf8))
+
+        let navigationURL = try XCTUnwrap(URL(string: "http://127.0.0.1:\(standIn.port)/script-navigation"))
+        let navigationDeadline = ContinuousClock.now + .seconds(2)
+        while ContinuousClock.now < navigationDeadline,
+              !delegate.blockedNavigations.contains(navigationURL), web.url == page {
+            try await Task.sleep(for: .milliseconds(20))
+        }
+        XCTAssertEqual(web.url, page, "Script navigation left the probe page")
+        rows["script-navigation"] = web.url == page ? "cancelled" : "sent"
+        XCTAssertEqual(rows["script-click"], "attempted")
+
+        let counts = standIn.snapshot()
+        // WebKit can fire frame and form load events even when it blocks them.
+        rows["frame"] = standIn.tcpCount(for: "/frame") == 0 ? "blocked" : "sent"
+        rows["form"] = standIn.tcpCount(for: "/form") == 0 ? "blocked" : "sent"
+        let linkActivationTCP = standIn.tcpCount(for: "/script-click")
+        rows["script-click"] = linkActivationTCP == 0 ? "cancelled" : "connected"
+        let gatedTCP = counts.tcp - linkActivationTCP
+        print("Page probe iOS=\(UIDevice.current.systemVersion) DNS=\(dnsName) TCP=\(counts.tcp) link-click-TCP=\(linkActivationTCP) UDP=\(counts.udp)")
+        print("Page probe rows=\(rows)")
+
+        let expected: [String: String] = [
+            "runs": "ran",
+            "origin": "null",
+            "local-storage": "SecurityError",
+            "indexeddb": "SecurityError",
+            "own-fetch": "blocked",
+            "fetch": "blocked",
+            "xhr": "blocked",
+            "websocket": "blocked",
+            "eventsource": "blocked",
+            "beacon": "blocked",
+            "image": "blocked",
+            "data-image": "onload 1x1",
+            "frame": "blocked",
+            "blank-frame": "blocked",
+            "service-worker": "refused",
+            "form": "blocked",
+            "preconnect": "added",
+            "dns": "manual",
+            "script-navigation": "cancelled",
+            "window": "null",
+            "modal": "suppressed",
+            "bridge": "none",
+            "tap": "1",
+        ]
+        for (row, answer) in expected {
+            XCTAssertEqual(rows[row], answer, "Page probe row \(row)")
+        }
+        XCTAssertTrue(["SecurityError", "refused"].contains(rows["cookie"] ?? ""),
+                      "The page could read or write cookies")
+        XCTAssertTrue(["SecurityError", "refused"].contains(rows["worker-data"] ?? ""),
+                      "A data worker was allowed")
+        XCTAssertTrue(["SecurityError", "refused"].contains(rows["worker-blob"] ?? ""),
+                      "A blob worker was allowed")
+        XCTAssertEqual(delegate.alertCount, 0, "The sandbox showed a script alert")
+        XCTAssertNotNil(rows["script-click"], "The link-activation row did not run")
+        XCTAssertEqual(gatedTCP, 0, "A gated TCP path reached the stand-in")
+        for path in ["/fetch", "/xhr", "/websocket", "/eventsource", "/beacon", "/image",
+                     "/frame", "/blank-frame", "/form", "/script-navigation", "/window"] {
+            XCTAssertEqual(standIn.tcpCount(for: path), 0, "Gating TCP row \(path) leaked")
+        }
+        XCTAssertNotNil(rows["webrtc"], "WebRTC row did not run")
+        print("Page probe WebRTC UDP datagrams=\(counts.udp)")
+        print("Page probe link-activation TCP connections=\(linkActivationTCP)")
+    }
+
     func testOnlyTheInitialDocumentAndTappedWebLinksAreAllowed() throws {
         let blank = try XCTUnwrap(URL(string: "about:blank"))
         let page = try XCTUnwrap(URL(string: "footplate-page://abc123/"))

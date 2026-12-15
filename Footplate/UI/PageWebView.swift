@@ -33,12 +33,20 @@ let pageResponseHeaders = [
     "Cache-Control": "no-store",
 ]
 
-func pageResponse(for url: URL) -> HTTPURLResponse {
-    HTTPURLResponse(
+func pageResponse(for url: URL, scriptsAllowed: Bool = false) -> HTTPURLResponse {
+    let policy = scriptsAllowed
+        ? pageHeaderPolicy
+            .replacingOccurrences(of: "sandbox allow-top-navigation-by-user-activation",
+                                  with: "sandbox allow-scripts allow-top-navigation-by-user-activation")
+            .replacingOccurrences(of: "script-src 'none'", with: "script-src 'unsafe-inline'")
+        : pageHeaderPolicy
+    var headers = pageResponseHeaders
+    headers["Content-Security-Policy"] = policy
+    return HTTPURLResponse(
         url: url,
         statusCode: 200,
         httpVersion: "HTTP/1.1",
-        headerFields: pageResponseHeaders
+        headerFields: headers
     )!
 }
 
@@ -59,13 +67,15 @@ func pageURL(origin: String, name: String, bead: String) -> URL {
     URL(string: "footplate-page://" + pageKey(origin: origin, name: name, bead: bead) + "/")!
 }
 
-private final class PageSchemeHandler: NSObject, WKURLSchemeHandler {
+final class PageSchemeHandler: NSObject, WKURLSchemeHandler {
     let url: URL
     let html: Data
+    let scriptsAllowed: Bool
 
-    init(url: URL, html: Data) {
+    init(url: URL, html: Data, scriptsAllowed: Bool = false) {
         self.url = url
         self.html = html
+        self.scriptsAllowed = scriptsAllowed
     }
 
     func webView(_ webView: WKWebView, start urlSchemeTask: WKURLSchemeTask) {
@@ -74,7 +84,7 @@ private final class PageSchemeHandler: NSObject, WKURLSchemeHandler {
             urlSchemeTask.didFailWithError(URLError(.unsupportedURL))
             return
         }
-        urlSchemeTask.didReceive(pageResponse(for: url))
+        urlSchemeTask.didReceive(pageResponse(for: url, scriptsAllowed: scriptsAllowed))
         urlSchemeTask.didReceive(html)
         urlSchemeTask.didFinish()
     }

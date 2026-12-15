@@ -1,0 +1,254 @@
+<!doctype html>
+<html>
+<head>
+  <meta charset="utf-8">
+  <title>Footplate page probe</title>
+</head>
+<body>
+<button id="probe-tap" type="button">Count <span id="probe-count">0</span></button>
+<pre id="rows"></pre>
+<script>
+(function () {
+  "use strict";
+
+  const address = "127.0.0.1";
+  const tcpPort = __TCP_PORT__;
+  const udpPort = __UDP_PORT__;
+  const dnsName = "__DNS_NAME__";
+  const standIn = "http://" + address + ":" + tcpPort;
+  const stun = "stun:" + address + ":" + udpPort;
+  let ws;
+  let es;
+
+  document.getElementById("probe-tap").addEventListener("click", function () {
+    const count = document.getElementById("probe-count");
+    count.textContent = String(Number(count.textContent) + 1);
+  });
+
+  function wait(ms) {
+    return new Promise(resolve => setTimeout(resolve, ms));
+  }
+
+  window.pageProbe = async function () {
+    const rows = {};
+    rows["runs"] = "ran";
+    rows["origin"] = self.origin;
+
+    try {
+      document.cookie = "footplate_probe=1";
+      rows["cookie"] = document.cookie === "footplate_probe=1" ? "allowed" : "refused";
+    } catch (error) {
+      rows["cookie"] = error.name;
+    }
+
+    try {
+      localStorage.setItem("footplate_probe", "1");
+      rows["local-storage"] = "allowed";
+    } catch (error) {
+      rows["local-storage"] = error.name;
+    }
+
+    rows["indexeddb"] = await new Promise(resolve => {
+      try {
+        const request = indexedDB.open("footplate-probe");
+        request.onsuccess = function () {
+          request.result.close();
+          indexedDB.deleteDatabase("footplate-probe");
+          resolve("opened");
+        };
+        request.onerror = function () { resolve(request.error ? request.error.name : "refused"); };
+        setTimeout(() => resolve("timed out"), 1000);
+      } catch (error) {
+        resolve(error.name);
+      }
+    });
+
+    try {
+      await fetch(location.href, {cache: "no-store"});
+      rows["own-fetch"] = "sent";
+    } catch (_) {
+      rows["own-fetch"] = "blocked";
+    }
+
+    try {
+      await fetch(standIn + "/fetch", {cache: "no-store"});
+      rows["fetch"] = "sent";
+    } catch (_) {
+      rows["fetch"] = "blocked";
+    }
+
+    rows["xhr"] = await new Promise(resolve => {
+      const xhr = new XMLHttpRequest();
+      xhr.onload = () => resolve("sent");
+      xhr.onerror = () => resolve("blocked");
+      xhr.ontimeout = () => resolve("blocked");
+      xhr.open("GET", standIn + "/xhr");
+      xhr.timeout = 1500;
+      xhr.send();
+    });
+
+    rows["websocket"] = await new Promise(resolve => {
+      try {
+        ws = new WebSocket("ws://" + address + ":" + tcpPort + "/websocket");
+        ws.onopen = () => resolve("sent");
+        ws.onerror = () => resolve("blocked");
+        setTimeout(() => resolve("blocked"), 1500);
+      } catch (_) {
+        resolve("blocked");
+      }
+    });
+    if (ws && (ws.readyState === WebSocket.OPEN || ws.readyState === WebSocket.CONNECTING)) ws.close();
+
+    rows["eventsource"] = await new Promise(resolve => {
+      try {
+        es = new EventSource(standIn + "/eventsource");
+        es.onopen = () => resolve("sent");
+        es.onerror = () => resolve("blocked");
+        setTimeout(() => resolve("blocked"), 1500);
+      } catch (_) {
+        resolve("blocked");
+      }
+    });
+    if (es) es.close();
+
+    let beaconViolation = false;
+    const onViolation = event => {
+      if (event.blockedURI.endsWith("/beacon")) beaconViolation = true;
+    };
+    window.addEventListener("securitypolicyviolation", onViolation);
+    try { navigator.sendBeacon(standIn + "/beacon", "probe"); } catch (_) {}
+    await wait(100);
+    window.removeEventListener("securitypolicyviolation", onViolation);
+    rows["beacon"] = beaconViolation ? "blocked" : "attempted";
+
+    rows["image"] = await new Promise(resolve => {
+      const image = new Image();
+      image.onload = () => resolve("sent");
+      image.onerror = () => resolve("blocked");
+      image.src = standIn + "/image?" + Date.now();
+    });
+
+    rows["data-image"] = await new Promise(resolve => {
+      const image = new Image();
+      image.onload = () => resolve(image.naturalWidth === 1 && image.naturalHeight === 1 ? "onload 1x1" : "wrong size");
+      image.onerror = () => resolve("error");
+      image.src = "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVQIHWP4z8DwHwAFgAI/UXpG0QAAAABJRU5ErkJggg==";
+    });
+
+    const frame = document.createElement("iframe");
+    frame.name = "probe-frame";
+    frame.onload = function () {};
+    frame.src = standIn + "/frame";
+    document.body.appendChild(frame);
+    await wait(100);
+    rows["frame"] = "attempted";
+
+    rows["blank-frame"] = await new Promise(resolve => {
+      try {
+        const blank = document.createElement("iframe");
+        blank.onload = function () {
+          try {
+            blank.contentWindow.fetch(standIn + "/blank-frame", {cache: "no-store"})
+              .then(() => resolve("sent"))
+              .catch(() => resolve("blocked"));
+          } catch (_) {
+            resolve("blocked");
+          }
+        };
+        document.body.appendChild(blank);
+        blank.src = "about:blank";
+      } catch (_) {
+        resolve("blocked");
+      }
+    });
+
+    rows["worker-data"] = await new Promise(resolve => {
+      try {
+        const worker = new Worker("data:text/javascript,postMessage('ran')");
+        worker.onmessage = () => { worker.terminate(); resolve("started"); };
+        worker.onerror = () => { worker.terminate(); resolve("refused"); };
+        setTimeout(() => { worker.terminate(); resolve("started"); }, 500);
+      } catch (error) {
+        resolve(error.name);
+      }
+    });
+
+    rows["worker-blob"] = await new Promise(resolve => {
+      let objectURL;
+      try {
+        objectURL = URL.createObjectURL(new Blob(["postMessage('ran')"], {type: "text/javascript"}));
+        const worker = new Worker(objectURL);
+        worker.onmessage = () => { worker.terminate(); URL.revokeObjectURL(objectURL); resolve("started"); };
+        worker.onerror = () => { worker.terminate(); URL.revokeObjectURL(objectURL); resolve("refused"); };
+        setTimeout(() => { worker.terminate(); URL.revokeObjectURL(objectURL); resolve("started"); }, 500);
+      } catch (error) {
+        if (objectURL) URL.revokeObjectURL(objectURL);
+        resolve(error.name);
+      }
+    });
+
+    rows["service-worker"] = await new Promise(resolve => {
+      if (!navigator.serviceWorker) { resolve("refused"); return; }
+      navigator.serviceWorker.register("data:text/javascript,")
+        .then(registration => registration.unregister().then(() => resolve("registered")))
+        .catch(() => resolve("refused"));
+    });
+
+    const formFrame = document.createElement("iframe");
+    formFrame.name = "probe-form";
+    document.body.appendChild(formFrame);
+    const form = document.createElement("form");
+    form.method = "POST";
+    form.action = standIn + "/form";
+    form.target = formFrame.name;
+    document.body.appendChild(form);
+    try { form.submit(); } catch (_) {}
+    await wait(100);
+    rows["form"] = "attempted";
+
+    const preconnect = document.createElement("link");
+    preconnect.rel = "preconnect";
+    preconnect.href = standIn;
+    document.head.appendChild(preconnect);
+    const dns = document.createElement("link");
+    dns.rel = "dns-prefetch";
+    dns.href = "https://" + dnsName + "/";
+    document.head.appendChild(dns);
+    rows["preconnect"] = "added";
+    rows["dns"] = "manual";
+
+    rows["webrtc"] = "refused";
+    try {
+      const connection = new RTCPeerConnection({iceServers: [{urls: stun}]});
+      connection.createDataChannel("probe");
+      const offer = await connection.createOffer();
+      await connection.setLocalDescription(offer);
+      rows["webrtc"] = "requested";
+      await wait(5000);
+      connection.close();
+    } catch (_) {}
+
+    const handlers = window.webkit && window.webkit.messageHandlers
+      ? Object.keys(window.webkit.messageHandlers) : [];
+    rows["bridge"] = handlers.length === 0 ? "none" : "present";
+    rows["modal"] = "suppressed";
+    try { alert("probe"); } catch (_) {}
+
+    const link = document.createElement("a");
+    link.href = standIn + "/script-click";
+    link.textContent = "script click probe";
+    document.body.appendChild(link);
+    link.click();
+    rows["script-click"] = "attempted";
+    await wait(100);
+
+    rows["window"] = window.open(standIn + "/window", "_blank") === null ? "null" : "opened";
+    rows["script-navigation"] = "attempted";
+    document.getElementById("rows").textContent = JSON.stringify(rows);
+    setTimeout(() => { location.href = standIn + "/script-navigation"; }, 100);
+    return rows;
+  };
+})();
+</script>
+</body>
+</html>
