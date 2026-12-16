@@ -83,7 +83,8 @@ flock -s -n "$lock" true || echo "waiting for another run on the simulator ($loc
 # with Busy before any test runs (footplate-ios-ts3d). So under the lock, boot it
 # and wait until it is ready first; bootstatus returns at once for one that is.
 # xcodebuild shuts down only a simulator it booted itself, so this one stays
-# booted after the run: leave it, the next run starts warm. The quoted script is
+# booted after the run for the next run of the same session. scripts/sims-down
+# shuts it down when the depot's sessions are done. The quoted script is
 # the inner shell's own: its $1 is the simulator, its $@ the xcodebuild arguments.
 # The bare run and a named one both go through this function, so the lock, the
 # boot and the destination have one copy: its own $1, if any, is the suite.

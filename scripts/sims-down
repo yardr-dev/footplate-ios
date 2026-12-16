@@ -1,0 +1,43 @@
+#!/bin/sh
+
+if ! command -v yardr >/dev/null 2>&1; then
+  echo "sims-down: no yardr on PATH"
+  exit 0
+fi
+
+running=$(yardr session list --running 2>/dev/null) || exit 0
+bead_col=$(printf '%s\n' "$running" |
+  awk 'NR == 1 { for (i = 1; i <= NF; i++) if ($i == "BEAD") print i }')
+caller=${1:-}
+other=$(printf '%s\n' "$running" |
+  awk -v col="$bead_col" -v caller="$caller" '
+    NR > 1 && $col ~ /^footplate-ios-/ && $col != caller {
+      print $col
+    }' | sort -u)
+
+if [ -n "$other" ]; then
+  ids=$(printf '%s\n' "$other" | paste -sd ' ' -)
+  echo "sims-down: $ids still running; leaving the simulators"
+  exit 0
+fi
+
+lock="$(getconf DARWIN_USER_TEMP_DIR)footplate-ios-sim.lock"
+devices=$(xcrun simctl list devices booted 2>/dev/null) || devices=
+udids=$(printf '%s\n' "$devices" |
+  awk '{ for (i = 1; i <= NF; i++) if ($i == "(Booted)") {
+    udid = $(i - 1); gsub(/[()]/, "", udid); print udid
+  }}')
+
+if [ -n "$udids" ]; then
+  printf '%s\n' "$udids" | sort -u | while IFS= read -r udid; do
+    if flock -n "$lock" xcrun simctl shutdown "$udid" >/dev/null 2>&1; then
+      echo "sims-down: shut down $udid"
+    else
+      echo "sims-down: skipped $udid: simulator lock held"
+    fi
+  done
+fi
+
+if pgrep -x Simulator >/dev/null 2>&1; then
+  osascript -e 'quit app "Simulator"'
+fi

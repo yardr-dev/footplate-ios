@@ -77,7 +77,7 @@ os.execvp(args[1], args[1:])
 # runs from the repository's scripts/ before xcodebuild: it logs its name,
 # and exits 7 where TEST_SCRIPT_FAIL names it. The real three would run the
 # gate again.
-SCRIPT_TESTS = ["test-fake-edge.py", "test-gate.py", "test-testflight.py"]
+SCRIPT_TESTS = ["test-fake-edge.py", "test-gate.py", "test-sims-down.py", "test-testflight.py"]
 
 STUB_SCRIPT_TEST = r'''import os
 import sys
