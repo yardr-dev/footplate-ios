@@ -79,6 +79,28 @@ final class DemoTransportTests: XCTestCase {
         XCTAssertEqual(inbox.unread, 0)
     }
 
+    func testTheDemoProviderCallsAndSignInCard() async throws {
+        let transport = DemoTransport()
+        let client = try client(transport)
+        let providers = try await client.providers()
+        XCTAssertEqual(providers.kinds.map(\.kind), ["claude", "codex", "pi", "kimi"])
+        XCTAssertEqual(providers.kinds[0].label, "Claude")
+        XCTAssertEqual(providers.kinds[0].ways, ["Claude subscription", "API key"])
+        let status = try await client.providerStatus()
+        XCTAssertEqual(status.signedOut.map(\.kind), ["codex"])
+
+        let first = try await client.providerStep(kind: "claude", step: "sign_in", actor: "guest")
+        XCTAssertEqual(first.bead, "yard-providers")
+        XCTAssertGreaterThan(first.ask, 0)
+        let replay = try await client.providerStep(kind: "claude", step: "sign_in", actor: "guest")
+        XCTAssertEqual(replay, first)
+
+        let refused = await raisedApiError {
+            _ = try await client.providerStep(kind: "kimi", step: "sign_in", actor: "guest")
+        }
+        XCTAssertEqual(refused, .refused(code: "error", message: "That harness is not installed or has no sign-in way."))
+    }
+
     // The Shell cards switch of the demo yard, as a real yard has it: off
     // at the start, refused on without `weighed` before anything is written,
     // turned on with it and off without, and read back as it stands, with

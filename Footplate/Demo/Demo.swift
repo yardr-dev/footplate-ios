@@ -96,6 +96,7 @@ final class Demo {
         mailroom.setFollowers([kept.name: follower])
         let followed: [String: any Followed] = [kept.name: follower]
         inbox.followers = { followed }
+        inbox.providersModel.setFollowers { followed }
         line.followers = { followed }
         Task { await notifier.refresh() }
     }

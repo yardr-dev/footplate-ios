@@ -84,8 +84,17 @@ struct TabsView: View {
                 // The sheet stays: the row says how the change came out.
                 onShellCards: { on in
                     Task { await inbox.turnShellCards(on) }
+                },
+                onProviders: {
+                    nav.yardListShown = false
+                    nav.providersShown = true
                 }
             )
+        }
+        .sheet(isPresented: $nav.providersShown) {
+            ProvidersScreen(model: inbox.providersModel, onClose: {
+                nav.providersShown = false
+            })
         }
         .alert("Rename this yard", isPresented: $nav.renaming) {
             // The yard's own name stands in the field while none is

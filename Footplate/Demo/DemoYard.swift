@@ -43,6 +43,7 @@ struct DemoYard: Sendable {
     /// Whether the yardmaster may file a shell card: off, as every yard
     /// starts. The demo files none; the switch is the row's to turn.
     private var shellCards = false
+    private var providerSteps: [String: ProviderStepResult] = [:]
 
     /// The yard as it stands when the person opens it: the times of its
     /// mail, notices and cards run back from `now`.
@@ -571,6 +572,75 @@ struct DemoYard: Sendable {
             "key": .string("shell_cards"), "value": .string(on ? "true" : "false"), "via": .string("device"),
         ])
         return SwitchChange(key: "shell_cards", was: was, now: on)
+    }
+
+    func providers() -> ProvidersBoard {
+        ProvidersBoard(kinds: [
+            ProviderKind(kind: "claude", label: "Claude", installed: true, ways: ["Claude subscription", "API key"], signedIn: "account"),
+            ProviderKind(kind: "codex", label: "Codex", installed: true, ways: ["ChatGPT"], signedIn: ""),
+            ProviderKind(kind: "pi", label: "Pi", installed: true, ways: ["Browser"], signedIn: ""),
+            ProviderKind(kind: "kimi", label: "Kimi", installed: false),
+        ])
+    }
+
+    func providerStatus() -> ProviderStatusBoard {
+        ProviderStatusBoard(signedOut: [
+            SignedOutKind(kind: "codex"),
+        ])
+    }
+
+    mutating func providerStep(kind: String, step: String) -> ProviderStepResult? {
+        guard step == "sign_in" else { return nil }
+        guard let kindRow = providers().kinds.first(where: { $0.kind == kind }),
+              kindRow.installed == true,
+              !kindRow.ways.isEmpty
+        else { return nil }
+        if let standing = providerSteps[kind],
+           open.contains(where: { $0.bead == standing.bead && $0.ask == standing.ask }) {
+            return standing
+        }
+
+        let ask = (open.map(\.ask).max() ?? 3) + 1
+        let bead = "yard-providers"
+        let question = "How should \(kindRow.label) sign in?"
+        let options = kindRow.ways.map { AskOption(label: $0) }
+        let at = stamped(clock())
+        open.append(OpenAsk(
+            bead: bead,
+            beadTitle: "Provider sign-in",
+            ask: ask,
+            question: question,
+            asker: "yardmaster",
+            since: at,
+            options: options
+        ))
+        let card = Bead(
+            id: bead,
+            title: "Provider sign-in",
+            body: "Sign \(kindRow.label) in on this yard.",
+            stage: "decide",
+            labels: ["providers"],
+            asks: [
+                BeadAsk(
+                    ask: ask,
+                    to: Self.user,
+                    asker: "yardmaster",
+                    since: at,
+                    question: question,
+                    context: ["requested_by: \(Self.user)", "kind: \(kind)"],
+                    options: options,
+                    state: "open"
+                )
+            ]
+        )
+        beads[bead] = card
+        let result = ProviderStepResult(bead: bead, ask: ask)
+        providerSteps[kind] = result
+        emit(kind: "noted", bead: bead, data: [
+            "text": .string(question),
+            "provider_kind": .string(kind),
+        ])
+        return result
     }
 
     // MARK: - Inside

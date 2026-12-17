@@ -263,6 +263,71 @@ struct Settings: Equatable, Sendable {
     var shellCards: String = ""
 }
 
+/// What `ProviderStatus` answers: one entry for each harness kind whose
+/// sign-in was lost. The providers list supplies the kind's label and
+/// whether it is installed and has a sign-in way.
+struct SignedOutKind: Equatable, Sendable, Codable {
+    var kind: String = ""
+    var at: String = ""
+    var crew: String = ""
+    var group: String = ""
+}
+
+struct ProviderStatusBoard: Equatable, Sendable, Codable {
+    var signedOut: [SignedOutKind] = []
+
+    enum CodingKeys: String, CodingKey {
+        case signedOut = "signed_out"
+    }
+
+    init(signedOut: [SignedOutKind] = []) {
+        self.signedOut = signedOut
+    }
+}
+
+/// One harness kind as `Providers` answers it.
+struct ProviderKind: Equatable, Sendable, Codable {
+    var kind: String = ""
+    var label: String = ""
+    var installed: Bool? = nil
+    var ways: [String] = []
+    var signedIn: String = ""
+
+    enum CodingKeys: String, CodingKey {
+        case kind, label, installed, ways
+        case signedIn = "signed_in"
+    }
+
+    init(kind: String = "", label: String = "", installed: Bool? = nil, ways: [String] = [], signedIn: String = "") {
+        self.kind = kind
+        self.label = label
+        self.installed = installed
+        self.ways = ways
+        self.signedIn = signedIn
+    }
+}
+
+struct ProvidersBoard: Equatable, Sendable, Codable {
+    var kinds: [ProviderKind] = []
+
+    init(kinds: [ProviderKind] = []) {
+        self.kinds = kinds
+    }
+}
+
+/// What `ProviderStep` answers: the bead and ask it filed or already holds.
+struct ProviderStepResult: Equatable, Sendable, Codable {
+    var bead: String = ""
+    var ask: Int64 = 0
+    var done: String = ""
+
+    init(bead: String = "", ask: Int64 = 0, done: String = "") {
+        self.bead = bead
+        self.ask = ask
+        self.done = done
+    }
+}
+
 /// What `SetSwitch` answers: the switch, and whether it was on before the
 /// call and is on now. The wire's `is` is `now` here, as `is` is a keyword.
 struct SwitchChange: Equatable, Sendable {

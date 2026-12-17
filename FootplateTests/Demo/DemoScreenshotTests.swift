@@ -114,6 +114,45 @@ final class DemoScreenshotTests: XCTestCase {
         try await render(tabs(), scene: scene, size: phone, style: .dark, to: dir.appendingPathComponent("decision-iphone-dark.png"))
     }
 
+    func testTheDemoProvidersListAndCardRender() async throws {
+        let scene = try scene()
+        let demo = Demo()
+        defer { demo.close() }
+        let deadline = ContinuousClock.now + .seconds(10)
+        while demo.inbox.state.rows.isEmpty, ContinuousClock.now <= deadline {
+            try await Task.sleep(for: .milliseconds(10))
+        }
+        let dir = try shots()
+
+        demo.inbox.providersModel.open()
+        defer { demo.inbox.providersModel.leave() }
+        while demo.inbox.providersModel.state.rows == nil, ContinuousClock.now <= deadline {
+            try await Task.sleep(for: .milliseconds(10))
+        }
+        XCTAssertEqual(demo.inbox.providersModel.state.rows?.count, 4)
+        try await render(
+            ProvidersScreen(model: demo.inbox.providersModel, onClose: {}),
+            scene: scene, size: phone, style: .dark,
+            to: dir.appendingPathComponent("providers-iphone-dark.png")
+        )
+
+        let edge = try Edge(origin: DemoTransport.origin, transport: demo.transport)
+        let client = try edge.yardDirect(device: "demo")
+        let step = try await client.providerStep(kind: "claude", step: "sign_in", actor: "guest")
+        demo.nav.showDecision(yard: "demo", bead: step.bead, ask: step.ask)
+        demo.decision.open(yard: "demo", bead: step.bead, ask: step.ask)
+        defer { demo.decision.leave() }
+        while !demo.decision.state.read, ContinuousClock.now <= deadline {
+            try await Task.sleep(for: .milliseconds(10))
+        }
+        XCTAssertTrue(demo.decision.state.read)
+        try await render(
+            DemoTabs(demo: demo, onLeave: {}),
+            scene: scene, size: phone, style: .dark,
+            to: dir.appendingPathComponent("provider-card-iphone-dark.png")
+        )
+    }
+
     private func render(
         _ view: some View, scene: UIWindowScene, size: CGSize, style: UIUserInterfaceStyle, to file: URL
     ) async throws {

@@ -104,6 +104,10 @@ struct InboxState: Equatable, Sendable {
     /// operator's (a member's) or the yard is not read, and the switch
     /// draws none.
     var shellCards: ShellCardsRow? = nil
+    /// The selected yard offers the operator's Providers entry. Board
+    /// shellCards is also the operator-only yard setting, so this gate
+    /// keeps provider controls away from a member's device.
+    var providers: Bool = false
 }
 
 /// A change of the Shell cards switch, underway or refused, and the yard
@@ -119,6 +123,7 @@ private struct ShellCardsTurn: Equatable {
 final class InboxModel {
     private(set) var forgetError: String? = nil
     private var shellCardsTurn: ShellCardsTurn? = nil
+    private(set) var providersModel: ProvidersModel
 
     private let pairer: Pairer
     private let records: Records
@@ -156,6 +161,12 @@ final class InboxModel {
         self.unlock = unlock
         self.now = now
         self.zone = zone
+        self.providersModel = ProvidersModel(
+            followers: followers,
+            records: records,
+            mailroom: mailroom,
+            nav: nav
+        )
     }
 
     var state: InboxState {
@@ -347,7 +358,8 @@ final class InboxModel {
                     let turn = shellCardsTurn?.yard == yard.name ? shellCardsTurn : nil
                     return ShellCardsRow(on: on, turning: turn?.turning, said: turn?.said)
                 }
-            }
+            },
+            providers: board?.shellCards != nil
         )
     }
 }

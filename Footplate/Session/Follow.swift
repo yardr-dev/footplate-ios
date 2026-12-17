@@ -613,6 +613,18 @@ extension Follower: Followed {
         try await client.line(depot: depot)
     }
 
+    func providers() async throws -> ProvidersBoard {
+        try await client.providers()
+    }
+
+    func providerStatus() async throws -> ProviderStatusBoard {
+        try await client.providerStatus()
+    }
+
+    func providerStep(kind: String, step: String) async throws -> ProviderStepResult {
+        try await client.providerStep(kind: kind, step: step, actor: me())
+    }
+
     func answer(bead: String, ask: Int64, option: Int64, words: String, weighed: Bool, shown: Int, picks: [Int64]) async throws {
         try await client.answerAsk(bead: bead, ask: ask, option: option, words: words, actor: me(), weighed: weighed, shown: shown, picks: picks)
     }

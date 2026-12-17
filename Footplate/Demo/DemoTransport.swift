@@ -169,6 +169,18 @@ final class DemoTransport: HTTPTransport, @unchecked Sendable {
             return result(withYard { $0.flows })
         case "Line":
             return result(withYard { $0.line(args.text("depot")) })
+        case "Providers":
+            return result(withYard { $0.providers() })
+        case "ProviderStatus":
+            return result(withYard { $0.providerStatus() })
+        case "ProviderStep":
+            guard args.text("step") == "sign_in" else {
+                return refused("error", "The demo yard supports only ProviderStep sign_in.")
+            }
+            guard let stepResult = withYard({ $0.providerStep(kind: args.text("kind"), step: args.text("step")) }) else {
+                return refused("error", "That harness is not installed or has no sign-in way.")
+            }
+            return result(stepResult)
         case "AnswerAsk":
             let (bead, ask) = (args.text("bead"), args.number("ask"))
             let option = args.number("option")

@@ -756,8 +756,10 @@ final class InboxModelTests: XCTestCase {
         XCTAssertNil(model.state.shellCards)
         laptop.up(loaded(operator: "alice", shellCards: "true"))
         XCTAssertNil(model.state.shellCards, "a member's device is offered none")
+        XCTAssertFalse(model.state.providers)
         laptop.up(loaded(operator: "", shellCards: "true"))
         XCTAssertNil(model.state.shellCards, "a yard with no operator has no operator's device")
+        XCTAssertFalse(model.state.providers)
         // A member's device is told no moves of it either, and sends nothing.
         laptop.up(loaded(operator: "alice"))
         laptop.event(event(152, "setting_changed", "alice", ["key": .string("shell_cards"), "value": .string("true")]))
@@ -770,6 +772,7 @@ final class InboxModelTests: XCTestCase {
         // yard from before the key says nothing.
         laptop.up(loaded(operator: "jo", shellCards: "false"))
         XCTAssertEqual(model.state.shellCards, ShellCardsRow(on: false))
+        XCTAssertTrue(model.state.providers)
         laptop.up(loaded(operator: "jo"))
         XCTAssertEqual(model.state.shellCards, ShellCardsRow(on: false))
         laptop.up(loaded(operator: "jo", shellCards: "false"))
@@ -892,6 +895,85 @@ final class InboxModelTests: XCTestCase {
         await turning.value
         XCTAssertEqual(laptop.switches.count, before + 1)
         XCTAssertEqual(model.state.shellCards, ShellCardsRow(on: true))
+    }
+
+    func testProvidersListLostStateOpenCardAndRefusal() async throws {
+        let model = inbox()
+        model.select("laptop")
+        laptop.up(loaded(operator: "jo", shellCards: "false"))
+        laptop.providersAnswer = ProvidersBoard(kinds: [
+            ProviderKind(kind: "claude", label: "Claude", installed: true, ways: ["Claude subscription"], signedIn: "account"),
+            ProviderKind(kind: "codex", label: "Codex", installed: true, ways: ["ChatGPT"], signedIn: ""),
+            ProviderKind(kind: "pi", label: "Pi", installed: true, ways: ["Browser"], signedIn: ""),
+            ProviderKind(kind: "kimi", label: "Kimi", installed: false),
+        ])
+        laptop.providerStatusAnswer = ProviderStatusBoard(signedOut: [SignedOutKind(kind: "codex")])
+
+        let providers = model.providersModel
+        providers.open()
+        let state = await waitFor("provider rows", state: { providers.state }) { $0.rows?.count == 4 }
+        XCTAssertEqual(state.rows?[0].word, .signedIn)
+        XCTAssertEqual(state.rows?[1].word, .lost)
+        XCTAssertEqual(state.rows?[1].action, .signInAgain)
+        XCTAssertEqual(state.rows?[2].word, .notSignedIn)
+        XCTAssertEqual(state.rows?[2].action, .signIn)
+        XCTAssertEqual(state.rows?[3].word, .notInstalled)
+        XCTAssertNil(state.rows?[3].action)
+
+        laptop.providerStepAnswer = ProviderStepResult(bead: "yd-4k2m", ask: 3)
+        nav.providersShown = true
+        providers.signIn(state.rows![0])
+        _ = await waitFor("open provider card", state: { providers.state }) {
+            $0.rows?[0].action == .inDecide && !nav.providersShown
+        }
+        XCTAssertEqual(laptop.providerStepCalls.count, 1)
+        XCTAssertEqual(laptop.providerStepCalls[0].0, "claude")
+        XCTAssertEqual(laptop.providerStepCalls[0].1, "sign_in")
+        XCTAssertEqual(nav.decidePath.last, DecisionRoute(yard: "laptop", bead: "yd-4k2m", ask: 3))
+        XCTAssertFalse(nav.providersShown, "the sheet closes so the opened card is visible")
+
+        nav.providersShown = true
+        providers.signIn(providers.state.rows![0])
+        XCTAssertEqual(laptop.providerStepCalls.count, 1, "an open card is reopened, not filed again")
+        XCTAssertFalse(nav.providersShown)
+
+        providers.leave()
+        providers.open()
+        let reopened = await waitFor("reopened provider rows", state: { providers.state }) { $0.rows?.count == 4 }
+        XCTAssertEqual(reopened.rows?.first { $0.kind == "claude" }?.action, .inDecide)
+
+        laptop.providerStepAnswer = ProviderStepResult(bead: "yd-5p7q", ask: 4)
+        nav.providersShown = true
+        providers.signIn(reopened.rows!.first { $0.kind == "pi" }!)
+        _ = await waitFor("new sign-in card", state: { providers.state }) {
+            $0.rows?.first { $0.kind == "pi" }?.action == .inDecide && !nav.providersShown
+        }
+        XCTAssertEqual(laptop.providerStepCalls.count, 2)
+        XCTAssertEqual(laptop.providerStepCalls[1].0, "pi")
+        XCTAssertEqual(laptop.providerStepCalls[1].1, "sign_in")
+        XCTAssertFalse(nav.providersShown)
+
+        laptop.asksAgain = Asks(open: [], decided: [
+            DecidedAsk(bead: "yd-4k2m", ask: 3, state: "answered"),
+            DecidedAsk(bead: "yd-5p7q", ask: 4, state: "answered"),
+        ])
+        await mailroom.fetchWhole("laptop")
+        XCTAssertEqual(providers.state.rows?.first { $0.kind == "claude" }?.action, .signInAgain)
+        XCTAssertEqual(providers.state.rows?.first { $0.kind == "pi" }?.action, .signIn)
+
+        laptop.providerStepRefuse = .refused(code: "error", message: "Claude sign-in needs the yard's current login.")
+        providers.signIn(ProviderRow(kind: "codex", label: "Codex", action: .signInAgain))
+        let refused = await waitFor("provider refusal", state: { providers.state }) {
+            $0.rows?.first { $0.kind == "codex" }?.refusal != nil
+        }
+        XCTAssertEqual(
+            refused.rows?.first { $0.kind == "codex" }?.refusal,
+            "Claude sign-in needs the yard's current login."
+        )
+
+        laptop.providerStatusRefuse = .refused(code: "error", message: "Provider status is not available.")
+        await providers.refresh()
+        XCTAssertEqual(providers.state.error, "Provider status is not available.")
     }
 
     func testAMemberYardTheOwnerRemovedLeavesWithOneSentence() async throws {
@@ -1715,6 +1797,13 @@ final class FakeFollowed: Followed {
     var approvalsShown: [Int] = []
     /// Whether its calls are sealed inside the yard's channel.
     var sealed = false
+    var providersAnswer = ProvidersBoard()
+    var providerStatusAnswer = ProviderStatusBoard()
+    var providerStepAnswer = ProviderStepResult()
+    var providerStepCalls: [(String, String)] = []
+    var providersRefuse: ApiError? = nil
+    var providerStatusRefuse: ApiError? = nil
+    var providerStepRefuse: ApiError? = nil
     /// What a run approval answers: the pairing a `user device pair`
     /// card opened, nil on any other, and what the card's follow-ons did,
     /// nil on a card that carried none.
@@ -1861,6 +1950,22 @@ final class FakeFollowed: Followed {
         switches.append((key, on, weighed))
         if let switchRefuse { throw switchRefuse }
         return SwitchChange(key: key, was: !on, now: on)
+    }
+
+    func providers() async throws -> ProvidersBoard {
+        if let providersRefuse { throw providersRefuse }
+        return providersAnswer
+    }
+
+    func providerStatus() async throws -> ProviderStatusBoard {
+        if let providerStatusRefuse { throw providerStatusRefuse }
+        return providerStatusAnswer
+    }
+
+    func providerStep(kind: String, step: String) async throws -> ProviderStepResult {
+        providerStepCalls.append((kind, step))
+        if let providerStepRefuse { throw providerStepRefuse }
+        return providerStepAnswer
     }
 
     func ackInbox(through: Int64) async throws {

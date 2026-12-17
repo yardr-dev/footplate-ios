@@ -108,6 +108,8 @@ final class Nav {
     var pairing: Bool
     /// The paired-yards sheet, opened by a wake with no usable target.
     var yardListShown: Bool
+    /// The operator's Providers sheet.
+    var providersShown: Bool
     /// Forget this yard's confirmation, asked after the switch
     /// sheet shuts.
     var confirmingForget: Bool
@@ -127,6 +129,7 @@ final class Nav {
         self.linesPath = []
         self.pairing = false
         self.yardListShown = false
+        self.providersShown = false
         self.confirmingForget = false
         self.renaming = false
         self.signIn = nil
@@ -173,6 +176,7 @@ final class Nav {
 
     func showPages(yard: String) {
         yardListShown = false
+        providersShown = false
         place = .lines
         linesPath = [.pages(yard)]
     }
@@ -247,6 +251,7 @@ final class Nav {
     func didForgetAll() {
         pairing = false
         yardListShown = false
+        providersShown = false
         confirmingForget = false
         renaming = false
         signIn = nil

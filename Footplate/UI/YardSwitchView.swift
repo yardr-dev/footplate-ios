@@ -19,6 +19,7 @@ struct YardSwitchView: View {
     var onPages: () -> Void = {}
     var onForget: () -> Void = {}
     var onShellCards: (Bool) -> Void = { _ in }
+    var onProviders: () -> Void = {}
 
     // The rows and the buttons under them scroll together: a person with
     // a dozen yards has more rows than the sheet is tall, and the buttons
@@ -119,6 +120,10 @@ struct YardSwitchView: View {
                     .buttonStyle(FootplateButtonStyle(primary: false))
                 if let row = state.shellCards {
                     ShellCardsSwitch(row: row, onChange: onShellCards)
+                }
+                if state.providers {
+                    Button("Providers", action: onProviders)
+                        .buttonStyle(FootplateButtonStyle(primary: false))
                 }
                 if let error = state.error {
                     Text(error)

@@ -71,6 +71,15 @@ protocol Followed: AnyObject {
     /// read, and the yard's own words where it is not.
     func line(depot: String) async throws -> DepotLine
 
+    /// The operator's provider kinds and sign-in ways.
+    func providers() async throws -> ProvidersBoard
+
+    /// The operator's provider status, including kinds whose sign-in was lost.
+    func providerStatus() async throws -> ProviderStatusBoard
+
+    /// Files a provider step, for example a harness sign-in.
+    func providerStep(kind: String, step: String) async throws -> ProviderStepResult
+
     /// Picks `option`, or every option in `picks` on an ask that takes several
     /// (`picks` sent only when two or more are picked, and `option` alone for
     /// one), with `words` beside it; `weighed` only after a passed gate on a
@@ -107,4 +116,10 @@ protocol Followed: AnyObject {
     /// Turns the yard's switch `key` on or off, and answers where it stands
     /// now. `weighed` only after a passed gate on an on; an off sends none.
     func setSwitch(key: String, on: Bool, weighed: Bool) async throws -> SwitchChange
+}
+
+extension Followed {
+    func providers() async throws -> ProvidersBoard { ProvidersBoard() }
+    func providerStatus() async throws -> ProviderStatusBoard { ProviderStatusBoard() }
+    func providerStep(kind: String, step: String) async throws -> ProviderStepResult { ProviderStepResult() }
 }

@@ -329,6 +329,27 @@ final class YardClient: Sendable {
         try await answer(method: "Line", args: ["depot": depot], as: DepotLine.self)
     }
 
+    /// The harness kinds installed on the yard and the ways each can sign in.
+    /// The operator's call; a member or a yard before it is refused.
+    func providers() async throws -> ProvidersBoard {
+        try await answer(method: "Providers", args: [:], as: ProvidersBoard.self)
+    }
+
+    /// The kinds whose sign-in the yard has marked lost.
+    func providerStatus() async throws -> ProviderStatusBoard {
+        try await answer(method: "ProviderStatus", args: [:], as: ProviderStatusBoard.self)
+    }
+
+    /// Files a provider step. Sign-in returns the bead and ask the yard filed
+    /// or already holds; `weighed` is not sent for sign-in.
+    func providerStep(kind: String, step: String, actor: String) async throws -> ProviderStepResult {
+        try await answer(method: "ProviderStep", args: [
+            "kind": kind,
+            "step": step,
+            "actor": actor,
+        ], as: ProviderStepResult.self)
+    }
+
     /// Picks `option`, or every option in `picks` on an ask that takes several
     /// (`picks` sent only when two or more are picked, with `option` left out,
     /// since the yard refuses `option` beside `picks` and an older yard takes
