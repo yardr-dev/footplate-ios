@@ -1,11 +1,12 @@
 #!/usr/bin/env python3
-"""Exercise .yardr/test with fake xcodebuild and xcrun: its failure diagnosis,
-the script tests it runs ahead of xcodebuild, and its refusal of a bare
-<X>_SHOTS_DIR."""
+"""Exercise .yardr/test with fake xcodebuild, xcrun, flock and yardr: its failure
+diagnosis, the script tests it runs ahead of xcodebuild, its compute ticket
+wrapping, and its refusal of a bare <X>_SHOTS_DIR."""
 
 import os
 import shutil
 import subprocess
+import sys
 import tempfile
 import unittest
 from pathlib import Path
@@ -73,6 +74,30 @@ os.execvp(args[1], args[1:])
 '''
 
 
+STUB_YARDR = r'''#!/usr/bin/env python3
+import os
+import sys
+from pathlib import Path
+
+mode = os.environ.get("TEST_YARDR_MODE", "ok")
+if sys.argv[1:] == ["compute", "--help"]:
+    if mode == "old":
+        print("Usage:\n  yardr [command]")
+        sys.exit(0)
+    print("Usage:\n  yardr compute [flags] -- <command> [args...]")
+    sys.exit(0)
+if len(sys.argv) >= 2 and sys.argv[1] == "compute":
+    Path(os.environ["TEST_YARDR_LOG"]).write_text("\n".join(sys.argv[1:]) + "\n")
+    if os.environ.get("TEST_YARDR_WAIT") == "1":
+        print("compute: wait started at 1700000000", file=sys.stderr)
+        print("compute: waited 5 s", file=sys.stderr)
+    sep = sys.argv.index("--")
+    cmd = sys.argv[sep + 1 :]
+    os.execvp(cmd[0], cmd)
+sys.exit("unexpected yardr arguments: " + " ".join(sys.argv[1:]))
+'''
+
+
 # Each of these stands in for the script test of the same name that the gate
 # runs from the repository's scripts/ before xcodebuild: it logs its name,
 # and exits 7 where TEST_SCRIPT_FAIL names it. The real three would run the
@@ -125,6 +150,7 @@ class GateDiagnosisTests(unittest.TestCase):
             ("xcodebuild", STUB_XCODEBUILD),
             ("xcrun", STUB_XCRUN),
             ("flock", STUB_FLOCK),
+            ("yardr", STUB_YARDR),
         ]:
             stub = self.bin / name
             stub.write_text(text)
@@ -136,17 +162,23 @@ class GateDiagnosisTests(unittest.TestCase):
         self.argv_log = self.root / "xcodebuild-argv"
         self.xcrun_log = self.root / "xcrun-calls"
         self.script_log = self.root / "script-tests"
+        self.yardr_log = self.root / "yardr-argv"
 
     def run_gate(self, *args, **extra_env):
-        # The caller's own screenshot directories stay out: a bare one is
-        # refused, and a test that sets one says so.
-        env = {key: value for key, value in os.environ.items() if not key.endswith("_SHOTS_DIR")}
+        # The caller's own screenshot directories and landing flag stay out: a
+        # bare shots dir is refused, and a test that sets YARDR_LANDING says so.
+        env = {
+            key: value
+            for key, value in os.environ.items()
+            if not key.endswith("_SHOTS_DIR") and key != "YARDR_LANDING"
+        }
         env.update(
             {
                 "PATH": str(self.bin) + os.pathsep + env["PATH"],
                 "TEST_ARGV_LOG": str(self.argv_log),
                 "TEST_XCRUN_LOG": str(self.xcrun_log),
                 "TEST_SCRIPT_LOG": str(self.script_log),
+                "TEST_YARDR_LOG": str(self.yardr_log),
                 "TEST_SUMMARY": CANNED_SUMMARY,
             }
         )
@@ -304,6 +336,68 @@ class GateDiagnosisTests(unittest.TestCase):
                     self.assertIn(f"TEST_RUNNER_{name}", result.stderr)
                 self.assertEqual(self.script_tests_run(), [], "no script test should run")
                 self.assertFalse(self.argv_log.exists(), "xcodebuild should not run")
+
+    def test_takes_a_compute_ticket_and_passes_wait_lines_to_stderr(self):
+        result = self.run_gate(TEST_GATE_MODE="pass", TEST_YARDR_WAIT="1")
+
+        self.assertEqual(result.returncode, 0, result.stderr)
+        yardr_argv = self.yardr_log.read_text().splitlines()
+        self.assertEqual(
+            yardr_argv[:6],
+            ["compute", "--why", "footplate-ios-gate", "--", "sh", "-ec"],
+            yardr_argv,
+        )
+        self.assertIn("compute: wait started at 1700000000", result.stderr)
+        self.assertIn("compute: waited 5 s", result.stderr)
+        self.assertNotIn("compute: wait started at", result.stdout)
+        self.assertNotIn("compute: waited 5 s", result.stdout)
+
+    def test_landing_sets_the_landing_compute_class(self):
+        result = self.run_gate(TEST_GATE_MODE="pass", YARDR_LANDING="1")
+
+        self.assertEqual(result.returncode, 0, result.stderr)
+        yardr_argv = self.yardr_log.read_text().splitlines()
+        self.assertEqual(
+            yardr_argv[:8],
+            ["compute", "--why", "footplate-ios-gate", "--class", "landing", "--", "sh", "-ec"],
+            yardr_argv,
+        )
+
+    def test_runs_without_a_ticket_when_yardr_is_absent_or_older(self):
+        # Absent: drop the stub and any PATH directory holding a real yardr,
+        # keeping python3 reachable so the script tests still run.
+        with self.subTest(case="absent"):
+            (self.bin / "yardr").unlink()
+            filtered = [
+                d
+                for d in os.environ["PATH"].split(os.pathsep)
+                if d and not (Path(d) / "yardr").is_file()
+            ]
+            path = os.pathsep.join([str(self.bin), *filtered])
+            if shutil.which("python3", path=path) is None:
+                (self.bin / "python3").symlink_to(sys.executable)
+
+            result = self.run_gate(TEST_GATE_MODE="pass", PATH=path)
+
+            self.assertEqual(result.returncode, 0, result.stderr)
+            self.assertIn("test: yardr compute unavailable, running without a ticket", result.stderr)
+            self.assertTrue(self.argv_log.exists(), "xcodebuild should run")
+            self.assertFalse(self.yardr_log.exists(), "yardr compute should not run")
+
+        # Older yardr: answers `compute --help` with root help and exit 0.
+        with self.subTest(case="older"):
+            stub = self.bin / "yardr"
+            stub.write_text(STUB_YARDR)
+            stub.chmod(0o755)
+            self.argv_log.unlink(missing_ok=True)
+            self.yardr_log.unlink(missing_ok=True)
+
+            result = self.run_gate(TEST_GATE_MODE="pass", TEST_YARDR_MODE="old")
+
+            self.assertEqual(result.returncode, 0, result.stderr)
+            self.assertIn("test: yardr compute unavailable, running without a ticket", result.stderr)
+            self.assertTrue(self.argv_log.exists(), "xcodebuild should run")
+            self.assertFalse(self.yardr_log.exists(), "yardr compute should not run")
 
 
 if __name__ == "__main__":

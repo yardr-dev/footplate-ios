@@ -64,6 +64,23 @@ for script in scripts/test-*.py; do
     exit "$rc"
   }
 done
+# Take a machine compute ticket for xcodebuild so this depot shares the Mac
+# with other builds instead of running beside them. It sits inside the
+# simulator lock below so a second run waiting for the simulator holds no
+# ticket meanwhile, and compute's stderr stays outside the tee pipe so
+# merge-local reads its wait lines. A nested call under an outer ticket shares
+# it via YARDR_COMPUTE_HELD. An older yardr can answer an unknown command's
+# --help with root help and success, so require the command's own usage.
+if yardr compute --help 2>&1 | grep '^  yardr compute ' >/dev/null; then
+  ticket="yardr compute --why footplate-ios-gate"
+  if [ -n "${YARDR_LANDING:-}" ]; then
+    ticket="$ticket --class landing"
+  fi
+  ticket="$ticket --"
+else
+  ticket=
+  echo "test: yardr compute unavailable, running without a ticket" >&2
+fi
 # Every run installs and launches the same app on the one simulator, so two at
 # once (two worktrees, or a worktree and a landing) kill each other's test host
 # ("Test crashed with signal kill") though no test failed. So hold a lock from
@@ -89,7 +106,9 @@ flock -s -n "$lock" true || echo "waiting for another run on the simulator ($loc
 # The bare run and a named one both go through this function, so the lock, the
 # boot and the destination have one copy: its own $1, if any, is the suite.
 gate() {
-  flock -o "$lock" sh -ec '
+  # $ticket is split on purpose (no spaces in --why) and empty without yardr compute.
+  # shellcheck disable=SC2086
+  flock -o "$lock" $ticket sh -ec '
     xcrun simctl bootstatus "$1" -b
     shift
     exec xcodebuild test "$@"
