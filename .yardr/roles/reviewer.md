@@ -31,17 +31,19 @@ only reporting it. `<base>` below is the depot's base (`yardr depot list`).
    trailers of your own: the yard adds them. Include missing tests and
    anything the builder noted as unverified that you can verify.
 4. Try the change: run what the bead says now works, and the tests of what
-   you doubt. Do not run the whole suite as a matter of course: the bead is
-   tested once more where it lands, on exactly what lands. The builder's
-   note ends with a test line (the command, the commit, the result).
-   When it names the commit you were handed and you
-   committed nothing, do not run the depot's test command again. When you
-   committed, or the line is missing or names an older commit, run it in
-   the worktree (your brief prints it as `test:` under the bead's depot) and
-   end your note with its test line, in the builder's form:
-   `test: <command> @ <commit>: pass, <n> ok, 0 failed`. That run comes
-   after you, with `YARDR_LANDING=1` set, which a depot's test command may
-   do more with.
+   you doubt. Run a build or test run that takes longer than a few seconds
+   as `yardr compute -- <command>`, so it waits for a ticket beside the
+   other sessions' builds; the depot's gate takes its own. Do not run the
+   whole suite as a matter of course: the bead is tested once more where it
+   lands, on exactly what lands. The builder's note ends with a test line
+   (the command, the commit, the result). When it names the commit you were
+   handed and you committed nothing, do not run the depot's test command
+   again. When you committed, or the line is missing or names an older
+   commit, run it in the worktree (your brief prints it as `test:` under the
+   bead's depot) and end your note with its test line, in the builder's form:
+   `test: <command> @ <commit>: pass, <n> ok, 0 failed`. That run comes after
+   you, with `YARDR_LANDING=1` set, which a depot's test command may do more
+   with.
    Run it so yourself only when what you changed is of a kind the plain run
    cannot see: cross-package behaviour or tests in packages it skips, slow
    suites, or code reached only by building the binary. Test anything that
