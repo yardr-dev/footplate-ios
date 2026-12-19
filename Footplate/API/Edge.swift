@@ -382,14 +382,15 @@ final class Edge: Sendable {
     /// that relays them reads no code, no token and no key, gets one
     /// online guess at the code a run, and has no recorded run to
     /// test candidate codes against. That holds only where the code
-    /// itself never crossed the edge: a code it handed out, as it
-    /// does a member's, is known to it, which can then sit in the run
-    /// as either end. The device sends nothing that holds its key
-    /// until the yard's confirmation has held, and no plain
-    /// redemption follows a refusal: a yard that takes no run is
-    /// said so, with the code unspent, since an edge that could
-    /// turn a refusal into a plain code would have the code and
-    /// the token. The yard's channel key, which the sealed answer
+    /// itself never crossed the edge: a member's code comes from the
+    /// yard's own pairing page, which the edge carries, so it is
+    /// known to it, which can then sit in the run as either end (the
+    /// Read step says so before Pair). The device sends nothing
+    /// that holds its key until the yard's confirmation has held,
+    /// and no plain redemption follows a refusal: a yard that takes
+    /// no run is said so, with the code unspent, since an edge that
+    /// could turn a refusal into a plain code would have the code
+    /// and the token. The yard's channel key, which the sealed answer
     /// carries beside the token, is the one the device pins as a
     /// QR's is pinned.
     func pairPAKE(code: String, session: String, yard: String = "", devicePrivate: Data) async throws -> (paired: Paired, yardPublic: Data) {
@@ -716,8 +717,6 @@ func pairingRefused(_ code: String) -> ApiError {
         message = "That is no code: a code is eight letters and digits, as the yard printed them."
     case "no_pairing":
         message = "No pairing is open at this yard: none was opened, or the code was used, ran out or was ended. Its operator opens one: yardr user device pair <user> <device>"
-    case "member_code":
-        message = "A code typed for another account's yard cannot seal this phone: the edge hands a member's code out, so it can read it. Ask the yard's operator to open a pairing QR on the yard's own screen, and scan that. Nothing was sent, and the code is still good."
     case "no_pake":
         message = "This yard takes no typed code sealed: it holds no channel key, or is older than that. Update yardr on the yard, or scan the pairing QR its operator opens on the yard's own screen. Nothing was spent, and the code is still good."
     case "pake_over":

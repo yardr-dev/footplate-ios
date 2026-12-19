@@ -183,4 +183,26 @@ extension CodeTests {
             .refused(why: "That is not a pairing's code: yardr user device pair --qr draws one.")
         )
     }
+
+    // The Read step says a code came through the yard's web page where it
+    // is another account's yard's and no QR key sealed it, typed or
+    // scanned; a bare yard's, a yard of its own's and a QR that held the
+    // key say nothing.
+    func testOnlyAMembersCodeWithNoKeySaysItCameThroughTheWebPage() {
+        let rows: [(CodeRead, Bool)] = [
+            (typedCode(yard: "alice/lab", code: "R2VH-6NQD"), true),
+            (readQr("https://my.yardr.dev#R2VH-6NQD#alice/lab", edge: edge), true),
+            (typedCode(yard: "", code: "K7QM-2XPD"), false),
+            (typedCode(yard: "laptop", code: "M4TR-9KWE"), false),
+            (readQr("https://my.yardr.dev#R2VH-6NQD#alice/lab#\(channelKey)", edge: edge), false),
+            (readQr("https://yard.example.net#K7QM-2XPD", edge: edge), false),
+        ]
+        for (read, said) in rows {
+            guard case .code(let code) = read else {
+                XCTFail("\(read)")
+                continue
+            }
+            XCTAssertEqual(code.pageLine != nil, said, "\(code)")
+        }
+    }
 }

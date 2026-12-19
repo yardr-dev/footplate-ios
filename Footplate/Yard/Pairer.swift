@@ -85,10 +85,12 @@ final class Pairer {
         guard let account = records.kept.account else { throw ApiError.notSignedIn }
         // A yard of another account pairs as an own named yard does: the
         // member's own session beside the code, and its `owner/yard` in
-        // `X-Edge-Yard`, which is how the edge names it. Where the QR
-        // the code came from held the yard's channel key, the code is
-        // redeemed sealed to it, with a key of this phone's made for
-        // the yard and kept beside the token.
+        // `X-Edge-Yard`, which is how the edge names it. Its code comes
+        // from the yard's own pairing page, which the edge carries, and
+        // is redeemed as any other is (the Read step says the edge could
+        // have read it). Where the QR the code came from held the yard's
+        // channel key, the code is redeemed sealed to it, with a key of
+        // this phone's made for the yard and kept beside the token.
         if !code.channel.isEmpty {
             return try await pairSealed(code: code, name: name, session: account.session)
         }
@@ -146,17 +148,13 @@ final class Pairer {
     /// exchanged under the key the run derives, and the yard's own
     /// key learned from its sealed answer in place of a QR's. The
     /// edge reads no code, token or key, and gets one online guess
-    /// a run. It holds where the code never crossed the edge: a code
-    /// the edge handed out, as it does a member's, is known to it,
-    /// which could sit in the run as either end, so a code typed
-    /// for another account's yard is refused before anything is
-    /// sent, with the code still good. A member is sealed by the QR
-    /// the yard's operator opens on its own screen, which no typed
-    /// code stands in for.
+    /// a run. It holds where the code never crossed the edge. A
+    /// member's code comes from the yard's own pairing page, which
+    /// the edge carries: the edge could have read it, and sit in the
+    /// run as either end, so the pairing is as private as that page,
+    /// which the Read step says before Pair. A typed member code
+    /// runs as any other does.
     private func pairTyped(code: PairingCode, name: String, session: String) async throws -> PairedYard {
-        if memberYard(name) != nil {
-            throw pairingRefused("member_code")
-        }
         let device = try makeDeviceKey()
         let (paired, yardPublic) = try await edge.pairPAKE(
             code: code.code, session: session, yard: name,

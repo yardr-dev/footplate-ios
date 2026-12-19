@@ -29,6 +29,17 @@ struct PairingCode: Equatable, Sendable {
     /// phone the yard has no channel, which the edge cannot rewrite,
     /// and its code is redeemed plain as it always was.
     var typed: Bool = false
+
+    /// What the Read step says before Pair of a code that came through
+    /// a yard's web page, which the edge carries (the pairing page of a
+    /// yard of another account shows its QR and its code as text): the
+    /// edge could read it, so the pairing is as private as the page.
+    /// Nil for any other code: a bare yard's, a yard of its own's, and
+    /// a QR that held the yard's channel key, which seals it.
+    var pageLine: String? {
+        guard channel.isEmpty, address.isEmpty, memberYard(yard) != nil else { return nil }
+        return "This code came through the yard's web page, which the edge carries, so the edge could read it. The pairing is as private as that page."
+    }
 }
 
 /// What a scan or the typed fields read as.

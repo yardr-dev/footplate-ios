@@ -1,10 +1,11 @@
 import SwiftUI
 
 // Pair with a yard, design 3.2: Scan and Type the code; after a
-// scan, what was read as three rows and Pair; a refusal in the
-// error colour under the button. Type the code shows the address as
-// a line of text, the build's edge, with a quiet choice for a yard's
-// own address, which opens the address field and hides the yard's.
+// scan, what was read as three rows and Pair, a member's code saying
+// under them how private it is; a refusal in the error colour under
+// the button. Type the code shows the address as a line of text, the
+// build's edge, with a quiet choice for a yard's own address, which
+// opens the address field and hides the yard's.
 // Where no yard is paired, Try a demo opens a made-up one to look
 // around in (`onDemo`); the cover that pairs another yard offers none.
 // Where a sign-in is kept and no yard is paired, a line says whom the
@@ -185,6 +186,16 @@ struct PairScreen: View {
                     FieldRow(label: "yard", value: code.yard.isEmpty ? "the account's own" : code.yard)
                 }
                 FieldRow(label: "code", value: code.code, mono: true)
+                // A member's code came through the yard's web page, which
+                // the edge carries: said before Pair, as the pairing is
+                // only as private as that page.
+                if let line = code.pageLine {
+                    Text(line)
+                        .themeType(.body)
+                        .foregroundStyle(ThemeColor.textSecondary.color)
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                        .padding(.top, 12)
+                }
                 Button(model.state.busy ? "Pairing…" : "Pair") {
                     Task { await model.pair() }
                 }

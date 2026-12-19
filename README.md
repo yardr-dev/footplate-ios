@@ -15,21 +15,23 @@ does. No code is shared with the other footplates: this one is Swift drawn
 with SwiftUI on the same protocol.
 
 A person has one account, and a yard another person owns and made them a
-member of pairs beside their own: from a scanned pairing QR that names it
-`owner/yard`, signed in as themselves. The head line and the yard switch call
-it `lab — member of alice's yard`. When its owner removes the membership, the
-yard leaves the phone with one sentence that says so. A code typed for
-another account's yard is refused before anything is sent, and stays good: the
-edge hands a member's code out, so a typed one could not seal the phone. The QR
-the yard's operator opens on the yard's own screen does.
+member of pairs beside their own, signed in as themselves: from a scanned
+pairing QR that names it `owner/yard`, or from the code the yard's pairing page
+shows as text, typed with the yard's name as `owner/yard`. The head line and
+the yard switch call it `lab — member of alice's yard`. When its owner removes
+the membership, the yard leaves the phone with one sentence that says so. A
+member's code came through the yard's web page, which the edge carries, so the
+edge could read it: before Pair the phone says so, and that the pairing is as
+private as that page.
 
 A code typed or read aloud pairs through a PAKE (SPAKE2, RFC 9382). The phone
 and the yard run it on the code and swap their channel keys under the key it
 derives, so the edge that relays the run reads no code, token or key. It gets
 one online guess at the code a run, and a recorded run gives it nothing to test
 candidates against. That holds for a code that never crossed the edge, such as
-one shown on the yard's own screen; a code the edge hands out, a member's for
-one, is outside it. A typed code is never redeemed plain at the edge. A yard
+one shown on the yard's own screen; a code that came through the yard's web
+page, a member's for one, crossed it, and the run seals nothing against an edge
+that read the code. A typed code is never redeemed plain at the edge. A yard
 that takes no run (no channel key, or older than the PAKE) is said so with the
 code unspent, and the person scans the QR its operator opens instead. A scanned
 QR with no fourth field keeps its plain redemption, and so does a yard of your

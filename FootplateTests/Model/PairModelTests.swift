@@ -206,8 +206,7 @@ final class PairModelTests: XCTestCase {
         legacy.records.keepSession(account: legacy.fake.email, session: legacy.fake.session())
         XCTAssertEqual(legacy.records.kept.account?.handle, "")
         legacy.fake.next("/kratos/sessions/whoami", .json(200, #"{"identity": {"traits": {"email": "jo@example.com", "handle": "jo"}}}"#))
-        // The own yard is typed; the other account's is scanned, since a
-        // code typed for another account's yard is refused (below).
+        // The own yard is typed; the other account's is scanned.
         legacy.nav.showPair()
         legacy.pair.typeCode()
         legacy.pair.typed(yard: "jo/laptop", code: legacy.fake.laptop.code ?? "")
@@ -224,21 +223,56 @@ final class PairModelTests: XCTestCase {
         XCTAssertEqual(legacy.records.kept.yards.map(\.name), ["laptop", "alice/lab"])
         XCTAssertEqual(legacy.records.kept.yards.map(\.owner), ["", "alice"])
 
-        // A code typed for another account's yard is refused before
-        // anything is sent, and is still good: the edge hands a member's
-        // code out, so a PAKE on it would not seal the phone, and only
-        // the QR the operator opens on the yard's own screen does.
+        // A code typed for another account's yard pairs through the PAKE as
+        // an own yard's does, and no request carries it plain. It came
+        // through the yard's web page, which the edge carries, so the Read
+        // step says the edge could have read it.
         let member = try makeWorld()
         member.records.keepSession(account: member.fake.email, handle: "jo", session: member.fake.session())
+        let session = try XCTUnwrap(member.records.kept.account?.session)
         member.pair.typeCode()
         member.pair.typed(yard: "alice/lab", code: member.fake.lab.code ?? "")
         member.pair.readTyped()
+        let read = PairingCode(code: "R2VH-6NQD", yard: "alice/lab", typed: true)
+        XCTAssertEqual(member.pair.state.step, .read(read))
+        XCTAssertEqual(
+            read.pageLine,
+            "This code came through the yard's web page, which the edge carries, so the edge could read it. The pairing is as private as that page."
+        )
         await member.pair.pair()
-        XCTAssertEqual(member.pair.state.error, pairingRefusedWords("member_code"))
-        XCTAssertTrue(member.pair.state.error?.contains("Nothing was sent, and the code is still good.") == true)
-        XCTAssertEqual(member.fake.requestCount, 0)
-        XCTAssertNotNil(member.fake.lab.code)
-        XCTAssertTrue(member.records.kept.yards.isEmpty)
+        XCTAssertNil(member.pair.state.error)
+        let sent = member.fake.allRequests
+        XCTAssertEqual(sent.map(\.path), ["/user/pair", "/user/pair", "/user/pair", "/user/e2e", "/user/e2e"])
+        XCTAssertEqual(
+            sent.prefix(3).map { ($0.bodyObject()["pake"] as? [String: Any])?["step"] as? String },
+            ["start", "confirm", "finish"]
+        )
+        XCTAssertTrue(sent.allSatisfy { $0.bodyObject()["code"] == nil }, "\(sent.map(\.bodyText))")
+        XCTAssertTrue(sent.allSatisfy { $0.header("X-Edge-Token") == session && $0.header("X-Edge-Yard") == "alice/lab" })
+        XCTAssertTrue(sent.allSatisfy { $0.header("Authorization") == nil })
+        let sealed = try XCTUnwrap(member.records.kept.selectedYard)
+        XCTAssertEqual(sealed.name, "alice/lab")
+        XCTAssertEqual(sealed.owner, "alice")
+        XCTAssertEqual(sealed.sealedHow, "paired")
+        XCTAssertNotNil(sealed.channel)
+        XCTAssertNil(member.fake.lab.code, "the code is spent")
+
+        // A yard that takes no run (no channel key, or older than the PAKE)
+        // answers the start 400: said so, the code unspent, and the code is
+        // not sent plain after it.
+        let old = try makeWorld()
+        old.records.keepSession(account: old.fake.email, handle: "jo", session: old.fake.session())
+        old.fake.nextFor(yard: "alice/lab", path: "/user/pair", FakeResponse(status: 400, text: "Bad Request\n"))
+        old.pair.typeCode()
+        old.pair.typed(yard: "alice/lab", code: old.fake.lab.code ?? "")
+        old.pair.readTyped()
+        await old.pair.pair()
+        XCTAssertEqual(old.pair.state.error, pairingRefusedWords("no_pake"))
+        XCTAssertEqual(old.fake.allRequests.map(\.path), ["/user/pair"])
+        XCTAssertNotNil(old.fake.allRequests.first?.bodyObject()["pake"])
+        XCTAssertTrue(old.fake.allRequests.allSatisfy { $0.bodyObject()["code"] == nil })
+        XCTAssertNotNil(old.fake.lab.code, "the code is unspent")
+        XCTAssertTrue(old.records.kept.yards.isEmpty)
     }
 
     /// What the pairing says of a refusal `code`, as the sentence a
