@@ -1,13 +1,14 @@
 #!/usr/bin/env python3
 """Exercise .yardr/test with fake xcodebuild, xcrun, flock and yardr: its failure
 diagnosis, the script tests it runs ahead of xcodebuild, its compute ticket
-wrapping, and its refusal of a bare <X>_SHOTS_DIR."""
+wrapping, its refusal of a bare <X>_SHOTS_DIR, and its quiet-timeout fuse."""
 
 import os
 import shutil
 import subprocess
 import sys
 import tempfile
+import time
 import unittest
 from pathlib import Path
 
@@ -17,10 +18,13 @@ SCRIPT = Path(__file__).resolve().parent.parent / ".yardr" / "test"
 
 STUB_XCODEBUILD = r'''#!/usr/bin/env python3
 import os
+import signal
 import sys
+import time
 from pathlib import Path
 
 Path(os.environ["TEST_ARGV_LOG"]).write_text("\n".join(sys.argv[1:]) + "\n")
+Path(os.environ["TEST_PID_LOG"]).write_text(f"{os.getpid()}\n")
 bundle = sys.argv[sys.argv.index("-resultBundlePath") + 1]
 mode = os.environ.get("TEST_GATE_MODE", "pass")
 if mode != "nobundle-fail":
@@ -39,6 +43,19 @@ elif mode == "named-fail":
     print("Testing failed:")
     print("** TEST FAILED **")
     sys.exit(65)
+elif mode == "silent":
+    print("Building target Footplate", flush=True)
+    time.sleep(60)
+elif mode == "active":
+    for step in range(5):
+        print(f"step {step}", flush=True)
+        time.sleep(1)
+    print("Executed 417 tests, with 0 failures (0 unexpected)", flush=True)
+    print("** TEST SUCCEEDED **", flush=True)
+elif mode == "ignore-term":
+    signal.signal(signal.SIGTERM, signal.SIG_IGN)
+    print("Building target Footplate", flush=True)
+    time.sleep(60)
 else:
     sys.exit("unexpected TEST_GATE_MODE")
 '''
@@ -160,22 +177,26 @@ class GateDiagnosisTests(unittest.TestCase):
         for name in SCRIPT_TESTS:
             (self.scripts / name).write_text(STUB_SCRIPT_TEST)
         self.argv_log = self.root / "xcodebuild-argv"
+        self.pid_log = self.root / "xcodebuild-pid"
         self.xcrun_log = self.root / "xcrun-calls"
         self.script_log = self.root / "script-tests"
         self.yardr_log = self.root / "yardr-argv"
 
     def run_gate(self, *args, **extra_env):
-        # The caller's own screenshot directories and landing flag stay out: a
-        # bare shots dir is refused, and a test that sets YARDR_LANDING says so.
+        # The caller's own screenshot directories, landing flag and quiet fuse
+        # stay out: a bare shots dir is refused, and tests that set the others
+        # say so.
         env = {
             key: value
             for key, value in os.environ.items()
-            if not key.endswith("_SHOTS_DIR") and key != "YARDR_LANDING"
+            if not key.endswith("_SHOTS_DIR")
+            and key not in ("YARDR_LANDING", "FOOTPLATE_GATE_QUIET")
         }
         env.update(
             {
                 "PATH": str(self.bin) + os.pathsep + env["PATH"],
                 "TEST_ARGV_LOG": str(self.argv_log),
+                "TEST_PID_LOG": str(self.pid_log),
                 "TEST_XCRUN_LOG": str(self.xcrun_log),
                 "TEST_SCRIPT_LOG": str(self.script_log),
                 "TEST_YARDR_LOG": str(self.yardr_log),
@@ -398,6 +419,58 @@ class GateDiagnosisTests(unittest.TestCase):
             self.assertIn("test: yardr compute unavailable, running without a ticket", result.stderr)
             self.assertTrue(self.argv_log.exists(), "xcodebuild should run")
             self.assertFalse(self.yardr_log.exists(), "yardr compute should not run")
+
+    def test_silent_xcodebuild_stops_with_exit_2_and_keeps_tmpdir(self):
+        start = time.monotonic()
+        result = self.run_gate(TEST_GATE_MODE="silent", FOOTPLATE_GATE_QUIET="2")
+        elapsed = time.monotonic() - start
+
+        bundle = self.bundle_path()
+        tmpdir = bundle.parent
+        self.addCleanup(shutil.rmtree, tmpdir, ignore_errors=True)
+        self.assertEqual(result.returncode, 2, result.stderr)
+        self.assertLess(elapsed, 20.0, f"quiet fuse took {elapsed:.1f} s")
+        self.assertIn(
+            f"gate: xcodebuild made no output for 2 s and was stopped: could not run (the machine, not the change); bundle: {bundle}",
+            result.stderr,
+        )
+        self.assertNotIn("TEST FAILED", result.stderr)
+        self.assertFalse(self.xcrun_log.exists(), "xcresulttool should not run")
+        self.assertTrue(tmpdir.is_dir(), "a quiet-stopped run should keep its tmpdir")
+        self.assertTrue((tmpdir / "quiet").is_file())
+        pid = int(self.pid_log.read_text().strip())
+        self.assertEqual(int((tmpdir / "xcodebuild.pid").read_text().strip()), pid)
+        with self.assertRaises(ProcessLookupError):
+            os.kill(pid, 0)
+
+    def test_active_xcodebuild_passes_under_short_quiet_limit(self):
+        result = self.run_gate(TEST_GATE_MODE="active", FOOTPLATE_GATE_QUIET="2")
+
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertFalse(self.bundle_path().exists(), "a pass should remove its tmpdir")
+        self.assertNotIn("made no output", result.stderr)
+
+    def test_silent_xcodebuild_ignoring_term_is_killed_and_exits_2(self):
+        start = time.monotonic()
+        result = self.run_gate(TEST_GATE_MODE="ignore-term", FOOTPLATE_GATE_QUIET="2")
+        elapsed = time.monotonic() - start
+
+        bundle = self.bundle_path()
+        tmpdir = bundle.parent
+        self.addCleanup(shutil.rmtree, tmpdir, ignore_errors=True)
+        self.assertEqual(result.returncode, 2, result.stderr)
+        self.assertLess(elapsed, 20.0, f"TERM-ignoring stub took {elapsed:.1f} s")
+        self.assertIn(
+            f"gate: xcodebuild made no output for 2 s and was stopped: could not run (the machine, not the change); bundle: {bundle}",
+            result.stderr,
+        )
+        self.assertNotIn("TEST FAILED", result.stderr)
+        self.assertFalse(self.xcrun_log.exists(), "xcresulttool should not run")
+        self.assertTrue(tmpdir.is_dir(), "a quiet-stopped run should keep its tmpdir")
+        pid = int(self.pid_log.read_text().strip())
+        self.assertEqual(int((tmpdir / "xcodebuild.pid").read_text().strip()), pid)
+        with self.assertRaises(ProcessLookupError):
+            os.kill(pid, 0)
 
 
 if __name__ == "__main__":

@@ -10,6 +10,9 @@
 # A missing destination must fail rather than silently testing another phone.
 # A screenshot suite takes its directory as TEST_RUNNER_<X>_SHOTS_DIR; a bare
 # <X>_SHOTS_DIR is refused before anything runs, as xcodebuild would drop it.
+# FOOTPLATE_GATE_QUIET (default 900 s) stops an xcodebuild that makes no output
+# for that long and exits 2 ("could not run") so a stall does not hold the
+# simulator lock; values under 15 s check every 1 s instead of every 15 s.
 set -e
 # A second name would be dropped without a word, and the pass would hide it.
 if [ "$#" -gt 1 ]; then
@@ -102,7 +105,8 @@ flock -s -n "$lock" true || echo "waiting for another run on the simulator ($loc
 # xcodebuild shuts down only a simulator it booted itself, so this one stays
 # booted after the run for the next run of the same session. scripts/sims-down
 # shuts it down when the depot's sessions are done. The quoted script is
-# the inner shell's own: its $1 is the simulator, its $@ the xcodebuild arguments.
+# the inner shell's own: its $1 is the simulator, its $2 the pid file, its $@
+# the xcodebuild arguments.
 # The bare run and a named one both go through this function, so the lock, the
 # boot and the destination have one copy: its own $1, if any, is the suite.
 gate() {
@@ -110,15 +114,33 @@ gate() {
   # shellcheck disable=SC2086
   flock -o "$lock" $ticket sh -ec '
     xcrun simctl bootstatus "$1" -b
-    shift
+    pidfile=$2
+    shift 2
+    printf "%s\n" "$$" >"$pidfile.tmp"
+    mv "$pidfile.tmp" "$pidfile"
     exec xcodebuild test "$@"
-  ' sh "$sim" \
+  ' sh "$sim" "$pidfile" \
     -project Footplate.xcodeproj \
     -scheme Footplate \
     -destination "platform=iOS Simulator,id=$sim" \
     -only-testing:"FootplateTests${1:+/$1}" \
     -resultBundlePath "$bundle"
 }
+quiet=${FOOTPLATE_GATE_QUIET:-900}
+case "$quiet" in
+  ''|*[!0-9]*)
+    echo "FOOTPLATE_GATE_QUIET must be a positive number of seconds (got '$quiet')" >&2
+    exit 1
+    ;;
+esac
+if [ "$quiet" -le 0 ]; then
+  echo "FOOTPLATE_GATE_QUIET must be a positive number of seconds (got '$quiet')" >&2
+  exit 1
+fi
+poll=15
+if [ "$quiet" -lt "$poll" ]; then
+  poll=1
+fi
 # Every run keeps its output and its result bundle in one temp dir: a failure
 # that names no failing test is diagnosed from the bundle instead, so the dir
 # stays behind an xcodebuild failure and goes after anything else.
@@ -126,14 +148,101 @@ tmpdir=$(mktemp -d)
 log=$tmpdir/gate.log
 status=$tmpdir/gate.status
 bundle=$tmpdir/Footplate.xcresult
-trap 'rm -rf "$tmpdir"' EXIT
+pidfile=$tmpdir/xcodebuild.pid
+quiet_mark=$tmpdir/quiet
+watcher=
+keep_tmpdir=
+stop_watcher() {
+  if [ -n "$watcher" ]; then
+    kill "$watcher" 2>/dev/null || true
+    wait "$watcher" 2>/dev/null || true
+    watcher=
+  fi
+}
+cleanup() {
+  stop_watcher
+  if [ -z "$keep_tmpdir" ]; then
+    rm -rf "$tmpdir"
+  fi
+}
+trap cleanup EXIT
+trap 'exit 130' INT
+trap 'exit 143' TERM
+# Watch $log by byte count rather than mtime (whose resolution varies) so an
+# xcodebuild that stops making output cannot hold the simulator lock forever.
+# The clock starts once $pidfile appears so waiting on flock, yardr compute or
+# bootstatus does not count as silence.
+watch_quiet() {
+  sleep_pid=
+  trap '
+    if [ -n "$sleep_pid" ]; then
+      kill "$sleep_pid" 2>/dev/null || true
+    fi
+    exit 0
+  ' TERM INT
+  watching=0
+  last_size=0
+  quiet_for=0
+  while :; do
+    sleep "$poll" &
+    sleep_pid=$!
+    wait "$sleep_pid" 2>/dev/null || true
+    sleep_pid=
+    if [ ! -s "$pidfile" ]; then
+      continue
+    fi
+    size=$(wc -c <"$log" 2>/dev/null || echo 0)
+    size=$((${size:-0} + 0))
+    if [ "$watching" -eq 0 ]; then
+      watching=1
+      last_size=$size
+      quiet_for=0
+      continue
+    fi
+    if [ "$size" -ne "$last_size" ]; then
+      last_size=$size
+      quiet_for=0
+      continue
+    fi
+    quiet_for=$((quiet_for + poll))
+    if [ "$quiet_for" -ge "$quiet" ]; then
+      pid=$(cat "$pidfile" 2>/dev/null || true)
+      if [ -z "$pid" ] || ! kill -0 "$pid" 2>/dev/null; then
+        exit 0
+      fi
+      printf '%s\n' "$quiet_for" >"$quiet_mark"
+      kill -TERM "$pid" 2>/dev/null || true
+      i=0
+      while [ "$i" -lt 10 ]; do
+        kill -0 "$pid" 2>/dev/null || exit 0
+        sleep 1 &
+        sleep_pid=$!
+        wait "$sleep_pid" 2>/dev/null || true
+        sleep_pid=
+        i=$((i + 1))
+      done
+      kill -KILL "$pid" 2>/dev/null || true
+      exit 0
+    fi
+  done
+}
+: >"$log"
+watch_quiet </dev/null >/dev/null 2>&1 &
+watcher=$!
 # tee shows the output as it comes and keeps it in a file to count from. sh has
 # no pipefail, so the pipe's status is tee's: the subshell writes xcodebuild's to
 # a second file, with set +e so that the set -e above cannot end it before.
 (set +e; gate "$@"; echo $? >"$status") | tee "$log"
+stop_watcher
+if [ -f "$quiet_mark" ]; then
+  keep_tmpdir=1
+  quiet_s=$(cat "$quiet_mark" 2>/dev/null || true)
+  echo "gate: xcodebuild made no output for ${quiet_s:-$quiet} s and was stopped: could not run (the machine, not the change); bundle: $bundle" >&2
+  exit 2
+fi
 rc=$(cat "$status")
 if [ "$rc" != 0 ]; then
-  trap - EXIT
+  keep_tmpdir=1
   echo "gate: TEST FAILED (exit ${rc:-1}); bundle: $bundle" >&2
   # A failure that names its failing tests needs nothing more than the bundle's
   # path; one that names none (a killed test host fails mute) prints what the
