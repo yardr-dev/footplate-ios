@@ -282,6 +282,11 @@ struct DecisionScreen: View {
         .foregroundStyle(ThemeColor.textPrimary.color)
         .background(ThemeColor.surfaceApp.color.ignoresSafeArea())
         .navigationTitle("Decision")
+        // Said here, not left to the list's: a stack built with the card
+        // already on its path (`Nav.showDecision` before Decide was ever
+        // shown) has none to take after, and its large title lands on the
+        // card's first line.
+        .navigationBarTitleDisplayMode(.inline)
         .toolbar(.hidden, for: .tabBar)
         .onAppear { model.open(yard: yard, bead: bead, ask: ask) }
         .onDisappear {

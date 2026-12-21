@@ -8,8 +8,9 @@ import XCTest
 // under their banner with the data the yard makes up, Chat on the
 // coordinator's conversation with the crew sheet and the yard drawer over it,
 // in the system's dark and light, at phone and pad size. Hand-run for the bead note; the gate
-// runs it too, and it only asserts that each screen renders non-empty and
-// that the demo has data to draw. PNGs land in
+// runs it too, and it asserts that each screen renders non-empty, that the
+// demo has data to draw and that the question's card opened from Chat draws
+// as the one over Decide's list. PNGs land in
 // `TEST_RUNNER_DEMO_SHOTS_DIR`, or the temporary directory's `demo-shots`
 // where that names none.
 @MainActor
@@ -117,20 +118,71 @@ final class DemoScreenshotTests: XCTestCase {
         try await render(tabs(), scene: scene, size: phone, style: .light, to: dir.appendingPathComponent("drawer-iphone-light.png"))
         demo.nav.yardListShown = false
 
-        // A row of the crew sheet is Chat on it, and the question's card.
+        // A row of the crew sheet is Chat on it.
         demo.nav.openConversation(yard: "demo", with: "signalman")
         XCTAssertEqual(demo.nav.place, .chat)
         XCTAssertEqual(demo.records.kept.lastWith, ["demo": "signalman"])
         XCTAssertEqual(demo.inbox.state.chat?.route, ConversationRoute(yard: "demo", with: "signalman"))
-        demo.nav.place = .decide
-        demo.nav.openDecision(yard: "demo", bead: "yd-4k2m", ask: 3)
-        demo.decision.open(yard: "demo", bead: "yd-4k2m", ask: 3)
+
+        // The question's card, opened as a notification's tap opens it, in a
+        // window on Chat, whose Decide was never shown, and in one standing on
+        // Decide's list: one picture. A stack built with the card already on
+        // its path has no inline title to take after the list's, and drew a
+        // large "Decision" over the card's first line (footplate-ios-xnv8).
         defer { demo.decision.leave() }
-        while !demo.decision.state.read, ContinuousClock.now <= deadline {
-            try await Task.sleep(for: .milliseconds(10))
+        func card(openedFrom place: Place, to name: String) async throws -> UIImage {
+            demo.nav.decidePath = []
+            demo.nav.place = place
+            return try await renderScreenshot(
+                tabs(), scene: scene, size: phone, style: .dark, to: dir.appendingPathComponent(name)
+            ) { _ in
+                // The place stands before the card is opened from it.
+                try await Task.sleep(for: .milliseconds(700))
+                demo.nav.showDecision(yard: "demo", bead: "yd-4k2m", ask: 3)
+                let read = ContinuousClock.now + .seconds(10)
+                while !demo.decision.state.read, ContinuousClock.now <= read {
+                    try await Task.sleep(for: .milliseconds(10))
+                }
+                XCTAssertTrue(demo.decision.state.read)
+                // The push and its bar settle.
+                try await Task.sleep(for: .milliseconds(1200))
+            }
         }
-        XCTAssertTrue(demo.decision.state.read)
-        try await render(tabs(), scene: scene, size: phone, style: .dark, to: dir.appendingPathComponent("decision-iphone-dark.png"))
+        let cold = try await card(openedFrom: .chat, to: "decision-iphone-dark.png")
+        let warm = try await card(openedFrom: .decide, to: "decision-over-list-iphone-dark.png")
+        let over = try words(in: warm)
+        XCTAssertTrue(over.contains("Ask about this"), "the card does not stand over the list: \(over)")
+        XCTAssertLessThanOrEqual(
+            try largestStep(from: cold, to: warm), 2,
+            "the card opened from Chat is not drawn as the card over the list: compare the two in \(dir.path)"
+        )
+    }
+
+    /// The largest step, of 255, in any channel between two drawn pictures of
+    /// one size. The bytes are not the test: the glass of the back button comes
+    /// out a level apart, in a few pixels, from one window to the next.
+    private func largestStep(from one: UIImage, to other: UIImage) throws -> Int {
+        let row = Int(one.size.width * one.scale) * 4
+        func bytes(of image: UIImage) throws -> Data {
+            let bitmap = try XCTUnwrap(image.cgImage, "nothing drawn")
+            let context = try XCTUnwrap(CGContext(
+                data: nil, width: bitmap.width, height: bitmap.height, bitsPerComponent: 8, bytesPerRow: row,
+                space: CGColorSpaceCreateDeviceRGB(), bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue
+            ))
+            context.draw(bitmap, in: CGRect(x: 0, y: 0, width: bitmap.width, height: bitmap.height))
+            return Data(bytes: try XCTUnwrap(context.data), count: row * bitmap.height)
+        }
+        let a = try bytes(of: one)
+        let b = try bytes(of: other)
+        var step = 0
+        // Only the rows that differ are walked byte by byte: all of two such
+        // pictures takes seconds in a debug build.
+        for start in stride(from: 0, to: a.count, by: row) where a[start..<start + row] != b[start..<start + row] {
+            for i in start..<start + row {
+                step = max(step, abs(Int(a[i]) - Int(b[i])))
+            }
+        }
+        return step
     }
 
     func testTheDemoProvidersListAndCardRender() async throws {
