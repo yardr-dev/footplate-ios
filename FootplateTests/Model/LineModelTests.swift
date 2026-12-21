@@ -556,11 +556,14 @@ final class LineModelTests: XCTestCase {
         await model.refresh()
         XCTAssertEqual(pushedLines, ["yard"])
 
-        // Published pages stand outside the travelling board. Its refresh
-        // keeps both their list and a viewer, even with no page in Flows.
-        nav.linesPath += [.pages(""), .page(PageRoute(yard: "", bead: "yd-report"))]
+        // Published pages stand outside the travelling board, on a stack of
+        // their own. Its refresh keeps a viewer there, even with no page in
+        // Flows, and the lines stack holds none.
+        nav.openPage(yard: "", bead: "yd-report")
+        let lines = nav.linesPath
         await model.refresh()
-        XCTAssertEqual(Array(nav.linesPath.suffix(2)), [.pages(""), .page(PageRoute(yard: "", bead: "yd-report"))])
+        XCTAssertEqual(nav.pagesPath, [.page(PageRoute(yard: "", bead: "yd-report"))])
+        XCTAssertEqual(nav.linesPath, lines)
 
         // The other yard's line is none of the yard switched to.
         model.open(yard: "laptop")

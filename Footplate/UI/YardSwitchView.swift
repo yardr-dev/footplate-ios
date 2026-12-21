@@ -16,7 +16,6 @@ struct YardSwitchView: View {
     var onPairAnother: () -> Void = {}
     var onPairAgainByQR: () -> Void = {}
     var onRename: () -> Void = {}
-    var onPages: () -> Void = {}
     var onForget: () -> Void = {}
     var onShellCards: (Bool) -> Void = { _ in }
     var onProviders: () -> Void = {}
@@ -116,8 +115,6 @@ struct YardSwitchView: View {
                     Button("Forget this yard") { onForget() }
                         .buttonStyle(FootplateButtonStyle(primary: false))
                 }
-                Button("Pages", action: onPages)
-                    .buttonStyle(FootplateButtonStyle(primary: false))
                 if let row = state.shellCards {
                     ShellCardsSwitch(row: row, onChange: onShellCards)
                 }

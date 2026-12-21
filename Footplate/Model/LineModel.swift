@@ -1177,7 +1177,6 @@ func flowBeads(_ board: Flows) -> Set<String> {
 /// a line, the bead of a card, open or landed, or the depot of a line.
 private func holds(_ board: Flows, _ route: LinesRoute) -> Bool {
     switch route {
-    case .pages, .page: return true
     case .line(let line):
         return flowNamed(board, depot: line.depot, flow: line.flow) != nil
     case .depot(let depot):

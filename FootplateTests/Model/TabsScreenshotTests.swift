@@ -4,8 +4,8 @@ import UIKit
 import XCTest
 
 // The tabs rendered in the simulator against fake-followed state
-// (design 3.5, the bead's screenshots): the Crew, Decide and Lines
-// tabs, one pushed conversation and one pushed route map, the backlog
+// (design 3.5, the bead's screenshots): the Crew, Decide, Lines and
+// Pages tabs, one pushed conversation and one pushed route map, the backlog
 // shut and open, and the bead cards pushed from it (a worked bead on
 // its line, one held in Elsewhere, the Ask landing in the
 // yardmaster's conversation), at phone and pad size. Hand-run for
@@ -68,6 +68,12 @@ final class TabsScreenshotTests: XCTestCase {
             Letter(seq: 36, at: "2026-10-08T09:32:00Z", from: "jo", to: "yardmaster", text: "On the train. Land the shed when it is green."),
         ], more: false)
         home.board = try routeBoard()
+        home.publishedPages = [
+            PageRow(id: "yd-report", title: "Weekly summary", originator: "jo", version: 2,
+                    publishedAt: "2026-10-08T09:30:00Z", author: "yardmaster", shared: true),
+            PageRow(id: "yd-plan", title: "The winter timetable", version: 1,
+                    publishedAt: "2026-10-07T09:30:00Z", author: "signalman"),
+        ]
         laptop.state.status = .down(words: "The yard is away: the edge cannot reach it.", short: "yard away")
         line.open(yard: "")
 
@@ -164,6 +170,30 @@ final class TabsScreenshotTests: XCTestCase {
         try await render(tabs(), scene: scene, size: phone, to: dir.appendingPathComponent("pushed-iphone.png"))
         try await render(tabs(), scene: scene, size: pad, to: dir.appendingPathComponent("pushed-ipad.png"))
         conversation.leave()
+
+        // Pages, the fourth tab: the selected yard's pages are the root of
+        // its own stack, with the other three tabs beside it.
+        nav.place = .pages
+        try await render(tabs(), scene: scene, size: phone, to: dir.appendingPathComponent("pages-iphone.png"))
+        try await render(tabs(), scene: scene, size: pad, to: dir.appendingPathComponent("pages-ipad.png"))
+
+        // A yard switched to takes the pages of the yard before away, from
+        // whichever tab the switch is made on: here Crew, with Pages shown
+        // for the yard before and shown no more.
+        nav.place = .crew
+        nav.openPage(yard: "", bead: "yd-report")
+        try await renderScreenshot(
+            tabs(), scene: scene, size: phone, style: .light,
+            to: dir.appendingPathComponent("crew-yard-switched-iphone.png")
+        ) { _ in
+            try await Task.sleep(for: .milliseconds(300))
+            records.select("laptop")
+            let switched = ContinuousClock.now + .seconds(10)
+            while !nav.pagesPath.isEmpty, ContinuousClock.now <= switched {
+                try await Task.sleep(for: .milliseconds(10))
+            }
+        }
+        XCTAssertEqual(nav.pagesPath, [])
         line.leave()
     }
 

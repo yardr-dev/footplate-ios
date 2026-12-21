@@ -2,8 +2,8 @@ import SwiftUI
 import UIKit
 import UserNotifications
 
-// The three places as tabs (design 3.5): Crew, Decide with the waiting
-// count as its badge, and Lines, each a NavigationStack. The yard
+// The four places as tabs (design 3.5): Crew, Decide with the waiting
+// count as its badge, Lines and Pages, each a NavigationStack. The yard
 // switch is one sheet over the tabs, since a sheet in every place on
 // the one flag opens on no first tap, with Forget's confirmation and
 // Rename's prompt after it; Pair another yard and Sign in are covers
@@ -37,6 +37,15 @@ struct TabsView: View {
             Tab("Lines", systemImage: "list.bullet", value: Place.lines) {
                 LinesScreen(inbox: inbox, records: records, model: line, nav: nav)
             }
+            Tab("Pages", systemImage: "doc.text", value: Place.pages) {
+                PagesScreen(inbox: inbox, records: records, line: line, nav: nav)
+            }
+        }
+        // The Pages tab lists the selected yard's pages: one pushed for the
+        // yard before is none of this one's, from whichever tab the switch
+        // was made, and whether or not Pages was ever shown.
+        .onChange(of: records.kept.selected) { _, name in
+            if let name { nav.closePages { $0.yard != name } }
         }
         .fullScreenCover(isPresented: $nav.pairing, onDismiss: {
             pair.close()
@@ -73,9 +82,6 @@ struct TabsView: View {
                     nav.yardListShown = false
                     newName = inbox.renaming()?.given ?? ""
                     nav.renaming = true
-                },
-                onPages: {
-                    if let yard = records.kept.selected { nav.showPages(yard: yard) }
                 },
                 onForget: {
                     nav.yardListShown = false

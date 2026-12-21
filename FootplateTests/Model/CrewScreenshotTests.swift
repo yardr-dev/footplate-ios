@@ -1012,6 +1012,7 @@ final class CrewScreenshotTests: XCTestCase {
         let window = try await renderWindow(
             ConversationScreen(
                 model: conversation, line: line, yard: "", with: "yardmaster",
+                openPage: { _ in XCTFail("the train is no page, and its card stays in the sheet") },
                 beadSheetDismissed: { if nav.place != .lines { line.leave() } }
             ),
             scene: scene, to: dir.appendingPathComponent("conversation-sheet.png")
@@ -1048,37 +1049,50 @@ final class CrewScreenshotTests: XCTestCase {
         line.leave()
         askWindow.isHidden = true
 
-        // A page chip uses the viewer in both appearances. Each gets its
-        // own models: hiding a test window neither guarantees disappearance
-        // nor preserves a presented sheet for the next window.
+        // A page chip is the Pages place's: the sheet hands the page off as
+        // the crew screen does, shutting for it, and the tab opens on the
+        // page over its list. The models are its own, as a hidden test
+        // window neither guarantees disappearance nor preserves a presented
+        // sheet for the next window.
         var page = publishedPage()
         page.id = "yd-train"
         home.beads["yd-train"] = page
         home.publishedPages = [PageRow(id: "yd-train", originator: "jo")]
-        for (style, word) in [(UIUserInterfaceStyle.light, "light"), (.dark, "dark")] {
-            let pageConversation = ConversationModel(mailroom: mailroom, now: { now })
-            let pageLine = LineModel(
-                followers: { ["": home] }, records: records, pairer: pairer,
-                nav: Nav(), conversation: pageConversation, origins: { _ in fake.origin }, now: { now }
-            )
-            pageConversation.open(yard: "", with: "yardmaster")
-            pageLine.open(yard: "")
-            pageLine.peekBead("yd-train")
-            pageConversation.openBead("yd-train")
-            let pageDeadline = ContinuousClock.now + .seconds(10)
-            while pageLine.card(for: route)?.details.page != true, ContinuousClock.now <= pageDeadline {
-                try await Task.sleep(for: .milliseconds(10))
-            }
-            XCTAssertTrue(pageLine.card(for: route)?.details.page == true)
-            let pageWindow = try await renderWindow(
-                ConversationScreen(model: pageConversation, line: pageLine, yard: "", with: "yardmaster"),
-                scene: scene, style: style, to: dir.appendingPathComponent("conversation-sheet-page-\(word).png")
-            )
-            XCTAssertEqual(pageConversation.state.sheet, route)
-            pageWindow.isHidden = true
-            pageConversation.leave()
-            pageLine.leave()
+        let pageNav = Nav()
+        let pageConversation = ConversationModel(mailroom: mailroom, now: { now })
+        let pageLine = LineModel(
+            followers: { ["": home] }, records: records, pairer: pairer,
+            nav: pageNav, conversation: pageConversation, origins: { _ in fake.origin }, now: { now }
+        )
+        pageConversation.open(yard: "", with: "yardmaster")
+        pageLine.open(yard: "")
+        pageLine.peekBead("yd-train")
+        pageConversation.openBead("yd-train")
+        let pageDeadline = ContinuousClock.now + .seconds(10)
+        while pageLine.card(for: route)?.details.page != true, ContinuousClock.now <= pageDeadline {
+            try await Task.sleep(for: .milliseconds(10))
         }
+        XCTAssertTrue(pageLine.card(for: route)?.details.page == true)
+        let pageWindow = try await renderWindow(
+            ConversationScreen(
+                model: pageConversation, line: pageLine, yard: "", with: "yardmaster",
+                openPage: { opened in
+                    pageConversation.closeBeadSheet()
+                    pageNav.showPage(yard: opened.yard, bead: opened.bead)
+                }
+            ),
+            scene: scene, to: dir.appendingPathComponent("conversation-sheet-page-handoff.png")
+        )
+        defer { pageWindow.isHidden = true }
+        while pageNav.place != .pages, ContinuousClock.now <= pageDeadline {
+            try await Task.sleep(for: .milliseconds(10))
+        }
+        XCTAssertEqual(pageNav.place, .pages)
+        XCTAssertEqual(pageNav.pagesPath, [.page(PageRoute(yard: "", bead: "yd-train"))])
+        XCTAssertNil(pageConversation.state.sheet, "the sheet shut for the page")
+        XCTAssertTrue(pageNav.linesPath.isEmpty, "nothing is pushed on the lines stack")
+        pageConversation.leave()
+        pageLine.leave()
     }
 
     /// The yard switch with the edge's own yard and a yard of its own

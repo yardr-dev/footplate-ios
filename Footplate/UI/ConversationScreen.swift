@@ -53,7 +53,8 @@ struct ConversationScrollTracking: Equatable {
 // Scrolling to the oldest letter reads the page before it. The
 // yard's notices are drawn the same way, with no field. A chip
 // tapped opens its bead as a sheet over the conversation, with an
-// Open on the line under the card. An open ask a letter names stands
+// Open on the line under the card; a bead that is a page is not shown
+// there, but opened on the Pages place. An open ask a letter names stands
 // under its files as a preview, the head faint, the question's first
 // line and one Open card, which opens the card in Decide: nothing is
 // answered here. An ask the yard will take the default of says what the yard
@@ -71,6 +72,9 @@ struct ConversationScreen: View {
     /// The sheet's Open on the line: the bead's card opens on the
     /// Lines place, as a chip's tap did before the sheet.
     var openOnLine: (BeadRoute) -> Void = { _ in }
+    /// A chip whose bead is a page: the page opens on the Pages place,
+    /// and the sheet shuts for it.
+    var openPage: (PageRoute) -> Void = { _ in }
     /// The preview releases its line observer when it closes; the
     /// Lines place keeps it when Open on the line hands off there.
     var beadSheetDismissed: () -> Void = {}
@@ -283,11 +287,11 @@ struct ConversationScreen: View {
             NavigationStack {
                 VStack(spacing: 0) {
                     if line.card(for: route)?.details.page == true {
-                        PageView(
-                            model: PagesModel(followers: line.followers),
-                            route: PageRoute(yard: route.yard, bead: route.bead),
-                            openBead: { openOnLine(BeadRoute(yard: route.yard, bead: $0)) }
-                        )
+                        // The bead is only known for a page once it is read,
+                        // so the sheet is open when it hands the page off.
+                        ProgressView()
+                            .frame(maxWidth: .infinity, maxHeight: .infinity)
+                            .task { openPage(PageRoute(yard: route.yard, bead: route.bead)) }
                     } else {
                         // A chip in the sheet's card hands off to the line,
                         // as Open on the line does: the sheet is no place to

@@ -268,12 +268,13 @@ In the demo:
 - Crew lists who wrote last. Open the yardmaster to read a conversation (a list, code with a Copy button, issue ids that open their card) and to write back.
 - Decide holds one question with three options. Open it, choose an option and tap Pick, or tap Later or Decline.
 - Lines shows the yard's pipeline and the issues moving through it. Open an issue for its card.
+- Pages lists the page the yardmaster published in the demo. Open it to read it.
 
 The app asks for these when a feature first needs them. The camera scans a yard's pairing QR code or takes a picture for a letter. The microphone and speech recognition dictate a letter: recognition runs on the phone only, every request sets on-device recognition, and the microphone is offered only where the phone can do that. Notifications are asked once, after the first real pairing, and the demo does not ask. Face ID, Touch ID or the passcode is asked before a weighty approval, and the demo has none.
 
 The app uses no location, contacts or tracking, and has no ads, analytics or third-party SDKs.
 
-A real yard needs a yardr that a person runs, and an account at my.yardr.dev, which is by invite. There is no account to hand over, and the demo shows all three tabs.
+A real yard needs a yardr that a person runs, and an account at my.yardr.dev, which is by invite. There is no account to hand over, and the demo shows all four tabs.
 ```
 
 ## Before you paste

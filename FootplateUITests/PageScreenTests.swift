@@ -1,9 +1,12 @@
 import XCTest
 
 // Run by hand, outside .yardr/test. The demo's unnamed page (Weekend
-// timetable) fills the screen under the bar: comments open as a sheet,
-// the menu switches the version and opens information, whose chip opens
-// the bead it came from, and back returns to the list. Shots of the page,
+// timetable) is one tap away on the Pages tab and fills the screen under
+// the bar: comments open as a sheet, the menu switches the version and
+// opens information, whose chip opens the bead it came from on the Lines
+// tab, the page staying where it was on the Pages tab, and back returns to
+// the list. The tab bar is hidden inside a page and on the card, and back on
+// the list. Shots of the page,
 // the comments sheet and the open menu, in light and in dark, land in
 // PAGE_SHOTS_DIR when the runner is given TEST_RUNNER_PAGE_SHOTS_DIR.
 // The gate never runs it.
@@ -51,15 +54,23 @@ final class PageScreenTests: XCTestCase {
             // The page it came from is a chip, drawn as a button.
             XCTAssertTrue(app.buttons["yd-2c5d"].exists)
             pullDown(app, under: "Information")
-            // It opens that bead's card, which the sheet must not cover.
+            // It opens that bead's card on the Lines tab, which the sheet must
+            // not cover. The card is pushed, so it hides the tab bar and the
+            // tab it stands on shows in where back goes: the Lines overview.
+            // The page stands where it was, one tap on the Pages tab away.
             app.buttons["yd-2c5d"].tap()
             XCTAssertTrue(waitFor { !app.buttons["sheet-done"].exists }, "the sheet closes for the bead")
-            XCTAssertTrue(waitFor { !app.navigationBars["Weekend timetable"].exists })
-            app.navigationBars.buttons.element(boundBy: 0).tap()
-            XCTAssertTrue(app.navigationBars["Weekend timetable"].waitForExistence(timeout: 5))
+            XCTAssertTrue(app.navigationBars["yd-2c5d"].waitForExistence(timeout: 5), "the card stands on the Lines tab")
+            XCTAssertTrue(waitFor { !app.tabBars.firstMatch.exists }, "a pushed card hides the tab bar")
+            app.navigationBars["yd-2c5d"].buttons.element(boundBy: 0).tap()
+            XCTAssertTrue(app.navigationBars["Lines"].waitForExistence(timeout: 5), "back from the card is the Lines overview")
+            app.tabBars.buttons["Pages"].tap()
+            XCTAssertTrue(app.navigationBars["Weekend timetable"].waitForExistence(timeout: 5), "the page stands where it was")
+            XCTAssertTrue(waitFor { !app.tabBars.firstMatch.exists }, "inside a page the tab bar is hidden")
 
             app.navigationBars["Weekend timetable"].buttons.element(boundBy: 0).tap()
             XCTAssertTrue(app.navigationBars["Pages"].waitForExistence(timeout: 5))
+            XCTAssertTrue(app.tabBars.buttons["Pages"].waitForExistence(timeout: 5), "the list is a root, with the bar")
         }
 
         let hosted = XCUIApplication()
@@ -95,7 +106,7 @@ final class PageScreenTests: XCTestCase {
         XCTAssertTrue(app.buttons["sheet-done"].isHittable, "a pull leaves the sheet up")
     }
 
-    /// Try a demo, open Pages, and open the unnamed timetable.
+    /// Try a demo, tap the Pages tab, and open the unnamed timetable.
     @MainActor
     private func openThePage(_ app: XCUIApplication) {
         app.terminate()
@@ -103,17 +114,16 @@ final class PageScreenTests: XCTestCase {
         let demo = app.buttons["Try a demo"]
         XCTAssertTrue(demo.waitForExistence(timeout: 10), "run on a simulator with no yard paired")
         demo.tap()
-        let yard = app.buttons["Switch yard"]
-        XCTAssertTrue(yard.waitForExistence(timeout: 10))
-        yard.tap()
-        let pages = app.buttons["Pages"]
-        XCTAssertTrue(pages.waitForExistence(timeout: 5))
+        let pages = app.tabBars.buttons["Pages"]
+        XCTAssertTrue(pages.waitForExistence(timeout: 10))
         pages.tap()
+        XCTAssertTrue(app.navigationBars["Pages"].waitForExistence(timeout: 5))
         let row = app.staticTexts["Weekend timetable"]
         XCTAssertTrue(row.waitForExistence(timeout: 10))
         row.tap()
         XCTAssertTrue(app.navigationBars["Weekend timetable"].waitForExistence(timeout: 10))
         XCTAssertTrue(app.descendants(matching: .any)["page-html"].waitForExistence(timeout: 15))
+        XCTAssertTrue(waitFor { !app.tabBars.firstMatch.exists }, "inside a page the tab bar is hidden")
     }
 
     @MainActor

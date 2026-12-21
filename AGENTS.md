@@ -123,8 +123,10 @@ Under `Footplate/`:
   Shell cards switch under Forget this yard), the shared
   controls (`NoteFiles` among them: a note's pictures and files under its
   words; a letter's file rows, with their Save, are `ConversationScreen`'s),
-  `PagesScreen` (the yard sheet’s Pages list and the page viewer, its versions
-  and comments; a conversation’s page chip opens the same viewer),
+  `PagesScreen` (the Pages place, the fourth tab: the selected yard's pages
+  list as the root of its own stack, and the page viewer pushed over it, its
+  versions and comments; a conversation’s page chip opens the page there, and
+  the yard switch sheet has no Pages button),
   `PageWebView` (the shown version's HTML, in WebKit with scripts off and
   a data-only content rule; a tapped HTTP(S) link opens in the browser),
   `PairingQR` (the QR screen of an approved pairing, its QR drawn

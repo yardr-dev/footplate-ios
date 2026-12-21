@@ -25,12 +25,6 @@ struct LinesScreen: View {
                             nav.showDecision(yard: bead.yard, bead: $0, ask: $1)
                         })
                     case .depot(let depot): DepotLineScreen(model: model, route: depot)
-                    case .pages(let yard):
-                        PagesListView(model: PagesModel(followers: model.followers), yard: yard, nav: nav)
-                    case .page(let page):
-                        PageView(model: PagesModel(followers: model.followers), route: page, openBead: {
-                            model.openBead($0)
-                        })
                     }
                 }
         }

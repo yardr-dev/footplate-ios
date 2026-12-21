@@ -48,10 +48,16 @@ struct CrewScreen: View {
                     conversation.closeBeadSheet()
                     line.openBead(bead.bead)
                     nav.place = .lines
+                }, openPage: { page in
+                    // A chip for a page: the page is the Pages place's, and
+                    // the sheet shuts for it as it does for an ask.
+                    conversation.closeBeadSheet()
+                    nav.showPage(yard: page.yard, bead: page.bead)
                 }, beadSheetDismissed: {
                     // The sheet's line observer has no LinesScreen to
                     // leave after a swipe down. The button handoff has
-                    // already selected Lines, whose screen owns it.
+                    // already selected Lines, whose screen owns it. A
+                    // page's handoff selects Pages, which has none.
                     if nav.place != .lines { line.leave() }
                 })
             }

@@ -6,13 +6,15 @@ import Foundation
 // selection and NavigationStack paths, so the tab bar, the titles,
 // the back button and the swipe back are the system's own. The Lines
 // stack pushes a route map per line, a card per bead and a depot's
-// line, which design 3.5 first left out.
+// line, which design 3.5 first left out. The Pages stack has the
+// selected yard's pages list for its root and pushes a page over it.
 
-/// The three places of the tab bar.
+/// The four places of the tab bar.
 enum Place: Hashable, Sendable {
     case crew
     case decide
     case lines
+    case pages
 }
 
 /// A conversation pushed onto the crew stack: with `with` of the yard
@@ -70,8 +72,6 @@ enum LinesRoute: Hashable, Sendable {
     case line(LineRoute)
     case bead(BeadRoute)
     case depot(DepotRoute)
-    case pages(String)
-    case page(PageRoute)
 
     /// The yard named at the edge whose line, bead or depot this is.
     var yard: String {
@@ -79,7 +79,18 @@ enum LinesRoute: Hashable, Sendable {
         case .line(let line): line.yard
         case .bead(let bead): bead.yard
         case .depot(let depot): depot.yard
-        case .pages(let yard): yard
+        }
+    }
+}
+
+/// What the pages stack holds over its list: a page, pushed from a row of
+/// the list or opened from a conversation's chip.
+enum PagesRoute: Hashable, Sendable {
+    case page(PageRoute)
+
+    /// The yard named at the edge whose page this is.
+    var yard: String {
+        switch self {
         case .page(let page): page.yard
         }
     }
@@ -103,6 +114,8 @@ final class Nav {
     var decidePath: [DecisionRoute]
     /// The lines and beads pushed onto the lines stack.
     var linesPath: [LinesRoute]
+    /// The pages pushed onto the pages stack, over the selected yard's list.
+    var pagesPath: [PagesRoute]
     /// Pair another yard, over the tabs. The Pair root, shown while no
     /// yard is paired, is the records', not this.
     var pairing: Bool
@@ -127,6 +140,7 @@ final class Nav {
         self.crewPath = []
         self.decidePath = []
         self.linesPath = []
+        self.pagesPath = []
         self.pairing = false
         self.yardListShown = false
         self.providersShown = false
@@ -174,11 +188,25 @@ final class Nav {
         linesPath.append(route)
     }
 
-    func showPages(yard: String) {
-        yardListShown = false
-        providersShown = false
-        place = .lines
-        linesPath = [.pages(yard)]
+    /// Pushes the page, unless it is the one pushed already.
+    func openPage(yard: String, bead: String) {
+        let route = PagesRoute.page(PageRoute(yard: yard, bead: bead))
+        guard pagesPath.last != route else { return }
+        pagesPath.append(route)
+    }
+
+    /// Selects the Pages tab at its list: the selected yard's pages.
+    func showPages() {
+        place = .pages
+        pagesPath = []
+    }
+
+    /// Opens the page from wherever the person stands: the tab switches to
+    /// Pages, then the page is pushed over its list. A conversation left
+    /// this way keeps its place on Crew's stack, for the way back to the tab.
+    func showPage(yard: String, bead: String) {
+        showPages()
+        openPage(yard: yard, bead: bead)
     }
 
     /// Pushes the depot's line, unless it is the one pushed already.
@@ -194,6 +222,13 @@ final class Nav {
     func closeLines(where gone: (LinesRoute) -> Bool) {
         guard linesPath.contains(where: gone) else { return }
         linesPath.removeAll(where: gone)
+    }
+
+    /// Pops the pushed pages for which `gone` holds: a yard switched away
+    /// from leaves the stack for its list.
+    func closePages(where gone: (PagesRoute) -> Bool) {
+        guard pagesPath.contains(where: gone) else { return }
+        pagesPath.removeAll(where: gone)
     }
 
     /// Pops the decision where it is the one pushed: an answered card
@@ -245,6 +280,9 @@ final class Nav {
         if linesPath.contains(where: { $0.yard == name }) {
             linesPath = []
         }
+        if pagesPath.contains(where: { $0.yard == name }) {
+            pagesPath = []
+        }
     }
 
     /// Every yard forgotten: the stacks are cleared for the Pair root.
@@ -259,5 +297,6 @@ final class Nav {
         crewPath = []
         decidePath = []
         linesPath = []
+        pagesPath = []
     }
 }

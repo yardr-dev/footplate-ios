@@ -656,10 +656,12 @@ final class InboxModelTests: XCTestCase {
             .line(LineRoute(yard: "laptop", depot: "yard", flow: "default")),
             .bead(BeadRoute(yard: "laptop", bead: "yd-train")),
         ]
+        nav.pagesPath = [.page(PageRoute(yard: "laptop", bead: "yd-report"))]
         await model.forget()
         XCTAssertEqual(nav.crewPath, [])
         XCTAssertEqual(nav.decidePath, [DecisionRoute(yard: "", bead: "yd-map", ask: 7)])
         XCTAssertEqual(nav.linesPath, [])
+        XCTAssertEqual(nav.pagesPath, [])
         XCTAssertEqual(records.kept.yards.map(\.name), [""])
         // Yards stand: the switch and its confirmation are untouched.
         XCTAssertTrue(nav.yardListShown)
@@ -669,11 +671,13 @@ final class InboxModelTests: XCTestCase {
         // and a logout the edge does not answer is said in the words
         // Sign out says it in, with the records gone all the same.
         nav.linesPath = [.bead(BeadRoute(yard: "", bead: "yd-train"))]
+        nav.pagesPath = [.page(PageRoute(yard: "", bead: "yd-report"))]
         let accountSession = try XCTUnwrap(records.kept.account).session
         fake.next("/kratos/self-service/logout/api", .edgeDown())
         await model.forget()
         XCTAssertEqual(nav.decidePath, [])
         XCTAssertEqual(nav.linesPath, [])
+        XCTAssertEqual(nav.pagesPath, [])
         XCTAssertEqual(records.kept.yards.map(\.name), [])
         XCTAssertEqual(
             model.state.error,

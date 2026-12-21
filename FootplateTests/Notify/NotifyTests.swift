@@ -54,6 +54,14 @@ final class NotifyTests: XCTestCase {
             .elsewhere,
             shownOf(place: .lines, crewPath: [], decidePath: [], selected: "laptop")
         )
+        // Nor does the Pages place show either, whatever stands pushed under it.
+        XCTAssertEqual(
+            .elsewhere,
+            shownOf(
+                place: .pages, crewPath: [ConversationRoute(yard: "laptop", with: "yardmaster")],
+                decidePath: [DecisionRoute(yard: "laptop", bead: "footplate-1", ask: 2)], selected: "laptop"
+            )
+        )
         // The rows, not the list; no yard selected; one decision open.
         XCTAssertEqual(
             .elsewhere,

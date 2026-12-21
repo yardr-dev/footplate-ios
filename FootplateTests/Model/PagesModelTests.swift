@@ -25,13 +25,48 @@ final class PagesModelTests: XCTestCase {
         home.pagesRefuse = .refused(code: "error", message: "no such method Other")
         await model.list(yard: "")
         XCTAssertEqual(model.listError, "no such method Other")
+    }
+
+    /// The Pages tab and its stack (footplate-ios-ghsa): selected at its
+    /// list, a page pushed from a row or opened from a conversation's chip,
+    /// and the pages of a yard left behind closed. The forget is in the
+    /// inbox tests, the yard switch in the tabs'.
+    func testThePagesStackIsSelectedOpenedFromAChipAndClosedByYard() {
         let nav = Nav()
-        nav.yardListShown = true
-        nav.showPages(yard: "laptop")
-        XCTAssertEqual(nav.place, .lines)
-        XCTAssertEqual(nav.linesPath, [.pages("laptop")])
-        XCTAssertFalse(nav.yardListShown)
-        XCTAssertEqual(LinesRoute.page(PageRoute(yard: "laptop", bead: "new")).yard, "laptop")
+        nav.crewPath = [ConversationRoute(yard: "laptop", with: "yardmaster")]
+        nav.linesPath = [.bead(BeadRoute(yard: "laptop", bead: "yd-train"))]
+        let report = PagesRoute.page(PageRoute(yard: "laptop", bead: "yd-report"))
+        let plan = PagesRoute.page(PageRoute(yard: "laptop", bead: "yd-plan"))
+
+        // The tab opens at its list, whatever a visit before left pushed.
+        nav.openPage(yard: "laptop", bead: "yd-report")
+        nav.showPages()
+        XCTAssertEqual(nav.place, .pages)
+        XCTAssertEqual(nav.pagesPath, [])
+
+        // A row pushes its page, once.
+        nav.openPage(yard: "laptop", bead: "yd-report")
+        nav.openPage(yard: "laptop", bead: "yd-report")
+        XCTAssertEqual(nav.pagesPath, [report])
+
+        // A chip in a conversation opens a page from the crew place: the
+        // tab, with that page over its list and not over the page before.
+        // The conversation keeps its place for the way back, and the lines
+        // stack holds nothing of pages.
+        nav.place = .crew
+        nav.showPage(yard: "laptop", bead: "yd-plan")
+        XCTAssertEqual(nav.place, .pages)
+        XCTAssertEqual(nav.pagesPath, [plan])
+        XCTAssertEqual(nav.crewPath, [ConversationRoute(yard: "laptop", with: "yardmaster")])
+        XCTAssertEqual(nav.linesPath, [.bead(BeadRoute(yard: "laptop", bead: "yd-train"))])
+        XCTAssertEqual(plan.yard, "laptop")
+
+        // The yard switched to is no other's: its pages stay, the pages of
+        // any other yard go.
+        nav.closePages { $0.yard != "laptop" }
+        XCTAssertEqual(nav.pagesPath, [plan])
+        nav.closePages { $0.yard != "south" }
+        XCTAssertEqual(nav.pagesPath, [])
     }
 
     func testVersionsCommentsSelectionAndCommentWrite() async throws {

@@ -50,22 +50,21 @@ final class PagesScreenshotTests: XCTestCase {
             PageRow(id: "yd-plan", title: "The winter timetable", version: 1,
                     publishedAt: "2026-10-07T09:30:00Z", author: "signalman"),
         ]
-        let nav = Nav(place: .lines)
         let dir = ProcessInfo.processInfo.environment["PAGES_SHOTS_DIR"].map { URL(fileURLWithPath: $0) }
             ?? FileManager.default.temporaryDirectory.appendingPathComponent("pages-shots")
         try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
-        var state = InboxState()
-        state.yards = [YardRow(name: "", title: "south", user: "jo", device: "phone", selected: true, word: nil)]
         for (style, word) in [(UIUserInterfaceStyle.light, "light"), (.dark, "dark")] {
+            // The list is the root of the Pages tab's own stack, the fourth
+            // of the tabs, with the demo yard's page in it: the one yard
+            // whose models are all to hand here.
+            demo.nav.place = .pages
             try await renderScreenshot(
-                YardSwitchView(state: state), scene: scene, size: CGSize(width: 402, height: 874),
-                style: style, to: dir.appendingPathComponent("yard-pages-\(word).png")
-            )
-            try await renderScreenshot(
-                NavigationStack { PagesListView(model: PagesModel(followers: { ["": home] }), yard: "", nav: nav) },
-                scene: scene, size: CGSize(width: 402, height: 874), style: style,
-                to: dir.appendingPathComponent("pages-list-\(word).png")
-            )
+                DemoTabs(demo: demo, onLeave: {}), scene: scene, size: CGSize(width: 402, height: 874),
+                style: style, to: dir.appendingPathComponent("pages-tabs-\(word).png")
+            ) { root in
+                try await self.seeWords(
+                    ["Crew", "Decide", "Lines", "Pages", "Weekend timetable"], in: try XCTUnwrap(root.window))
+            }
             try await renderScreenshot(
                 NavigationStack {
                     PageView(model: PagesModel(followers: demo.line.followers), route: demoRoute, openBead: { _ in })

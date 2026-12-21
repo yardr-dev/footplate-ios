@@ -117,7 +117,8 @@ A bead opened from the lines place shows what the yard holds of it, its
 labels, description and notes, with its page in the web view one tap away
 for the rest; a yard the account is only a member of has none, the edge's
 web view being its owner's alone.
-Pages in the yard sheet lists the pages published for you. The viewer draws
+The Pages tab, after Lines, lists the pages published for you in the yard
+shown; a conversation's chip for a page opens it there. The viewer draws
 the shown version's HTML on iOS 18.6 and later, with scripts and network loads
 blocked. A tap on an HTTP or HTTPS link opens it in the phone's browser. A
 page with HTML fills the screen, its comments, versions and information in
@@ -211,7 +212,7 @@ Open `Footplate.xcodeproj` in Xcode 26.3 and run the shared `Footplate`
 scheme. The app supports iOS 18 and later on iPhone and iPad. It pairs
 with a yard by a scanned or typed code and signs in at the edge; after
 pairing it opens an empty crew place.
-The crew, decide and lines places are built.
+The crew, decide, lines and pages places are built.
 The project uses platform frameworks only and needs no generator or package
 installation. For a physical device, select your signing team in Xcode.
 

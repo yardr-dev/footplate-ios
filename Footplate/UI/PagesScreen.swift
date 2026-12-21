@@ -1,6 +1,35 @@
 import SwiftUI
 import UIKit
 
+// The pages place (the one-header design, 3.5): the pages published for the
+// person in the selected yard, as the root of the place's own stack, and a
+// page pushed over it with the tab bar hidden, as the other places push
+// their inside views. A bead the page names is the Lines place's card, so
+// a tap on its chip leaves for that tab.
+struct PagesScreen: View {
+    @Bindable var inbox: InboxModel
+    @Bindable var records: Records
+    @Bindable var line: LineModel
+    @Bindable var nav: Nav
+
+    var body: some View {
+        NavigationStack(path: $nav.pagesPath) {
+            PagesListView(model: PagesModel(followers: line.followers), yard: records.kept.selected ?? "", nav: nav)
+                .yardPlace(inbox: inbox, nav: nav, title: "Pages")
+                .navigationDestination(for: PagesRoute.self) { route in
+                    switch route {
+                    case .page(let page):
+                        PageView(model: PagesModel(followers: line.followers), route: page, openBead: { bead in
+                            line.open(yard: page.yard)
+                            line.openBead(bead)
+                            nav.place = .lines
+                        })
+                    }
+                }
+        }
+    }
+}
+
 struct PagesListView: View {
     @State var model: PagesModel
     var yard: String
@@ -18,7 +47,7 @@ struct PagesListView: View {
                 }
                 ForEach(model.rows, id: \.id) { row in
                     Button {
-                        nav.linesPath.append(.page(PageRoute(yard: yard, bead: row.id)))
+                        nav.openPage(yard: yard, bead: row.id)
                     } label: {
                         VStack(alignment: .leading, spacing: 4) {
                             Text(row.title).themeType(.section)
@@ -40,8 +69,6 @@ struct PagesListView: View {
         }
         .foregroundStyle(ThemeColor.textSecondary.color)
         .background(ThemeColor.surfaceApp.color.ignoresSafeArea())
-        .navigationTitle("Pages")
-        .navigationBarTitleDisplayMode(.inline)
         .task(id: yard) { await model.list(yard: yard) }
         .refreshable { await model.list(yard: yard) }
     }
