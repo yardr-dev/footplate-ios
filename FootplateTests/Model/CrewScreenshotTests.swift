@@ -307,9 +307,10 @@ final class CrewScreenshotTests: XCTestCase {
             try await Task.sleep(for: .milliseconds(10))
         }
         XCTAssertEqual(conversation.state.letters.count, 2)
-        // yd-map is known from the open asks, unnamed and unasked.
+        // yd-map is known from the open asks, unnamed; the beads of those asks
+        // are read for their cards, and yd-old is asked once.
         XCTAssertEqual(conversation.state.knownBeads, ["yd-links", "yd-map", "yd-old"])
-        XCTAssertEqual(home.beadAsked, ["yd-old"])
+        XCTAssertEqual(home.beadAsked.filter { $0 == "yd-old" }, ["yd-old"])
 
         let dir = ProcessInfo.processInfo.environment["CREW_SHOTS_DIR"]
             .map { URL(fileURLWithPath: $0) }
@@ -456,8 +457,8 @@ final class CrewScreenshotTests: XCTestCase {
 
     /// An open ask a letter names stands under it (footplate-ios-rsgt): the
     /// crew's letter naming two, one by its bead and one a secret ask; the
-    /// person's own naming one, inside its bubble; and a letter that names
-    /// none, with none. One the yard will take the default of stands with the
+    /// person's own naming one of them again, with no second card; and a letter
+    /// that names none, with none. One the yard will take the default of stands with the
     /// line that says what the yard will do, in place of that it waits
     /// (footplate-ios-hndz).
     func testALetterNamingAnOpenAskStandsWithItsPreview() async throws {
@@ -482,7 +483,7 @@ final class CrewScreenshotTests: XCTestCase {
             Letter(seq: 15, at: "2026-10-08T09:32:00Z", from: "jo", to: "yardmaster", text: "Is ask 3 still open?"),
             Letter(seq: 16, at: "2026-10-08T09:33:00Z", from: "yardmaster", to: "jo", text: "The ring colour is ask 12 on yd-ring. It has a default, so I go on with it if you do not answer."),
         ], moreAsks: [secret, ring])
-        XCTAssertEqual(conversation.state.letters.map { $0.asks.map(\.id) }, [[], ["yd-links 3", "yd-gate 9"], ["yd-links 3"], ["yd-ring 12"]])
+        XCTAssertEqual(conversation.state.letters.map { $0.asks.map(\.id) }, [[], ["yd-links 3", "yd-gate 9"], [], ["yd-ring 12"]])
         XCTAssertEqual(
             conversation.state.letters[1].asks.compactMap(\.preview).map(\.head),
             ["Waiting on you · ask 3 · asked 7m", "Waiting on you · secret ask 9 · asked 2h"]
@@ -502,7 +503,8 @@ final class CrewScreenshotTests: XCTestCase {
     /// Inline ask cards in a conversation (footplate-ios-8k58): light and dark
     /// iPhone shots of a plain ask (with recommended mark and default line),
     /// a picture-tile ask, a several-pick ask, a folded 6-option ask, answered
-    /// and taken states, and a run ask keeping its preview with Open card.
+    /// and taken states, a run and a weighty card no letter names, and the
+    /// kinds that keep their preview with Open card.
     func testInlineAskCardsRenderInLightAndDark() async throws {
         let scene = try XCTUnwrap(
             UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }.first,
@@ -714,28 +716,77 @@ final class CrewScreenshotTests: XCTestCase {
             conversation.leave()
         }
 
-        // 6. Run ask preview (stays preview with Open card into Decide).
+        // 6. A put run card whole, with its follow-ons and file, a weighty card
+        // whose number is typed back, and the kinds that keep Open card
+        // (footplate-ios-317k): no letter names any of them.
         do {
-            let runAsk = OpenAsk(
-                bead: "yd-cmd", ask: 30,
-                question: "Run yardr source add ledger.yaml on the yard?\nAdds the ledger source to the depot.",
-                asker: "yardmaster", since: "2026-10-08T11:45:00Z",
-                run: Run(command: "yardr source add ledger.yaml", description: "Add a source to the yard")
-            )
-            let (conversation, line) = try await openConversation(
-                [Letter(seq: 26, at: "2026-10-08T11:46:00Z", from: "yardmaster", to: "jo", text: "I filed the source command for approval as ask 30 on yd-cmd.")],
-                moreAsks: [runAsk],
-                prepare: { home in home.beadRefuse = nil }
-            )
-            XCTAssertNotNil(conversation.state.letters[0].asks[0].preview)
-            XCTAssertNil(conversation.state.letters[0].asks[0].cardState)
-            let window = try await renderWindow(
-                ConversationScreen(model: conversation, line: line, yard: "", with: "yardmaster"),
-                scene: scene, to: dir.appendingPathComponent("inline-ask-run-preview.png")
-            )
-            defer { window.isHidden = true }
-            try await shootAppearances(of: window, named: "inline-ask-run-preview", in: dir)
-            conversation.leave()
+            func row(_ bead: String, _ ask: Int64, _ at: String, _ question: String, _ change: (inout BeadAsk) -> Void) -> (OpenAsk, Bead) {
+                var asked = BeadAsk(ask: ask, to: "jo", asker: "yardmaster", since: at, question: question, state: "open")
+                change(&asked)
+                let open = OpenAsk(
+                    bead: bead, ask: ask, question: question, asker: "yardmaster", since: at, secret: asked.secret,
+                    run: asked.run, identity: asked.identity, weight: asked.weight, follows: asked.follows, showsCode: asked.showsCode
+                )
+                return (open, Bead(id: bead, title: "Card", asks: [asked]))
+            }
+            let run = row("yd-cmd", 30, "2026-10-08T11:45:00Z", "Add the ledger source to this yard?") {
+                $0.context = ["The ledger is read-only: nothing here writes to it."]
+                $0.run = Run(
+                    command: "yardr source add ledger.yaml", description: "Add a source to the yard",
+                    files: [RunFile(name: "ledger.yaml", text: "name: ledger\n")]
+                )
+                $0.weight = [AskWeight(kind: "code", line: "runs a source's code on the yard")]
+                $0.follows = [Follow(ask: 31, command: "yardr source test ledger", does: ["reads one page of the ledger"])]
+            }
+            let weighty = row("yd-trust", 32, "2026-10-08T11:50:00Z", "How far do we trust the north yard?") {
+                $0.options = [
+                    AskOption(label: "Read only", consequence: "it sees the board"),
+                    AskOption(label: "Send mail", consequence: "its crew writes to ours"),
+                ]
+                $0.recommend = 1
+                $0.weight = [AskWeight(kind: "trust", line: "lets another yard in")]
+            }
+            let kept = [
+                row("yd-tok", 33, "2026-10-08T11:51:00Z", "What is the callback token?") {
+                    $0.secret = Secret(source: "crm", env: ["CRM_TOKEN"], line: "the token the yard calls back with")
+                },
+                row("yd-code", 34, "2026-10-08T11:52:00Z", "Show the sign-in code?") { $0.showsCode = true },
+                row("yd-who", 35, "2026-10-08T11:53:00Z", "Who is U024BE7LH on slack?") {
+                    $0.identity = Identity(source: "slack", sender: "U024BE7LH")
+                },
+            ]
+            let unlock = FakeUnlock()
+            unlock.gateValue = .typeBack
+            for (name, cards) in [("run", [run]), ("weighty", [weighty]), ("kept", kept)] {
+                let (conversation, line) = try await openConversation(
+                    [Letter(seq: 26, at: "2026-10-08T11:44:00Z", from: "yardmaster", to: "jo", text: "The ledger is next. The card for it is with you.")],
+                    moreAsks: cards.map(\.0), unlock: unlock,
+                    prepare: { home in
+                        home.beadRefuse = nil
+                        for (_, bead) in cards { home.beads[bead.id] = bead }
+                    }
+                )
+                let ids = cards.map(\.0).map { "\($0.bead) \($0.ask)" }
+                func put() -> [LetterAsk] { conversation.state.put.map(\.ask).filter { ids.contains($0.id) } }
+                let deadline = ContinuousClock.now + .seconds(10)
+                while name != "kept", put().first?.cardState == nil, ContinuousClock.now <= deadline {
+                    try await Task.sleep(for: .milliseconds(10))
+                }
+                XCTAssertEqual(put().map(\.id), ids)
+                XCTAssertEqual(put().compactMap(\.preview).count, name == "kept" ? 3 : 0)
+                if name == "weighty" {
+                    conversation.chooseInline(bead: "yd-trust", ask: 32, option: 1)
+                    await conversation.pickInline(bead: "yd-trust", ask: 32)
+                    XCTAssertEqual(put().first?.cardState?.error, "ask 32's number was not typed back, so nothing was done")
+                }
+                let window = try await renderWindow(
+                    ConversationScreen(model: conversation, line: line, yard: "", with: "yardmaster"),
+                    scene: scene, to: dir.appendingPathComponent("inline-ask-\(name).png")
+                )
+                defer { window.isHidden = true }
+                try await shootAppearances(of: window, named: "inline-ask-\(name)", in: dir)
+                conversation.leave()
+            }
         }
     }
 
@@ -855,7 +906,8 @@ final class CrewScreenshotTests: XCTestCase {
     /// on a board that holds `moreAsks` open beside the fixture's own;
     /// `prepare` is handed the fake yard before the conversation opens.
     private func openConversation(
-        _ letters: [Letter], moreAsks: [OpenAsk] = [], moreDecided: [DecidedAsk] = [], prepare: (FakeFollowed) -> Void = { _ in }
+        _ letters: [Letter], moreAsks: [OpenAsk] = [], moreDecided: [DecidedAsk] = [],
+        unlock: any UnlockPrompt = FakeUnlock(), prepare: (FakeFollowed) -> Void = { _ in }
     ) async throws -> (ConversationModel, LineModel) {
         let fake = FakeYard()
         let records = Records(secret: MemoryShelf(), plain: MemoryShelf(), origin: fake.origin)
@@ -880,7 +932,7 @@ final class CrewScreenshotTests: XCTestCase {
         prepare(home)
         let picturesDir = FileManager.default.temporaryDirectory.appendingPathComponent("crew-ask-pics-\(UUID().uuidString)")
         let pictures = Pictures(directory: picturesDir)
-        let conversation = ConversationModel(mailroom: mailroom, pictures: pictures, now: { now }, zone: { TimeZone(secondsFromGMT: 0)! })
+        let conversation = ConversationModel(mailroom: mailroom, pictures: pictures, now: { now }, zone: { TimeZone(secondsFromGMT: 0)! }, unlock: unlock)
         let line = LineModel(
             followers: { ["": home] }, records: records, pairer: Pairer(edge: try fake.edge(), records: records),
             nav: Nav(), conversation: conversation, origins: { _ in "https://edge.example" },

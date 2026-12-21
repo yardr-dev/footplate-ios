@@ -101,6 +101,19 @@ Under `Footplate/`:
   read neither, since until then the two cannot be told apart. The header's
   yard line and the drawer's count read `InboxState.headYard`, `headUser` and
   `yardsCount`.
+  `CardAnswers` holds Pick, Approve, Give, End and the confirm in front of each
+  (`passingTheGate`: the unlock, or the ask's number typed back), once, for the
+  `AnswerCard` it is passed: Decide's (`DecisionModel`) or one of a
+  conversation's (`ConversationModel`), each a `CardKeeper` told what became of
+  the answer. A change to what a confirm checks is a change to both places.
+  A conversation's cards stand each once (`ConversationState.rows`): under the
+  first letter shown that names the ask, else, in its asker's conversation, at
+  its `since` between the letters (`put`), and every open one is answered there
+  but the four kinds `isExcludedFromInline` and `canAnswerInline` keep to Decide
+  (a secret, a sign-in code, an identity and a mapping ask), which are previews
+  with Open card. A card that runs or weighs something is drawn only from its
+  bead's read (`rowAnswers`), and one with follow-ons never folds
+  (`inlineOptionLimit`), so what it says it drew is so.
   A card's `follows` are commands that run with it: `DecisionModel` draws
   each, numbered, below the card's command or under the option whose pick
   runs it, and an approval or a pick says how many it drew as `shown`, which
@@ -132,7 +145,7 @@ Under `Footplate/`:
   `tmp/saves`, which the app empties at launch, for the Files dialog to
   move) and `Links` (the web
   addresses in a card's words, and the asks a letter names, of which
-  `ConversationModel` puts each open one under the letter as a preview) stand beside them, and so does `Markdown`,
+  `ConversationModel` puts each under the first letter that names it) stand beside them, and so does `Markdown`,
   which reads a letter's words into the blocks they are drawn as, as the
   desktop's `markdown.rs` does and over Unicode scalars as it does.
   `PageLinks` opens a kept page's address, tapped in the app's own words (a
@@ -231,7 +244,8 @@ Under `Footplate/`:
 - `Demo/`: the demo yard behind Try a demo on the Pair screen, for a
   person with no yard (and for App Review): `DemoYard` is a made-up
   yard's state and writes (its Shell cards switch, which takes an on only with
-  `weighed` as a yard does, among them), `DemoTransport` the `HTTPTransport` that
+  `weighed` as a yard does, among them; `DEMO_ASKS=1` in a UI test's launch
+  environment adds a run, a weighty and the Decide-only asks), `DemoTransport` the `HTTPTransport` that
   serves it in memory (no `URLSession`, no request leaves the phone),
   and `Demo` the app's models over it, on records in memory, with no
   registrar, so leaving it leaves no token, saved yard or push

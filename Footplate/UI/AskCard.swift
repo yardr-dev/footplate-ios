@@ -4,7 +4,9 @@ import UIKit
 // Shared ask card views used by both Decide (`DecisionScreen`) and inline ask
 // cards in conversations (`ConversationScreen`): context files, options (rows,
 // several-pick boxes, picture tiles, text files, recommended/default marks and
-// follow-ons), the taken-by-default block, and the inline card container.
+// follow-ons), the context's lines, what a run card proposes with its files and
+// follow-ons, the command of an answer the edge does not carry, the words and
+// type-back field, the taken-by-default block, and the inline card container.
 // Both screens read the same `DecisionState` built by `buildDecisionState`.
 
 /// The Pick button's label: `Answer` on a words-only ask, `Pick 1, 3` on an
@@ -21,6 +23,135 @@ func askPickTitle(_ state: DecisionState, wordsOnly: Bool = false) -> String {
 func askIsSaving(_ state: DecisionState) -> Bool {
     state.contextFiles.contains { $0.shown?.state == .fetching }
         || state.options.contains { $0.file?.shown?.state == .fetching }
+}
+
+/// The ask's context: its lines in place, always, each drawn as a letter's
+/// words are, selectable with a copy of it as written. Its links go where the
+/// screen's `openURL` takes them.
+struct AskContextView: View {
+    var lines: [String]
+    var beads: Set<String>
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 4) {
+            ForEach(Array(lines.enumerated()), id: \.offset) { _, line in
+                MessageText(text: line, beads: beads)
+                    .textSelection(.enabled)
+                    .contextMenu {
+                        if let copy = copyableProse(line) {
+                            Button("Copy line") {
+                                UIPasteboard.general.string = copy
+                            }
+                        }
+                    }
+            }
+        }
+    }
+}
+
+/// What an approval runs, each line whole: the command and its help line, a
+/// row for each file it carries, then the follow-ons of a run card.
+struct AskProposalView: View {
+    var state: DecisionState
+    /// Before each file row's identifier; empty in Decide, which has one card.
+    var idPrefix: String = ""
+    var openText: (Int) -> Void
+
+    var body: some View {
+        // The person approves these lines whole, so an invisible character in
+        // one (an override, an isolate, a zero-width space) shows as its mark.
+        ForEach(Array(state.proposes.enumerated()), id: \.offset) { _, line in
+            markedText(markedSpans(of: line), base: .textPrimary)
+                .themeType(.code)
+        }
+        ForEach(Array(state.files.enumerated()), id: \.offset) { index, name in
+            textRow(index, name: name)
+        }
+        // What runs after the command once it is approved, each whole: the
+        // person approves them with it, and the yard holds the approval to
+        // how many were drawn here.
+        let below = state.followsBelowCommand
+        if !below.isEmpty {
+            Text("then, on approval:")
+                .themeType(.label)
+                .foregroundStyle(ThemeColor.textSecondary.color)
+                .padding(.top, 8)
+                .accessibilityAddTraits(.isHeader)
+            AskFollowRows(rows: below)
+                .padding(.bottom, 8)
+        }
+    }
+
+    /// A row of a run card that opens a file, by its place among the
+    /// ask's: its name, and the chevron every row that opens something has.
+    private func textRow(_ index: Int, name: String) -> some View {
+        Button {
+            openText(index)
+        } label: {
+            HStack(spacing: 8) {
+                markedText(markedSpans(of: name), base: .textPrimary)
+                    .themeType(.code)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                Image(systemName: "chevron.right")
+                    .font(.system(size: 13, weight: .semibold))
+                    .foregroundStyle(ThemeColor.textSecondary.color)
+            }
+            .frame(minHeight: 48)
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .accessibilityHint("Opens the whole text")
+        .accessibilityIdentifier("\(idPrefix)text/\(index)")
+    }
+}
+
+/// The command that answers a card on the yard's machine, with Copy, under why
+/// the phone does not: a secret, or an answer the yard refused.
+struct AskElsewhereView: View {
+    var command: String
+    var state: DecisionState
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 8) {
+            if state.secretElsewhere {
+                Text("This is answered on the yard's machine: a secret never crosses the edge")
+                    .themeType(.body)
+                    .foregroundStyle(ThemeColor.textPrimary.color)
+                    .padding(.top, 8)
+            } else if let refusal = state.refusal {
+                Text("\(state.secret ? "Not given" : "Not approved"): \(refusal)")
+                    .themeType(.body)
+                    .foregroundStyle(ThemeColor.textError.color)
+                    .padding(.top, 8)
+            }
+            HStack(alignment: .center, spacing: 12) {
+                Text(command)
+                    .themeType(.code)
+                    .foregroundStyle(ThemeColor.textPrimary.color)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                Button("Copy") {
+                    UIPasteboard.general.string = command
+                }
+                .buttonStyle(FootplateButtonStyle(primary: false))
+                .frame(width: 96)
+            }
+        }
+    }
+}
+
+/// A card's field: the words that go with an answer, or the ask's number typed
+/// back.
+struct AskField: View {
+    var label: String
+    @Binding var text: String
+    var mono: Bool = false
+
+    var body: some View {
+        TextField(label, text: $text, axis: .vertical)
+            .lineLimit(1...5)
+            .themeType(mono ? .code : .body)
+            .fieldBox()
+    }
 }
 
 /// Context files above the options: pictures drawn, texts shown as plain
@@ -576,22 +707,31 @@ struct AskFollowRows: View {
     }
 }
 
-/// An ask drawn inline under a letter in a conversation, reusing Decide's
-/// `DecisionState` and shared option/file/default/taken views. An open plain
-/// option ask answers here with Pick (folding past `inlineOptionFold` behind
-/// Open into Decide); an ask open no more shows its state with no live pick.
+/// An ask drawn in a conversation, under the letter that names it or by itself,
+/// from Decide's `DecisionState` and in Decide's order. An open one answers
+/// here with Decide's Pick, Answer or Approve and the same type-back where the
+/// phone has no screen lock; what stands on Decide's card alone (Later,
+/// Decline, About, the options past `inlineOptionFold`) is an Open or In Decide
+/// away. An ask open no more shows its state with no live pick.
 struct InlineAskCard: View {
     var bead: String
     var state: DecisionState
     var saving: Bool
+    /// The beads that chip in the context: the conversation's.
+    var beads: Set<String> = []
     /// True inside the person's own raised letter bubble so the card's ground
     /// stays distinct from its bubble.
     var inBubble: Bool = false
     var choose: (Int64) -> Void
     var pick: () -> Void
+    var approve: () -> Void
+    var words: (String) -> Void
+    var typed: (String) -> Void
     var openPicture: (String) -> Void
     var saveFile: (String) -> Void
+    var openText: (Int) -> Void
     var openInDecide: () -> Void
+    var openBead: (String) -> Void
     @Environment(\.pageLinks) private var pageLinks
 
     private var cardSurface: ThemeColor {
@@ -602,14 +742,27 @@ struct InlineAskCard: View {
         inBubble ? .surfaceRaised : .surfaceApp
     }
 
+    private var key: String { "\(bead)-\(state.ask)" }
+
     var body: some View {
         let decided = state.taken != nil || state.done != nil
         VStack(alignment: .leading, spacing: 8) {
+            if !decided {
+                ForEach(Array(state.weighty.enumerated()), id: \.offset) { _, line in
+                    markedText(markedSpans(of: line), base: .textPrimary)
+                        .themeType(.label)
+                }
+                if let door = state.door {
+                    Text(door)
+                        .themeType(.body)
+                        .foregroundStyle(ThemeColor.textAccent.color)
+                }
+            }
             if !state.askLine.isEmpty {
                 Text(state.askLine)
                     .themeType(.meta)
                     .foregroundStyle(ThemeColor.textSecondary.color)
-                    .accessibilityIdentifier("inline-ask-line-\(bead)-\(state.ask)")
+                    .accessibilityIdentifier("inline-ask-line-\(key)")
             }
             if !state.question.isEmpty {
                 linkedText(state.question)
@@ -633,47 +786,9 @@ struct InlineAskCard: View {
                     .themeType(.label)
                     .foregroundStyle(ThemeColor.textPrimary.color)
                     .padding(.top, 2)
-                    .accessibilityIdentifier("inline-ask-done-\(bead)-\(state.ask)")
+                    .accessibilityIdentifier("inline-ask-done-\(key)")
             } else {
-                if !state.contextFiles.isEmpty {
-                    AskContextFilesView(
-                        files: state.contextFiles,
-                        saving: saving,
-                        nestedSurface: nestedSurface,
-                        openPicture: openPicture,
-                        saveFile: saveFile
-                    )
-                }
-                AskOptionsView(
-                    state: state,
-                    enabled: !state.sending,
-                    saving: saving,
-                    optionLimit: inlineOptionFold,
-                    inlineBead: bead,
-                    nestedSurface: nestedSurface,
-                    choose: choose,
-                    openPicture: openPicture,
-                    saveFile: saveFile,
-                    openInDecide: openInDecide
-                )
-                if let line = state.defaultLine {
-                    Text(line)
-                        .themeType(.body)
-                        .foregroundStyle(ThemeColor.textSecondary.color)
-                        .accessibilityIdentifier("inline-ask-default-\(bead)-\(state.ask)")
-                }
-                if let error = state.error {
-                    Text(error)
-                        .themeType(.meta)
-                        .foregroundStyle(ThemeColor.textError.color)
-                }
-                let ready = state.several ? !state.ticked.isEmpty : state.chosen != 0
-                Button(askPickTitle(state)) {
-                    pick()
-                }
-                .buttonStyle(FootplateButtonStyle(primary: true))
-                .disabled(!ready || state.sending)
-                .accessibilityIdentifier("inline-ask-pick-\(bead)-\(state.ask)")
+                open
             }
         }
         .padding(.horizontal, 14)
@@ -686,6 +801,104 @@ struct InlineAskCard: View {
         }
         .padding(.top, 8)
         .accessibilityElement(children: .contain)
-        .accessibilityIdentifier(decided ? "inline-ask-decided-\(bead)-\(state.ask)" : "inline-ask-\(bead)-\(state.ask)")
+        .accessibilityIdentifier(decided ? "inline-ask-decided-\(key)" : "inline-ask-\(key)")
+    }
+
+    @ViewBuilder
+    private var open: some View {
+        let busy = state.sending || state.unlocking != nil
+        let picking = state.elsewhere == nil && !state.approvable
+        let limit = inlineOptionLimit(follows: state.follows.count)
+        if !state.context.isEmpty {
+            AskContextView(lines: state.context, beads: beads)
+                .environment(\.openURL, proseLinks(openBead: openBead, pages: pageLinks))
+        }
+        if !state.contextFiles.isEmpty {
+            AskContextFilesView(
+                files: state.contextFiles,
+                saving: saving,
+                nestedSurface: nestedSurface,
+                openPicture: openPicture,
+                saveFile: saveFile
+            )
+        }
+        AskProposalView(state: state, idPrefix: "inline-\(key)-", openText: openText)
+        if !state.approvable {
+            AskOptionsView(
+                state: state,
+                enabled: picking && !busy,
+                saving: saving,
+                optionLimit: limit,
+                inlineBead: bead,
+                nestedSurface: nestedSurface,
+                choose: choose,
+                openPicture: openPicture,
+                saveFile: saveFile,
+                openInDecide: openInDecide
+            )
+        }
+        if let line = state.defaultLine {
+            Text(line)
+                .themeType(.body)
+                .foregroundStyle(ThemeColor.textSecondary.color)
+                .accessibilityIdentifier("inline-ask-default-\(key)")
+        }
+        if let command = state.elsewhere {
+            AskElsewhereView(command: command, state: state)
+        }
+        let wordsOnly = state.options.isEmpty
+        if picking {
+            AskField(
+                label: wordsOnly ? "Your answer" : "Words to go with it",
+                text: Binding(get: { state.words }, set: { words($0) })
+            )
+            .disabled(busy)
+            .accessibilityIdentifier("inline-ask-words-\(key)")
+        }
+        if state.typeBack, picking || state.approvable {
+            AskField(
+                label: "No screen lock: type \(state.ask) back to \(state.approvable ? "approve" : "pick")",
+                text: Binding(get: { state.typed }, set: { typed($0) }), mono: true
+            )
+            .disabled(busy)
+            .accessibilityIdentifier("inline-ask-typeback-\(key)")
+        }
+        if let error = state.error {
+            Text(error)
+                .themeType(.meta)
+                .foregroundStyle(ThemeColor.textError.color)
+                .accessibilityIdentifier("inline-ask-error-\(key)")
+        }
+        if picking {
+            let ready = wordsOnly
+                ? !state.words.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+                : (state.several ? !state.ticked.isEmpty : state.chosen != 0)
+            Button(askPickTitle(state, wordsOnly: wordsOnly)) {
+                pick()
+            }
+            .buttonStyle(FootplateButtonStyle(primary: true))
+            .disabled(!ready || busy)
+            .accessibilityIdentifier("inline-ask-pick-\(key)")
+        }
+        if state.approvable {
+            // Approve is a tap alone: no field's return goes to it.
+            Button("Approve") {
+                approve()
+            }
+            .buttonStyle(FootplateButtonStyle(primary: true))
+            .disabled(busy)
+            .accessibilityIdentifier("inline-ask-approve-\(key)")
+        }
+        // Later, Decline and About are Decide's: the way there, where no
+        // folded options have it already.
+        if state.options.count <= limit ?? state.options.count {
+            Button("In Decide") {
+                openInDecide()
+            }
+            .buttonStyle(SaveButtonStyle())
+            .accessibilityLabel("Open card for ask \(state.ask)")
+            .accessibilityHint("Later, Decline and what the ask is about")
+            .accessibilityIdentifier("inline-ask-open-\(key)")
+        }
     }
 }

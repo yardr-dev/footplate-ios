@@ -188,8 +188,24 @@ final class DemoTransport: HTTPTransport, @unchecked Sendable {
             if option != 0, !picks.isEmpty {
                 return refused("invalid", "An answer takes option or picks, not both.")
             }
+            // As the yard holds a weighty card: a pick goes only with `weighed`.
+            if let asked = withYard({ $0.openAsk(bead: bead, ask: ask) }), !asked.weight.isEmpty, args["weighed"] as? Bool != true {
+                return refused("weighty", "ask \(ask) is weighty: it takes weighed")
+            }
             return withYard({ $0.answer(bead: bead, ask: ask, option: option, picks: picks, words: args.text("words")) })
                 ? done : notOpen
+        case "ApproveAsk":
+            // The demo's own card is no command; the ones that are come with
+            // `DEMO_ASKS`. Held as the yard holds them: `weighed`, and every
+            // follow-on drawn.
+            let (bead, ask) = (args.text("bead"), args.number("ask"))
+            guard let asked = withYard({ $0.openAsk(bead: bead, ask: ask) }), asked.run != nil else {
+                return refused("not_in_demo", "The demo yard does not take that call.")
+            }
+            guard args["weighed"] as? Bool == true, args.number("shown") == Int64(asked.follows.count) else {
+                return refused("weighty", "ask \(ask) takes weighed and shows \(asked.follows.count) follow-ons")
+            }
+            return withYard({ $0.answer(bead: bead, ask: ask, option: 0, words: "") }) ? done : notOpen
         case "DeferAsk":
             return withYard({ $0.putAside(bead: args.text("bead"), ask: args.number("ask")) }) ? done : notOpen
         case "DeclineAsk":

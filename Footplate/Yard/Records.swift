@@ -465,6 +465,12 @@ final class Records {
         publish()
     }
 
+    /// What the person calls the yard `name`; the name itself where no such
+    /// yard is kept.
+    func title(of name: String) -> String {
+        kept.yards.first { $0.name == name }?.title ?? name
+    }
+
     /// Keeps a paired yard, in place of one of the same name, and selects it.
     /// The name the person gave the yard it replaces stays with it: pairing
     /// the same yard again is no reason to name it afresh.

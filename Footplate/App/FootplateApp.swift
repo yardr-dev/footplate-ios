@@ -134,7 +134,10 @@ final class AppServices {
         // The conversation, bead card and decision details share the pictures
         // their notes and ask files carry.
         let notePictures = NotePictures()
-        let conversation = ConversationModel(mailroom: mailroom, notePictures: notePictures)
+        let conversation = ConversationModel(
+            mailroom: mailroom, notePictures: notePictures,
+            title: { [records] in records.title(of: $0) }
+        )
         self.conversationModel = conversation
         self.decisionsModel = DecisionsModel(records: records, mailroom: mailroom, nav: nav)
         let decision = DecisionModel(

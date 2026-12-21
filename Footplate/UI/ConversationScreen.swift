@@ -2,6 +2,27 @@ import PhotosUI
 import SwiftUI
 import UIKit
 
+/// The foot of a conversation, which it follows: the last letter, the last row
+/// (a card may stand under the letter) and whether that row is a card drawn
+/// whole, which grows from its preview once its bead is read.
+struct ConversationFoot: Equatable {
+    var letter: Int64?
+    var row: ConversationRow.ID?
+    var drawn = false
+    var mine = false
+
+    init(_ state: ConversationState, rows: [ConversationRow]) {
+        letter = state.letters.last?.seq
+        row = rows.last?.id
+        mine = rows.last?.mine ?? false
+        drawn = switch rows.last {
+        case .letter(let shown): shown.asks.last?.cardState != nil
+        case .ask(let ask): ask.cardState != nil
+        case nil: false
+        }
+    }
+}
+
 struct ConversationScrollEdges: Equatable {
     var atTop: Bool
     var atFoot: Bool
@@ -54,11 +75,13 @@ struct ConversationScrollTracking: Equatable {
 // yard's notices are drawn the same way, with no field. A chip
 // tapped opens its bead as a sheet over the conversation, with an
 // Open on the line under the card; a bead that is a page is not shown
-// there, but opened on the Pages place. An open ask a letter names stands
-// under its files as a preview, the head faint, the question's first
-// line and one Open card, which opens the card in Decide: nothing is
-// answered here. An ask the yard will take the default of says what the yard
-// will do, in the same faint text, between the head and the question.
+// there, but opened on the Pages place. A card stands under the first letter
+// that names it, or by itself between the letters at the time it was asked, as
+// Decide's own card, answered here (`InlineAskCard`): a run card's file, and
+// the QR of a pairing approved here, each open in a sheet over the
+// conversation. A secret, a sign-in code, an identity and a mapping ask alone
+// are a preview, the head faint, the question's first line and one Open card,
+// which opens the card in Decide.
 struct ConversationScreen: View {
     @Bindable var model: ConversationModel
     @Bindable var line: LineModel
@@ -107,11 +130,12 @@ struct ConversationScreen: View {
         // One save goes at a time: while one fetches, every Save waits.
         let saving = state.letters.contains { letter in
             letter.files.contains { $0.state == .fetching }
-                || letter.asks.contains { ask in
-                    guard case .card(_, _, let card) = ask else { return false }
-                    return askIsSaving(card)
-                }
+        } || state.asks.contains { ask in
+            guard case .card(_, _, let card) = ask else { return false }
+            return askIsSaving(card)
         }
+        let rows = state.rows
+        let foot = ConversationFoot(state, rows: rows)
         ZStack {
             VStack(spacing: 0) {
                 ScrollViewReader { proxy in
@@ -125,14 +149,18 @@ struct ConversationScreen: View {
                         // laying out the pages read costs the parse of
                         // each letter once.
                         VStack(alignment: .leading, spacing: 20) {
-                            ForEach(state.letters, id: \.seq) { letter in
+                            ForEach(rows) { row in
                                 // The beads of the one reading above, not
                                 // a reading per bubble: `state` rebuilds
                                 // every letter's row, so a reading here
                                 // paid it once per letter on screen
                                 // (footplate-ios-g0jx).
-                                letterBubble(letter, beads: state.knownBeads, saving: saving)
-                                    .id(letter.seq)
+                                switch row {
+                                case .letter(let letter):
+                                    letterBubble(letter, beads: state.knownBeads, saving: saving)
+                                case .ask(let ask):
+                                    askView(ask, beads: state.knownBeads, saving: saving, inBubble: false)
+                                }
                             }
                         }
                         .padding(.horizontal, 16)
@@ -144,18 +172,19 @@ struct ConversationScreen: View {
                     // of the page stands in it to be named.
                     .onAppear {
                         scrollTracking.reset()
-                        if let last = state.letters.last {
-                            scrollToFoot(proxy, last.seq, animated: false)
+                        if let last = foot.row {
+                            scrollToFoot(proxy, last, animated: false)
                         }
                     }
-                    .onChange(of: state.letters.last?.seq) { before, last in
+                    .onChange(of: foot) { before, foot in
                         // The first page to land opens at the foot,
                         // whatever the geometry of the empty screen
-                        // said a moment before; a later letter is
+                        // said a moment before; a later letter or card is
                         // followed only as the tracking allows.
-                        if before == nil, let last {
+                        guard let last = foot.row else { return }
+                        if before.row == nil {
                             scrollToFoot(proxy, last, animated: false)
-                        } else if let last, scrollTracking.follows(mine: state.letters.last?.mine ?? false) {
+                        } else if scrollTracking.follows(mine: foot.mine && foot.letter != before.letter) {
                             scrollToFoot(proxy, last, animated: true)
                         }
                     }
@@ -213,6 +242,20 @@ struct ConversationScreen: View {
                 FullPicture(image: full) { model.closePicture() }
                     .id(full.hash)
             }
+            // Two sheets on one view fight for the presentation, so each of
+            // these stands on a view of its own, apart from the chain below.
+            Color.clear
+                .frame(width: 0, height: 0)
+                .accessibilityHidden(true)
+                .sheet(item: Binding(get: { model.state.text }, set: { if $0 == nil { model.closeText() } })) { text in
+                    PackTextScreen(text: text)
+                }
+            Color.clear
+                .frame(width: 0, height: 0)
+                .accessibilityHidden(true)
+                .sheet(item: Binding(get: { model.state.pairing }, set: { if $0 == nil { model.closePairing() } })) { pairing in
+                    pairingSheet(pairing.screen)
+                }
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
         .foregroundStyle(ThemeColor.textPrimary.color)
@@ -344,13 +387,34 @@ struct ConversationScreen: View {
     /// named before it, a scroll finds no letter to go to and is lost
     /// (footplate-ios-g0jx). The opening scroll jumps: animated over
     /// the whole thread it crawls, where a followed letter's is short.
-    private func scrollToFoot(_ proxy: ScrollViewProxy, _ seq: Int64, animated: Bool) {
+    private func scrollToFoot(_ proxy: ScrollViewProxy, _ row: ConversationRow.ID, animated: Bool) {
         Task { @MainActor in
             try? await Task.sleep(for: .milliseconds(300))
             if animated {
-                withAnimation { proxy.scrollTo(seq, anchor: .bottom) }
+                withAnimation { proxy.scrollTo(row, anchor: .bottom) }
             } else {
-                proxy.scrollTo(seq, anchor: .bottom)
+                proxy.scrollTo(row, anchor: .bottom)
+            }
+        }
+    }
+
+    /// The QR of a pairing whose card was approved here. Done or a swipe down
+    /// drops the code, as leaving its card in Decide does.
+    private func pairingSheet(_ screen: PairingScreen) -> some View {
+        NavigationStack {
+            ScrollView {
+                ApprovedPairingView(screen: screen) {
+                    Task { await model.endPairing() }
+                }
+                .padding(.horizontal, 20)
+                .padding(.vertical, 16)
+            }
+            .background(ThemeColor.surfaceApp.color.ignoresSafeArea())
+            .toolbar {
+                ToolbarItem(placement: .confirmationAction) {
+                    Button("Done") { model.closePairing() }
+                        .accessibilityIdentifier("pairing-done")
+                }
             }
         }
     }
@@ -611,22 +675,7 @@ struct ConversationScreen: View {
                     fileRow(file, saving: saving)
                 }
                 ForEach(letter.asks) { ask in
-                    switch ask {
-                    case .preview(let preview):
-                        AskPreviewView(ask: preview, openAsk: openAsk)
-                    case .card(let bead, let number, let card):
-                        InlineAskCard(
-                            bead: bead,
-                            state: card,
-                            saving: saving,
-                            inBubble: letter.mine,
-                            choose: { model.chooseInline(bead: bead, ask: number, option: $0) },
-                            pick: { Task { await model.pickInline(bead: bead, ask: number) } },
-                            openPicture: { model.openPicture($0) },
-                            saveFile: { save($0) },
-                            openInDecide: { openAsk(bead, number) }
-                        )
-                    }
+                    askView(ask, beads: beads, saving: saving, inBubble: letter.mine)
                 }
             }
             .frame(maxWidth: letter.mine ? nil : .infinity, alignment: .leading)
@@ -643,6 +692,33 @@ struct ConversationScreen: View {
         }
         .padding(.leading, letter.mine ? 60 : 0)
         .frame(maxWidth: .infinity, alignment: letter.mine ? .trailing : .leading)
+    }
+
+    /// One card of the conversation: Decide's, or a preview with Open card.
+    @ViewBuilder
+    private func askView(_ ask: LetterAsk, beads: Set<String>, saving: Bool, inBubble: Bool) -> some View {
+        switch ask {
+        case .preview(let preview):
+            AskPreviewView(ask: preview, openAsk: openAsk)
+        case .card(let bead, let number, let card):
+            InlineAskCard(
+                bead: bead,
+                state: card,
+                saving: saving,
+                beads: beads,
+                inBubble: inBubble,
+                choose: { model.chooseInline(bead: bead, ask: number, option: $0) },
+                pick: { Task { await model.pickInline(bead: bead, ask: number) } },
+                approve: { Task { await model.approveInline(bead: bead, ask: number) } },
+                words: { model.wordsInline(bead: bead, ask: number, $0) },
+                typed: { model.typedInline(bead: bead, ask: number, $0) },
+                openPicture: { model.openPicture($0) },
+                saveFile: { save($0) },
+                openText: { model.openText(bead: bead, ask: number, index: $0) },
+                openInDecide: { openAsk(bead, number) },
+                openBead: openBead
+            )
+        }
     }
 
     /// One file of a letter that is no image: what it is and its size, and a

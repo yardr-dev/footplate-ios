@@ -372,31 +372,7 @@ struct DecisionScreen: View {
         let picking = state.elsewhere == nil && !state.approvable && !state.givable && state.done == nil && taken == nil
         let approving = state.approvable && state.done == nil
         let canChoose = state.unlocking == nil && !state.sending
-        // The person approves these lines whole, so an invisible character in
-        // one (an override, an isolate, a zero-width space) shows as its mark.
-        ForEach(Array(state.proposes.enumerated()), id: \.offset) { _, line in
-            markedText(markedSpans(of: line), base: .textPrimary)
-                .themeType(.code)
-        }
-        ForEach(Array(state.files.enumerated()), id: \.offset) { index, name in
-            textRow(index) {
-                markedText(markedSpans(of: name), base: .textPrimary)
-                    .themeType(.code)
-            }
-        }
-        // What runs after the command once it is approved, each whole: the
-        // person approves them with it, and the yard holds the approval to
-        // how many were drawn here.
-        let below = state.followsBelowCommand
-        if !below.isEmpty {
-            Text("then, on approval:")
-                .themeType(.label)
-                .foregroundStyle(ThemeColor.textSecondary.color)
-                .padding(.top, 8)
-                .accessibilityAddTraits(.isHeader)
-            AskFollowRows(rows: below)
-                .padding(.bottom, 8)
-        }
+        AskProposalView(state: state) { model.openText($0) }
         // A card the yard took by default shows its options only once Change
         // opens them, under its line.
         if !state.approvable, taken == nil {
@@ -424,7 +400,7 @@ struct DecisionScreen: View {
                 .padding(.top, 8)
         } else {
             if let command = state.elsewhere {
-                elsewhere(command, state: state)
+                AskElsewhereView(command: command, state: state)
             }
             if state.givable {
                 // One field per asked name, each headed by its name but for
@@ -536,20 +512,8 @@ struct DecisionScreen: View {
     /// The ask's context: its lines in place, always, each drawn as a
     /// letter's words are, selectable with a copy of it as written.
     private func contextLines(_ state: DecisionState) -> some View {
-        VStack(alignment: .leading, spacing: 4) {
-            ForEach(Array(state.context.enumerated()), id: \.offset) { _, line in
-                MessageText(text: line, beads: state.knownBeads)
-                    .environment(\.openURL, detailLinks)
-                    .textSelection(.enabled)
-                    .contextMenu {
-                        if let copy = copyableProse(line) {
-                            Button("Copy line") {
-                                UIPasteboard.general.string = copy
-                            }
-                        }
-                    }
-            }
-        }
+        AskContextView(lines: state.context, beads: state.knownBeads)
+            .environment(\.openURL, detailLinks)
     }
 
     /// Links in the question and the context: a chip opens About at its bead,
@@ -595,54 +559,6 @@ struct DecisionScreen: View {
         }
     }
 
-    /// A row of a run card that opens a file, by its place among the
-    /// ask's: its name, and the chevron every row that opens something has.
-    private func textRow<Label: View>(_ index: Int, @ViewBuilder label: () -> Label) -> some View {
-        Button {
-            model.openText(index)
-        } label: {
-            HStack(spacing: 8) {
-                label()
-                    .frame(maxWidth: .infinity, alignment: .leading)
-                Image(systemName: "chevron.right")
-                    .font(.system(size: 13, weight: .semibold))
-                    .foregroundStyle(ThemeColor.textSecondary.color)
-            }
-            .frame(minHeight: 48)
-            .contentShape(Rectangle())
-        }
-        .buttonStyle(.plain)
-        .accessibilityHint("Opens the whole text")
-        .accessibilityIdentifier("text/\(index)")
-    }
-
-    private func elsewhere(_ command: String, state: DecisionState) -> some View {
-        VStack(alignment: .leading, spacing: 8) {
-            if state.secretElsewhere {
-                Text("This is answered on the yard's machine: a secret never crosses the edge")
-                    .themeType(.body)
-                    .foregroundStyle(ThemeColor.textPrimary.color)
-                    .padding(.top, 8)
-            } else if let refusal = state.refusal {
-                Text("\(state.secret ? "Not given" : "Not approved"): \(refusal)")
-                    .themeType(.body)
-                    .foregroundStyle(ThemeColor.textError.color)
-                    .padding(.top, 8)
-            }
-            HStack(alignment: .center, spacing: 12) {
-                Text(command)
-                    .themeType(.code)
-                    .foregroundStyle(ThemeColor.textPrimary.color)
-                    .frame(maxWidth: .infinity, alignment: .leading)
-                Button("Copy") {
-                    UIPasteboard.general.string = command
-                }
-                .buttonStyle(FootplateButtonStyle(primary: false))
-                .frame(width: 96)
-            }
-        }
-    }
-
     private func isSaving(_ state: DecisionState) -> Bool {
         saveTask != nil || askIsSaving(state)
     }
@@ -662,10 +578,7 @@ struct DecisionScreen: View {
     }
 
     private func field(_ label: String, text: Binding<String>, mono: Bool = false, onChange: @escaping (String) -> Void) -> some View {
-        TextField(label, text: text, axis: .vertical)
-            .lineLimit(1...5)
-            .themeType(mono ? .code : .body)
-            .fieldBox()
+        AskField(label: label, text: text, mono: mono)
             .onChange(of: text.wrappedValue) { _, value in onChange(value) }
     }
 

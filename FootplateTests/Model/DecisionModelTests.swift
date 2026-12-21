@@ -2749,7 +2749,7 @@ final class DecisionModelTests: XCTestCase {
     }
 
     /// `depot_push`, `shows_code`, `by` and `return_at` decode from wire JSON,
-    /// `canAnswerInline` accepts only plain option asks, and `buildDecisionState`
+    /// `canAnswerInline` refuses the four kinds answered in Decide alone, and `buildDecisionState`
     /// produces the same `DecisionState` for Decide and inline cards.
     func testInlineAskEligibilityAndWireFieldsDecodeCleanly() throws {
         let decoder = JSONDecoder()
@@ -2776,25 +2776,36 @@ final class DecisionModelTests: XCTestCase {
         XCTAssertEqual(became(decodedBeadAsk, now: fixedNow, zone: TimeZone(secondsFromGMT: 0)!), "taken back by yardmaster")
 
         let plain = BeadAsk(ask: 3, question: "Pick one?", options: [AskOption(label: "A"), AskOption(label: "B")], state: "open")
-        XCTAssertTrue(canAnswerInline(plain, weight: [], follows: []))
-        XCTAssertFalse(canAnswerInline(plain, weight: [AskWeight(kind: "trust", line: "w")], follows: []))
-        XCTAssertFalse(canAnswerInline(plain, weight: [], follows: [Follow(ask: 4, option: 1, command: "cmd")]))
+        XCTAssertTrue(canAnswerInline(plain))
+        XCTAssertFalse(isExcludedFromInline(OpenAsk(bead: "yd-plain", ask: 3)))
 
+        // What runs, weighs, pushes or is answered in words is answered in a
+        // conversation too (footplate-ios-317k).
         var wordsOnly = plain
         wordsOnly.options = []
-        XCTAssertFalse(canAnswerInline(wordsOnly, weight: [], follows: []))
-
+        XCTAssertTrue(canAnswerInline(wordsOnly))
         var depotPush = plain
         depotPush.depotPush = DepotPush(depot: "footplate")
-        XCTAssertFalse(canAnswerInline(depotPush, weight: [], follows: []))
+        XCTAssertTrue(canAnswerInline(depotPush))
+        var run = plain
+        run.run = Run(command: "yardr doctor")
+        run.weight = [AskWeight(kind: "trust", line: "w")]
+        XCTAssertTrue(canAnswerInline(run))
 
+        // The four that keep Open card, by the bead's ask and by the queue's
+        // row: a secret, a sign-in code, and an identity or mapping ask, which
+        // carry the same `identity`.
+        var secret = plain
+        secret.secret = Secret(source: "crm", env: ["TOKEN"], line: "a token")
+        XCTAssertFalse(canAnswerInline(secret))
+        XCTAssertTrue(isExcludedFromInline(OpenAsk(bead: "yd-s", ask: 3, secret: secret.secret)))
         var codeCard = plain
         codeCard.showsCode = true
-        XCTAssertFalse(canAnswerInline(codeCard, weight: [], follows: []))
-
+        XCTAssertFalse(canAnswerInline(codeCard))
         var mapped = plain
         mapped.identity = Identity(source: "talk", sender: "T1")
-        XCTAssertFalse(canAnswerInline(mapped, weight: [], follows: []))
+        XCTAssertFalse(canAnswerInline(mapped))
+        XCTAssertTrue(isExcludedFromInline(OpenAsk(bead: "yd-m", ask: 3, identity: mapped.identity)))
     }
 
     private func loaded(coordinator: String = "yardmaster") -> Loaded {

@@ -556,27 +556,18 @@ extension DecisionState {
 @MainActor
 @Observable
 final class DecisionModel {
-    private var openedYard: String? = nil
-    private var openedBead: String? = nil
-    private var openedAsk: Int64 = 0
-    private var readAsk: BeadAsk? = nil
+    /// The card on the screen, with what was read of it and what the person
+    /// chose and typed on it: what each answer is given (`CardAnswers`). Kept
+    /// past `leave`, so the same card opened again has it still.
+    private var card: AnswerCard? = nil
     /// The card's own bead as its last read gave it, ready to be the
     /// first of the details: its title, stage, description and notes. Set
-    /// with `readAsk` and replaced by every read, since the read brings
+    /// with the card's `read` and replaced by every read, since the read brings
     /// them whether or not a sheet is open, so an open sheet shows the
     /// notes of the latest read.
     private var readOwn: AboutDetail? = nil
-    private var chosen: Int64 = 0
-    /// The boxes ticked on a several ask once the person has touched them or
-    /// opened Change; nil while untouched, so an open several ask starts with
-    /// its recommended options ticked and never snaps back after an untick.
-    private var ticked: Set<Int64>? = nil
-    private var wordsText: String = ""
-    private var typedText: String = ""
-    private var unlocking: String? = nil
     private var declining: Bool = false
     private var declineWordsText: String = ""
-    private var sending: Bool = false
     /// The sheet open over the card. Per ask and kept nowhere, like the
     /// choice.
     private var shownSheet: DecisionSheet? = nil
@@ -604,43 +595,11 @@ final class DecisionModel {
     /// cannot clear a newer read for the same bead.
     private var detailReads: [String: UUID] = [:]
     private var detailErrors: [String: String] = [:]
-    /// An answer was refused: the card shows the command instead.
-    private var refused: Bool = false
-    private var refusal: String? = nil
-    private var errorText: String? = nil
-    /// Change was tapped on a card the yard took by default: its options are
-    /// open, the standing pick chosen. Per card, like the choice.
-    private var changing: Bool = false
-    /// The card's bead is closed, as its last read says (`Bead.status`), or as
-    /// the yard's refusal of a Change said: a pick on a closed bead is
-    /// refused and the default stands, so the card offers no Change.
-    private var readClosed: Bool = false
-    private var refusedClosed: Bool = false
-    /// The pairing an approval of this card opened, for the QR screen:
-    /// the one place the code and the QR are held. Dropped by `leave`,
-    /// by another card opening, at the time the code runs out and by End.
-    private var sitting: Sitting? = nil
-    /// Drops the pairing at its time. Holds the instant and no code.
-    private var expiry: Task<Void, Never>? = nil
-    /// What an approval said of the card's follow-ons, standing in the card's
-    /// done line until the card is left or another opens.
-    private var ran: Ran? = nil
-
-    private struct Sitting {
-        var target: ScreenRef
-        var screen: PairingScreen
-    }
-
-    private struct Ran {
-        var target: ScreenRef
-        var line: String
-    }
-
     private let mailroom: Mailroom
     private let records: Records
     private let nav: Nav
     private let conversation: ConversationModel
-    private let unlock: any UnlockPrompt
+    private let answers: CardAnswers
     /// The pictures the sheets' notes carry, asked for as each bead is
     /// read.
     private let notePictures: NotePictures
@@ -649,12 +608,8 @@ final class DecisionModel {
     private let saves: URL
     private let now: @Sendable () -> Date
     private let zone: @Sendable () -> TimeZone
-    /// How the pairing waits for its time to run out: the app sleeps, and
-    /// the tests drive it.
-    private let sleep: @Sendable (Duration) async throws -> Void
     private var boardsObserver: UUID? = nil
     private var readTask: Task<Void, Never>? = nil
-    private var lastReadKey: String? = nil
     /// Whether the opened ask was last seen in the board's open, nil
     /// where no board has been seen for this card yet: an ask seen open
     /// and then gone was decided elsewhere, and its history is read.
@@ -662,11 +617,7 @@ final class DecisionModel {
     /// The card whose departure a whole read already covers: the person's
     /// own decision reads the queue, so the ask leaving the open list
     /// after it reads nothing more. Cleared when the card is left.
-    private var answered: ScreenRef? = nil
-    private var active = false
-    /// Invalidates work that finishes after this card leaves the screen,
-    /// including when the same card is opened again.
-    private var activation = 0
+    private var covered: CardRef? = nil
 
     init(
         mailroom: Mailroom,
@@ -684,47 +635,51 @@ final class DecisionModel {
         self.records = records
         self.nav = nav
         self.conversation = conversation
-        self.unlock = unlock
+        self.answers = CardAnswers(
+            mailroom: mailroom, unlock: unlock,
+            title: { [records] yard in records.title(of: yard) }, now: now, sleep: sleep
+        )
         self.notePictures = notePictures ?? NotePictures()
         self.saves = saves
         self.now = now
         self.zone = zone
-        self.sleep = sleep
+        answers.keeper = self
         boardsObserver = mailroom.observeBoards { [weak self] in
             self?.boardChanged()
         }
     }
 
     var state: DecisionState {
-        guard let yard = openedYard, let bead = openedBead else { return DecisionState() }
+        guard let card else { return DecisionState() }
+        let (yard, bead) = (card.ref.yard, card.ref.bead)
         let board = mailroom.boards[yard]
-        guard let ask = readAsk else { return DecisionState(error: errorText) }
+        guard let ask = card.read else { return DecisionState(error: card.error) }
         return buildDecisionState(DecisionStateInput(
             bead: bead,
-            askNumber: openedAsk,
+            askNumber: card.ref.ask,
             ask: ask,
             board: board,
-            chosen: chosen,
-            ticked: ticked,
-            words: wordsText,
-            typed: typedText,
-            unlocking: unlocking,
+            chosen: card.chosen,
+            ticked: card.ticked,
+            words: card.words,
+            typed: card.typed,
+            unlocking: card.unlocking,
             declining: declining,
             declineWords: declineWordsText,
-            sending: sending,
-            refused: refused,
-            refusal: refusal,
-            error: errorText,
-            changing: changing,
-            closed: readClosed || refusedClosed,
-            sealed: isSealed(yard),
+            sending: card.sending,
+            refused: card.refused,
+            refusal: card.refusal,
+            error: card.error,
+            changing: card.changing,
+            closed: card.closed,
+            sealed: answers.isSealed(yard),
             details: detailRows(of: ask, bead: bead),
             sheet: shownSheet,
             shownText: shownText,
             shownPicture: shownPicture,
-            pairing: pairingScreen(),
-            ran: ran.flatMap { $0.target == screen() ? $0.line : nil },
-            typeBackGate: unlock.gate() == .typeBack,
+            pairing: answers.pairingScreen(card),
+            ran: card.ran,
+            typeBackGate: answers.typesBack,
             askFile: { self.askFile($0) },
             now: now(),
             zone: zone()
@@ -734,9 +689,9 @@ final class DecisionModel {
     /// The card of `yard`/`bead`/`ask` is shown: its bead is read, and
     /// read again as the yard's queue moves.
     func open(yard: String, bead: String, ask: Int64) {
-        let same = openedYard == yard && openedBead == bead && openedAsk == ask
-        if same, active { return }
-        activation += 1
+        let ref = CardRef(yard: yard, bead: bead, ask: ask)
+        let same = card?.ref == ref
+        if same, card?.active == true { return }
         readTask?.cancel()
         // A sheet is the card's own, never another's: it was shut with the card
         // that left, and a card that opens has none up.
@@ -744,61 +699,40 @@ final class DecisionModel {
         shownPicture = nil
         askTexts = askTexts.filter { $0.value.valid }
         if !same {
-            dropSitting()
-            ran = nil
-            openedYard = yard
-            openedBead = bead
-            openedAsk = ask
-            readAsk = nil
+            card?.leave()
+            card = AnswerCard(ref)
             readOwn = nil
-            chosen = 0
-            ticked = nil
-            wordsText = ""
-            typedText = ""
-            unlocking = nil
             declining = false
             declineWordsText = ""
-            sending = false
             shownText = nil
             fileStates = [:]
             detailBodies = [:]
             detailNotes = [:]
             detailReads = [:]
             detailErrors = [:]
-            refused = false
-            refusal = nil
-            errorText = nil
-            changing = false
-            readClosed = false
-            refusedClosed = false
-            lastReadKey = nil
             lastSeenOpen = nil
-            answered = nil
+            covered = nil
         }
-        active = true
+        card?.enter()
         boardChanged()
-        if readAsk == nil {
+        if card?.read == nil {
             startRead()
         }
     }
 
     /// The card is no longer on the screen.
     func leave() {
-        activation += 1
-        active = false
+        card?.leave()
         readTask?.cancel()
         readTask = nil
         // Any departure the ask makes from now on is another client's:
         // what the person decided here is covered already. What the card
         // last saw of the open list stays, so reopening it still sees the
         // departure.
-        answered = nil
-        unlocking = nil
+        covered = nil
         shownSheet = nil
         shownText = nil
         shownPicture = nil
-        ran = nil
-        dropSitting()
         // A read finishing off-screen is discarded: the page that wanted it
         // asks again where it opens again.
         detailReads = [:]
@@ -807,24 +741,24 @@ final class DecisionModel {
     /// Chooses option `number` on a plain ask, or toggles its box on an ask
     /// that takes several; a prompt asked for another is forgotten.
     func choose(_ number: Int64) {
-        guard unlocking == nil, !sending else { return }
-        if let ask = readAsk, ask.several {
+        guard let card, card.unlocking == nil, !card.sending else { return }
+        if let ask = card.read, ask.several {
             guard number >= 1, number <= Int64(ask.options.count) else { return }
-            ticked = toggleTick(currentTicks(of: ask), option: number, youDecide: youDecideNumber(in: ask.options))
-            errorText = nil
+            card.ticked = toggleTick(answers.ticks(of: card, ask), option: number, youDecide: youDecideNumber(in: ask.options))
+            card.error = nil
             return
         }
-        chosen = number
-        errorText = nil
+        card.chosen = number
+        card.error = nil
     }
 
     func words(_ text: String) {
-        wordsText = text
+        card?.words = text
     }
 
     func typed(_ text: String) {
-        typedText = text
-        errorText = nil
+        card?.typed = text
+        card?.error = nil
     }
 
     func declineWords(_ text: String) {
@@ -836,7 +770,7 @@ final class DecisionModel {
     /// already read, so nothing is called; a place the card has no file at
     /// opens nothing.
     func openText(_ index: Int) {
-        guard readAsk?.run?.files.indices.contains(index) == true else { return }
+        guard card?.read?.run?.files.indices.contains(index) == true else { return }
         shownText = index
     }
 
@@ -848,7 +782,7 @@ final class DecisionModel {
     /// Opens a picture of the ask's context or options full screen without
     /// changing what is chosen or ticked.
     func openPicture(_ hash: String) {
-        guard isLowerSHA256Hash(hash), let ask = readAsk else { return }
+        guard isLowerSHA256Hash(hash), let ask = card?.read else { return }
         let refs = ask.files + ask.options.compactMap(\.file)
         guard refs.contains(where: { $0.hash == hash && isImage($0) }) else { return }
         shownPicture = hash
@@ -863,7 +797,7 @@ final class DecisionModel {
     /// and stages it under `<saves>/<hash>/<name>` for the Files dialog. A hash
     /// that is not 64 lowercase hex characters fetches nothing and returns nil.
     func saveAskFile(_ hash: String) async -> URL? {
-        guard active, let yard = openedYard, let followed = mailroom.followed(yard),
+        guard let card, card.active, let followed = mailroom.followed(card.ref.yard),
               isLowerSHA256Hash(hash), let file = askBlobRef(hash),
               !fileStates.values.contains(.fetching)
         else { return nil }
@@ -910,7 +844,7 @@ final class DecisionModel {
     }
 
     private func askBlobRef(_ hash: String) -> BlobRef? {
-        guard let ask = readAsk else { return nil }
+        guard let ask = card?.read else { return nil }
         return (ask.files + ask.options.compactMap(\.file)).first { $0.hash == hash }
     }
 
@@ -921,7 +855,7 @@ final class DecisionModel {
     /// own bead is what the card's read holds, and an about-bead is read by its
     /// page (`readAbout`). One sheet at a time: a second replaces the first.
     func show(_ sheet: DecisionSheet) {
-        guard let target = screen(), let ask = readAsk else { return }
+        guard let target = screen(), let ask = card?.read else { return }
         switch sheet {
         case .about(let id):
             guard id == target.bead || ask.about.contains(where: { $0.id == id }) else { return }
@@ -948,7 +882,7 @@ final class DecisionModel {
     /// The card's own bead is the one page with no call: it is what the
     /// card's read holds, which every read of the card replaces.
     func readAbout(_ id: String) async {
-        guard let target = screen(), let ask = readAsk, id != target.bead,
+        guard let target = screen(), let ask = card?.read, id != target.bead,
               ask.about.contains(where: { $0.id == id }),
               let followed = mailroom.followed(target.yard)
         else { return }
@@ -957,7 +891,7 @@ final class DecisionModel {
             return
         }
         if detailReads[id] != nil { return }
-        let activation = self.activation
+        let visit = card?.visit
         let read = UUID()
         detailReads[id] = read
         detailErrors.removeValue(forKey: id)
@@ -968,17 +902,17 @@ final class DecisionModel {
         }
         do {
             let bead = try await followed.bead(id)
-            guard active, self.activation == activation, screen() == target else { return }
+            guard showing(target, visit) else { return }
             detailBodies[id] = bead.body
             // The notes as Activity stands them, newest first, each with the
             // time it was written.
             detailNotes[id] = activityNotes(bead, now: now(), zone: zone())
             notePictures.fetch(bead.notes, from: followed)
         } catch let error as ApiError {
-            guard active, self.activation == activation, screen() == target else { return }
+            guard showing(target, visit) else { return }
             detailErrors[id] = refusalWords(error)
         } catch {
-            guard active, self.activation == activation, screen() == target else { return }
+            guard showing(target, visit) else { return }
             detailErrors[id] = refusalWords(ApiError.down(why: "an unexpected error"))
         }
     }
@@ -989,119 +923,42 @@ final class DecisionModel {
     /// the yard records it as the person's, which takes the mark away. Not
     /// offered where the bead is closed: the default stands.
     func toggleChange() {
-        guard let ask = readAsk, ask.takenByDefault, !readClosed, !refusedClosed, !sending, unlocking == nil else { return }
-        changing.toggle()
+        guard let card, let ask = card.read, ask.takenByDefault, !card.closed, !card.sending, card.unlocking == nil else { return }
+        card.changing.toggle()
         if ask.several {
-            ticked = changing ? Set(standingPicks(ask)) : nil
-            chosen = 0
+            card.ticked = card.changing ? Set(standingPicks(ask)) : nil
+            card.chosen = 0
         } else {
-            chosen = changing ? standingPicks(ask).first ?? 0 : 0
+            card.chosen = card.changing ? standingPicks(ask).first ?? 0 : 0
         }
-        errorText = nil
+        card.error = nil
     }
 
-    /// Pick: straight to the yard where the pick passes no gate; else
-    /// the unlock is asked first, or the ask's number typed back is
-    /// checked, and only then is the pick sent with `weighed`. It says how
-    /// many follow-on commands the card draws, taken here and kept through
-    /// the unlock.
+    /// Pick, Approve and Give on the card on the screen, and End of the
+    /// pairing it shows: each is `CardAnswers`', which asks the confirm.
     func pick() async {
-        guard let screen = screen(), let ask = readAsk else { return }
-        if sending || unlocking != nil { return }
-        let shown = shownCount(screen, ask)
-        let sortedTicks = currentTicks(of: ask).sorted()
-        // A card the yard took by default is picked from its open Change,
-        // and from no card whose bead is closed.
-        if ask.takenByDefault, !changing || readClosed || refusedClosed { return }
-        if elsewhereCommand(bead: screen.bead, ask: ask, chosen: chosen, picks: sortedTicks, refused: refused, sealed: isSealed(screen.yard)) != nil { return }
-        // A run ask is approved, not picked, even where the yard refused
-        // the approval and the card shows the command.
-        if ask.run != nil { return }
-        // A secret ask is given, never picked or answered in words: the
-        // yard refuses both, and the words field is no place for a secret.
-        // What the phone offers is given on the phone (`give`), every
-        // other secret on the yard's machine.
-        if ask.secret != nil { return }
-        // An ask with no options is answered as option 0 with words:
-        // an answer, not a pick, so it needs words but no weight gate.
-        if ask.options.isEmpty {
-            if wordsText.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty { return }
-            await send(target: screen, option: 0, picks: [], weighed: false, shown: shown)
-            return
-        }
-        let board = mailroom.boards[screen.yard]
-        let weight = weightOf(board: board, bead: screen.bead, askNumber: screen.ask, ask: ask)
-        if ask.several {
-            guard !sortedTicks.isEmpty else { return }
-            let option: Int64 = sortedTicks.count == 1 ? sortedTicks[0] : 0
-            let picks: [Int64] = sortedTicks.count >= 2 ? sortedTicks : []
-            if !sortedTicks.contains(where: { needsGate(weight: weight, identity: ask.identity, options: ask.options, option: $0) }) {
-                await send(target: screen, option: option, picks: picks, weighed: false, shown: shown)
-                return
-            }
-            let label = pickLabels(sortedTicks, among: ask.options.map(\.label)).joined(separator: ", ")
-            await passingTheGate(screen, ask: ask, reason: pickReason(option: label, yard: title(screen.yard))) {
-                await send(target: screen, option: option, picks: picks, weighed: true, shown: shown)
-            }
-            return
-        }
-        if chosen == 0 { return }
-        let option = chosen
-        if !needsGate(weight: weight, identity: ask.identity, options: ask.options, option: option) {
-            await send(target: screen, option: option, picks: [], weighed: false, shown: shown)
-            return
-        }
-        let label = ask.options.indices.contains(Int(option - 1)) ? ask.options[Int(option - 1)].label : ""
-        await passingTheGate(screen, ask: ask, reason: pickReason(option: label, yard: title(screen.yard))) {
-            await send(target: screen, option: option, picks: [], weighed: true, shown: shown)
-        }
+        guard let card else { return }
+        await answers.pick(card)
     }
 
-    /// Approve: a run ask, always behind the gate, with `weighed`. Where
-    /// the phone has no screen lock the ask's number typed back stands for
-    /// the unlock, as a pick's. It says how many follow-on commands the card
-    /// draws, as a pick does.
     func approve() async {
-        guard let screen = screen(), let ask = readAsk else { return }
-        // A pairing's QR screen stands where the card was, and so does what
-        // the follow-ons did: what they went with is approved already, and a
-        // second approval would be refused.
-        if sending || unlocking != nil || sitting != nil || ran != nil || !approvable(ask) { return }
-        let shown = shownCount(screen, ask)
-        await passingTheGate(screen, ask: ask, reason: approveReason(what: approvalOf(ask), yard: title(screen.yard))) {
-            await sendApproval(target: screen, ask: ask, shown: shown)
-        }
+        guard let card else { return }
+        await answers.approve(card)
     }
 
-    /// Give: the secrets of a card that offers them, each under its name,
-    /// as the person typed them. Only on a card that offers them
-    /// (`offersSecrets`): a secret the phone does not offer is answered on
-    /// the yard's machine, so no path leads here from it. Always behind the
-    /// gate, with `weighed`; where the phone has no screen lock the ask's
-    /// number typed back stands for the unlock. Nothing is asked until every
-    /// name has something typed. The values are held nowhere but in the
-    /// call: the fields are the view's.
     func give(values: [String: String]) async {
-        guard let screen = screen(), let ask = readAsk, let secret = ask.secret else { return }
-        let sealed = isSealed(screen.yard)
-        if sending || unlocking != nil || !givable(ask, sealed: sealed) { return }
-        var trimmed: [String: String] = [:]
-        for name in secret.env {
-            guard let value = values[name]?.trimmingCharacters(in: .whitespacesAndNewlines), !value.isEmpty else { return }
-            trimmed[name] = value
-        }
-        guard !trimmed.isEmpty else { return }
-        let codeAsk = givesLoginCode(secret)
-        let what = codeAsk ? "the sign-in code"
-            : secret.env.count == 1 ? "the secret" : "the secrets"
-        await passingTheGate(screen, ask: ask, reason: giveReason(what, yard: title(screen.yard))) {
-            await sendSecrets(target: screen, values: trimmed)
-        }
+        guard let card else { return }
+        await answers.give(card, values: values)
+    }
+
+    func endPairing() async {
+        guard let card else { return }
+        await answers.endPairing(card)
     }
 
     /// Later: the ask is put aside.
     func later() async {
-        guard let screen = screen(), !sending, unlocking == nil else { return }
+        guard let screen = screen(), card?.sending == false, card?.unlocking == nil else { return }
         await call(target: screen, failed: "Not put aside") { followed in
             try await followed.later(bead: screen.bead, ask: screen.ask)
         }
@@ -1112,9 +969,9 @@ final class DecisionModel {
     /// they may be the secret), so its first press sends with none, and no
     /// field opens.
     func decline() async {
-        guard let screen = screen(), !sending, unlocking == nil else { return }
+        guard let screen = screen(), card?.sending == false, card?.unlocking == nil else { return }
         let why: String
-        if readAsk?.secret != nil {
+        if card?.read?.secret != nil {
             why = ""
         } else {
             if !declining {
@@ -1129,41 +986,12 @@ final class DecisionModel {
         }
     }
 
-    /// End: the person takes the pairing whose code is on the screen back.
-    /// The name sent is the phone's own user's (`Followed.endPairing`),
-    /// never one the answer carried. What the yard ends leaves the screen
-    /// with no code and no QR; what it refuses is its words on the screen,
-    /// and the pairing stands with End to press again.
-    func endPairing() async {
-        guard let current = sitting, case .showing = current.screen.phase,
-              current.screen.canEnd, !current.screen.ending, current.target == screen(),
-              let followed = mailroom.followed(current.target.yard)
-        else { return }
-        let target = current.target
-        let activation = self.activation
-        sitting?.screen.ending = true
-        sitting?.screen.refusal = nil
-        do {
-            try await followed.endPairing()
-            guard self.activation == activation, sitting?.target == target else { return }
-            ended(.ended)
-        } catch let error as ApiError {
-            guard self.activation == activation, sitting?.target == target else { return }
-            sitting?.screen.ending = false
-            sitting?.screen.refusal = "Not ended: \(refusalWords(error))"
-        } catch {
-            guard self.activation == activation, sitting?.target == target else { return }
-            sitting?.screen.ending = false
-            sitting?.screen.refusal = "Not ended: \(refusalWords(ApiError.down(why: "an unexpected error")))"
-        }
-    }
-
     /// Ask about this: Chat opens on the coordinator's conversation, its draft
     /// starting with the card's bead id, as the bead card's Ask does. The
     /// decision stays pushed on its own stack for the way back; nothing is
     /// sent and the ask stays open.
     func askCoordinator() {
-        guard let yard = openedYard, let bead = openedBead else { return }
+        guard let (yard, bead) = screen().map({ ($0.yard, $0.bead) }) else { return }
         let coordinator = coordinatorName(for: yard)
         conversation.askAbout(yard: yard, bead: bead, with: coordinator)
         nav.openConversation(yard: yard, with: coordinator)
@@ -1175,176 +1003,34 @@ final class DecisionModel {
         coordinator(of: mailroom.followed(yard))
     }
 
-    private struct ScreenRef: Equatable {
-        var yard: String
-        var bead: String
-        var ask: Int64
-    }
+    private func screen() -> CardRef? { card?.ref }
 
-    private func screen() -> ScreenRef? {
-        guard let yard = openedYard, let bead = openedBead else { return nil }
-        return ScreenRef(yard: yard, bead: bead, ask: openedAsk)
-    }
-
-    /// Passes the gate in front of a weighty call, and only then goes on:
-    /// the system's prompt with `reason`, or the ask's number typed back
-    /// where the phone has no screen lock. A prompt that is cancelled, a
-    /// card that left the screen and a number not typed back send
-    /// nothing, and a card that changed while the prompt was open is to
-    /// be reviewed again first.
-    private func passingTheGate(_ screen: ScreenRef, ask: BeadAsk, reason: String, then proceed: () async -> Void) async {
-        let activation = self.activation
-        let readKey = lastReadKey
-        switch unlock.gate() {
-        case .prompt:
-            unlocking = reason
-            let passed = await unlock.prompt(reason: reason)
-            guard self.activation == activation else { return }
-            unlocking = nil
-            guard passed, active, self.screen() == screen else { return }
-            guard lastReadKey == readKey, readAsk == ask else {
-                errorText = "The card changed while the unlock was open. Review it before answering."
-                return
-            }
-            await proceed()
-        case .typeBack:
-            guard typedBack(typedText, screen.ask) else {
-                errorText = "ask \(screen.ask)'s number was not typed back, so nothing was done"
-                return
-            }
-            typedText = ""
-            await proceed()
-        }
-    }
-
-    private func send(target: ScreenRef, option: Int64, picks: [Int64], weighed: Bool, shown: Int) async {
-        let words = wordsText.trimmingCharacters(in: .whitespacesAndNewlines)
-        await answerCall(target: target, failed: "Not answered") { followed in
-            try await followed.answer(bead: target.bead, ask: target.ask, option: option, words: words, weighed: weighed, shown: shown, picks: picks)
-        }
-    }
-
-    private func sendApproval(target: ScreenRef, ask: BeadAsk, shown: Int) async {
-        guard let run = ask.run else { return }
-        // A pairing card's approval answers the pairing it opened, and the
-        // card gives way to its QR screen; one that answers what its
-        // follow-ons did stays to say it; any other leaves.
-        await answerCall(target: target, failed: "Not approved", isApproval: true, approving: run) { followed in
-            try await followed.approve(bead: target.bead, ask: target.ask, weighed: true, shown: shown)
-        }
-    }
-
-    /// Gives the typed values, each under its name. A call that ends with
-    /// no word from the yard may have been taken, so a failure says it was
-    /// not confirmed, never that it was not given.
-    private func sendSecrets(target: ScreenRef, values: [String: String]) async {
-        await answerCall(target: target, failed: "Not confirmed", isApproval: true) { followed in
-            try await followed.give(bead: target.bead, ask: target.ask, values: values, weighed: true)
-        }
-    }
-
-    /// Makes an answering call; what went leaves the card. What the yard
-    /// refused shows the yard's sentence with the command that answers
-    /// it instead, and is not made again; any other failure says why
-    /// and keeps what was chosen.
-    private func answerCall(target: ScreenRef, failed: String, isApproval: Bool = false, _ body: @escaping @MainActor (any Followed) async throws -> Void) async {
-        await answerCall(target: target, failed: failed, isApproval: isApproval, approving: nil) { followed in
-            try await body(followed)
-            return nil
-        }
-    }
-
-    /// `answerCall` for the approval of a run, which may answer a pairing:
-    /// where the card is a pairing card, or the yard answered a pairing of
-    /// any card (its code is shown to this call alone, so a screen that
-    /// dropped it would lose it), what it answers, or the lack of it,
-    /// takes the card's place as its QR screen and the card stays. Where it
-    /// answers what the card's follow-ons did, the card stays too, and says
-    /// so in place of its buttons. Any other answered card leaves. An
-    /// answer that arrives after the card left the screen is dropped with it.
-    private func answerCall(target: ScreenRef, failed: String, isApproval: Bool = false, approving run: Run?, _ body: @escaping @MainActor (any Followed) async throws -> Approved?) async {
-        guard let followed = mailroom.followed(target.yard) else { return }
-        let activation = self.activation
-        sending = true
-        errorText = nil
-        if isApproval { refusal = nil }
-        defer { sending = false }
-        do {
-            let answered = try await body(followed)
-            readQueue(of: target.yard, covering: target)
-            guard active, self.activation == activation, screen() == target else { return }
-            let opened = answered?.pairing
-            let keepsForPairing = run.map { opened != nil || isDevicePairRun($0) } ?? false
-            if keepsForPairing, let run {
-                seat(opened, of: run, target: target)
-            }
-            if let follows = answered?.follows {
-                ran = Ran(target: target, line: ranLine(follows))
-            } else if !keepsForPairing {
-                nav.closeDecision(yard: target.yard, bead: target.bead, ask: target.ask)
-            }
-        } catch let error as ApiError {
-            guard active, self.activation == activation, screen() == target else { return }
-            if case .refused = error, readAsk?.takenByDefault == true {
-                changeRefused(error, of: target, failed: failed)
-            } else if case .refused = error,
-               let ask = readAsk,
-               elsewhereCommand(bead: target.bead, ask: ask, chosen: chosen, picks: currentTicks(of: ask).sorted(), refused: true, sealed: isSealed(target.yard)) != nil {
-                refused = true
-                refusal = refusalWords(error)
-                errorText = nil
-            } else {
-                refused = false
-                refusal = nil
-                errorText = "\(failed): \(refusalWords(error))"
-            }
-        } catch {
-            guard active, self.activation == activation, screen() == target else { return }
-            errorText = "\(failed): \(refusalWords(ApiError.down(why: "an unexpected error")))"
-        }
-    }
-
-    /// The yard refused a Change. The bead and the queue are read again, so
-    /// the card is drawn as the yard has it, taken by default. The refusal
-    /// this phone can know is the closed bead's, which the yard words itself
-    /// (`refusesClosedDefault`): the card then says the default stands, with
-    /// no Change, and says nothing of the refusal. Any other refusal is said
-    /// as the yard has it, with the options left open to try again. A pick
-    /// made after the yard took the default is no refusal: it lands as the
-    /// person's change.
-    private func changeRefused(_ error: ApiError, of target: ScreenRef, failed: String) {
-        if refusesClosedDefault(error) {
-            refusedClosed = true
-            changing = false
-            chosen = 0
-            ticked = nil
-            errorText = nil
-        } else {
-            errorText = "\(failed): \(refusalWords(error))"
-        }
-        startRead()
-        readQueue(of: target.yard)
+    /// The card a call went out for is on the screen still, on the same
+    /// visit.
+    private func showing(_ target: CardRef, _ visit: UUID?) -> Bool {
+        guard let card else { return false }
+        return card.active && card.visit == visit && card.ref == target
     }
 
     /// Makes a call of the card; what went leaves the card for the
     /// list, what did not says why on it.
-    private func call(target: ScreenRef, failed: String, _ body: @escaping @MainActor (any Followed) async throws -> Void) async {
-        guard let followed = mailroom.followed(target.yard) else { return }
-        let activation = self.activation
-        sending = true
-        errorText = nil
-        defer { sending = false }
+    private func call(target: CardRef, failed: String, _ body: @escaping @MainActor (any Followed) async throws -> Void) async {
+        guard let card, let followed = mailroom.followed(target.yard) else { return }
+        let visit = card.visit
+        card.sending = true
+        card.error = nil
+        defer { card.sending = false }
         do {
             try await body(followed)
             readQueue(of: target.yard, covering: target)
-            guard active, self.activation == activation, screen() == target else { return }
+            guard showing(target, visit) else { return }
             nav.closeDecision(yard: target.yard, bead: target.bead, ask: target.ask)
         } catch let error as ApiError {
-            guard active, self.activation == activation, screen() == target else { return }
-            errorText = "\(failed): \(refusalWords(error))"
+            guard showing(target, visit) else { return }
+            card.error = "\(failed): \(refusalWords(error))"
         } catch {
-            guard active, self.activation == activation, screen() == target else { return }
-            errorText = "\(failed): \(refusalWords(ApiError.down(why: "an unexpected error")))"
+            guard showing(target, visit) else { return }
+            card.error = "\(failed): \(refusalWords(ApiError.down(why: "an unexpected error")))"
         }
     }
 
@@ -1356,88 +1042,15 @@ final class DecisionModel {
     /// stands, and nothing the card shows waits on the history. An own
     /// decision marks its card covered, so the ask leaving the open list
     /// after it reads nothing more.
-    private func readQueue(of yard: String, covering: ScreenRef? = nil) {
-        if let covering { answered = covering }
+    private func readQueue(of yard: String, covering: CardRef? = nil) {
+        if let covering { covered = covering }
         let mailroom = self.mailroom
         Task { @MainActor in await mailroom.fetchWhole(yard) }
     }
 
-    /// Seats the pairing an approval opened as the card's QR screen, held
-    /// here and nowhere else, with the time it runs out set to drop it. A
-    /// pairing card approved with nothing to show seats the screen that
-    /// says so: the approval stands, and a "Not approved" would be false.
-    private func seat(_ pairing: Pairing?, of run: Run, target: ScreenRef) {
-        expiry?.cancel()
-        expiry = nil
-        // The card names whose pairing it is and for which device; a pairing
-        // answered to a card that does not say takes the yard's names.
-        let (user, device) = isDevicePairRun(run) ? (run.argv[3], run.argv[4]) : (pairing?.user ?? "", pairing?.device ?? "")
-        // End is the user's own: the yard answers no pairing of another's
-        // to a device (`DevicePairCloseSelf`), so an operator who approved a
-        // member's has none to press, and the screen says where it ends.
-        let mine = mailroom.followed(target.yard)?.state.loaded?.me.user
-        let who = PairingScreen(user: user, device: device, phase: .over(.unshown), canEnd: user == mine)
-        guard let pairing else {
-            sitting = Sitting(target: target, screen: who)
-            return
-        }
-        var screen = who
-        screen.phase = .showing(pairing)
-        sitting = Sitting(target: target, screen: screen)
-        // The timer holds the instant and this model, never the code.
-        let ends = pairing.expires
-        let wait = ends.timeIntervalSince(now())
-        let sleep = self.sleep
-        expiry = Task { @MainActor [weak self] in
-            try? await sleep(.seconds(max(wait, 0)))
-            guard !Task.isCancelled else { return }
-            self?.ended(.ranOut, at: ends)
-        }
-    }
-
-    /// The pairing shown has ended for `over`: no code and no QR stand
-    /// any more. A pairing already over stays as it ended first.
-    private func ended(_ over: PairingOver, at ends: Date? = nil) {
-        guard var current = sitting, case .showing(let pairing) = current.screen.phase else { return }
-        if let ends, pairing.expires != ends { return }
-        current.screen.phase = .over(over)
-        current.screen.ending = false
-        current.screen.refusal = nil
-        sitting = current
-        expiry?.cancel()
-        expiry = nil
-    }
-
-    private func dropSitting() {
-        expiry?.cancel()
-        expiry = nil
-        sitting = nil
-    }
-
-    /// The QR screen of the open card, as it reads now: a pairing whose
-    /// time has passed is drawn as ended even before its timer has
-    /// dropped it, so no screen shows a code past its end.
-    private func pairingScreen() -> PairingScreen? {
-        guard let sitting, sitting.target == screen() else { return nil }
-        var shown = sitting.screen
-        if case .showing(let pairing) = shown.phase, pairing.expires <= now() {
-            shown.phase = .over(.ranOut)
-            shown.ending = false
-            shown.refusal = nil
-        }
-        return shown
-    }
-
-    /// Whether the yard's calls go sealed inside its channel: the client
-    /// that will send the approval says, so the card's sentence is the
-    /// door it crosses. A yard with no follower is told plain, the
-    /// sentence that asks the more of the person.
-    private func isSealed(_ yard: String) -> Bool {
-        mailroom.followed(yard)?.sealed ?? false
-    }
-
     private func boardChanged() {
-        guard active, let screen = screen() else { return }
+        guard let card, card.active else { return }
+        let screen = card.ref
         let board = mailroom.boards[screen.yard]
         // The ask was open and is gone: another client decided it while
         // the card stood open, so its whole queue is read once and the
@@ -1445,7 +1058,7 @@ final class DecisionModel {
         // here is covered by that decision's own read; one never seen
         // open needs no read to say it is gone.
         let open = board?.open.contains { $0.bead == screen.bead && $0.ask == screen.ask } == true
-        if lastSeenOpen == true, !open, answered != screen {
+        if lastSeenOpen == true, !open, covered != screen {
             readQueue(of: screen.yard)
         }
         lastSeenOpen = open
@@ -1455,28 +1068,28 @@ final class DecisionModel {
             board?.open.contains { $0.bead == screen.bead && $0.ask == screen.ask } == true ? "open" : "no",
             board?.decided.contains { $0.bead == screen.bead && $0.ask == screen.ask } == true ? "decided" : "no",
         ].joined(separator: "|")
-        if key != lastReadKey {
-            lastReadKey = key
-            if readAsk != nil {
+        if key != card.readKey {
+            card.readKey = key
+            if card.read != nil {
                 startRead()
             }
         }
     }
 
     private func startRead() {
-        guard let screen = screen() else { return }
-        let activation = self.activation
+        guard let card else { return }
+        let (target, visit) = (card.ref, card.visit)
         readTask?.cancel()
         readTask = Task { @MainActor in
-            await readBead(target: screen, activation: activation)
+            await readBead(target: target, visit: visit)
         }
     }
 
-    private func readBead(target: ScreenRef, activation: Int) async {
-        guard let followed = mailroom.followed(target.yard) else { return }
+    private func readBead(target: CardRef, visit: UUID) async {
+        guard let card, let followed = mailroom.followed(target.yard) else { return }
         do {
             let bead = try await followed.bead(target.bead)
-            guard active, self.activation == activation, screen() == target else { return }
+            guard showing(target, visit) else { return }
             if let found = bead.asks.first(where: { $0.ask == target.ask }) {
                 // A file open at a place the read has none at is shut for
                 // good: one that returns there on a later read does not
@@ -1484,8 +1097,8 @@ final class DecisionModel {
                 if let shown = shownText, found.run?.files.indices.contains(shown) != true {
                     shownText = nil
                 }
-                readAsk = found
-                readClosed = bead.status == "closed"
+                card.read = found
+                card.readClosed = bead.status == "closed"
                 // The read holds the bead whole, so its own details are
                 // made here, its notes newest first as an about-bead's are,
                 // and no call is ever made for them.
@@ -1498,16 +1111,16 @@ final class DecisionModel {
                 )
                 notePictures.fetch(bead.notes, from: followed)
                 fetchAskFiles(found, from: followed)
-                if errorText?.hasPrefix("The yard has no ask") == true { errorText = nil }
+                if card.error?.hasPrefix("The yard has no ask") == true { card.error = nil }
             } else {
-                errorText = "The yard has no ask \(target.ask) on \(target.bead)."
+                card.error = "The yard has no ask \(target.ask) on \(target.bead)."
             }
         } catch let error as ApiError {
-            guard active, self.activation == activation, screen() == target else { return }
-            errorText = refusalWords(error)
+            guard showing(target, visit) else { return }
+            card.error = refusalWords(error)
         } catch {
-            guard active, self.activation == activation, screen() == target else { return }
-            errorText = refusalWords(ApiError.down(why: "an unexpected error"))
+            guard showing(target, visit) else { return }
+            card.error = refusalWords(ApiError.down(why: "an unexpected error"))
         }
     }
 
@@ -1533,42 +1146,6 @@ final class DecisionModel {
             ))
         }
         return rows
-    }
-
-    private func approvable(_ ask: BeadAsk) -> Bool {
-        ask.run != nil && !refused
-    }
-
-    /// How many follow-on commands the card draws now: what an approval or
-    /// a pick says it showed. It comes from the rows `state` draws, and is
-    /// taken at the press and carried through the unlock: a count read
-    /// again at answer time would count a command filed since the card was
-    /// drawn, which the yard's refusal of a short count exists to catch.
-    private func shownCount(_ screen: ScreenRef, _ ask: BeadAsk) -> Int {
-        followsOf(board: mailroom.boards[screen.yard], bead: screen.bead, askNumber: screen.ask, ask: ask).count
-    }
-
-    /// The card offers its secret's fields on the phone: it is one
-    /// `offersSecrets` offers, and the yard has not refused a giving of it.
-    private func givable(_ ask: BeadAsk, sealed: Bool) -> Bool {
-        offersSecrets(ask.secret, sealed: sealed) && !refused
-    }
-
-    /// What the prompt names for the approval: the run's command whole.
-    private func approvalOf(_ ask: BeadAsk) -> String {
-        guard let run = ask.run else { return "" }
-        return run.command.isEmpty ? run.argv.joined(separator: " ") : run.command
-    }
-
-    /// The boxes ticked on `ask`: empty on a plain ask and on a taken ask whose
-    /// Change is shut; what the person left them as once touched, else every
-    /// standing pick on a taken ask and every recommended option on an open one.
-    private func currentTicks(of ask: BeadAsk) -> Set<Int64> {
-        resolvedTicks(of: ask, ticked: ticked, changing: changing)
-    }
-
-    private func title(_ yard: String) -> String {
-        records.kept.yards.first { $0.name == yard }?.title ?? yard
     }
 
     /// Asks `followed` for every picture and plain-text file carried by `ask`
@@ -1606,34 +1183,51 @@ final class DecisionModel {
     }
 }
 
+extension DecisionModel: CardKeeper {
+    func took(_ card: AnswerCard) {
+        readQueue(of: card.ref.yard, covering: card.ref)
+    }
+
+    func answered(_ card: AnswerCard) {
+        nav.closeDecision(yard: card.ref.yard, bead: card.ref.bead, ask: card.ref.ask)
+    }
+
+    func readAgain(_ card: AnswerCard) {
+        if card === self.card { startRead() }
+        readQueue(of: card.ref.yard)
+    }
+}
+
 /// How many options an inline conversation card shows before folding the rest
 /// behind an "Open" button into Decide.
 let inlineOptionFold = 4
 
-/// Whether an open ask can be answered inline under a letter: a plain option
-/// ask with no run, secret, depot-push, mapping/identity, code card, weight
-/// or follow-on commands.
-func canAnswerInline(_ ask: BeadAsk, weight: [AskWeight], follows: [Follow]) -> Bool {
-    ask.run == nil
-        && ask.secret == nil
-        && ask.depotPush == nil
-        && ask.identity == nil
-        && !ask.showsCode
-        && weight.isEmpty
-        && follows.isEmpty
-        && !ask.options.isEmpty
+/// How many options a card in a conversation shows, nil where it shows all. A
+/// card with follow-on commands never folds: the yard holds an answer to how
+/// many of them were drawn, and each is drawn under its option.
+func inlineOptionLimit(follows: Int) -> Int? {
+    follows == 0 ? inlineOptionFold : nil
 }
 
-/// Whether an open queue row is already known to stay a preview with Open into
-/// Decide, without needing to wait for its bead read.
+/// Whether an open ask can be answered in a conversation: every kind but the
+/// four that keep Open card and are answered in Decide alone, so that nothing
+/// secret is typed or shown in a conversation: a secret, a sign-in code, and
+/// the identity and mapping asks (`identity`), which say who a sender is.
+func canAnswerInline(_ ask: BeadAsk) -> Bool {
+    ask.secret == nil && ask.identity == nil && !ask.showsCode
+}
+
+/// The same four on the queue's row, before the bead is read.
 func isExcludedFromInline(_ ask: OpenAsk) -> Bool {
-    ask.run != nil
-        || ask.secret != nil
-        || ask.depotPush != nil
-        || ask.identity != nil
-        || ask.showsCode
-        || !ask.weight.isEmpty
-        || !ask.follows.isEmpty
+    ask.secret != nil || ask.identity != nil || ask.showsCode
+}
+
+/// Whether the queue's row alone is enough to answer an ask from while its
+/// bead is being read: a plain option ask's is. A card that runs or weighs
+/// something is answered only as its bead was read, with its context, its
+/// files and what it is about.
+func rowAnswers(_ ask: OpenAsk) -> Bool {
+    ask.run == nil && ask.depotPush == nil && ask.weight.isEmpty && ask.follows.isEmpty && !ask.options.isEmpty
 }
 
 /// Synthesizes a `BeadAsk` from an `OpenAsk` row where the queue already

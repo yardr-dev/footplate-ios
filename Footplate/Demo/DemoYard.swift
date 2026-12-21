@@ -308,6 +308,63 @@ struct DemoYard: Sendable {
         blobs[boardRef.hash] = boardPicture
         refs[boardRef.hash] = boardRef
         blobs[timetableRef.hash] = timetable
+        if ProcessInfo.processInfo.environment["DEMO_ASKS"] == "1" {
+            for (id, title, ask) in Self.testAsks(since: ago) {
+                beads[id] = Bead(id: id, title: title, stage: "decide", asks: [ask])
+                open.append(OpenAsk(
+                    bead: id, beadTitle: title, ask: ask.ask, question: ask.question, asker: ask.asker,
+                    since: ask.since, secret: ask.secret, run: ask.run, identity: ask.identity,
+                    weight: ask.weight, follows: ask.follows, showsCode: ask.showsCode
+                ))
+            }
+        }
+    }
+
+    /// Asks a UI test has the demo hold beside its one (`DEMO_ASKS`): a run, a
+    /// weighty question, and the four kinds a conversation leaves to Decide. A
+    /// person's demo has none of them.
+    private static func testAsks(since ago: (TimeInterval) -> String) -> [(String, String, BeadAsk)] {
+        func ask(_ number: Int64, _ minutes: Double, _ question: String, _ change: (inout BeadAsk) -> Void) -> BeadAsk {
+            var ask = BeadAsk(
+                ask: number, to: user, asker: coordinator, since: ago(minutes * 60), question: question, state: "open"
+            )
+            change(&ask)
+            return ask
+        }
+        return [
+            ("yd-run1", "Tidy the sidings", ask(11, 60, "Remove the merged worktrees?") {
+                $0.context = ["Three beads landed this week."]
+                $0.run = Run(
+                    argv: ["depot", "tidy", "--merged"], command: "yardr depot tidy --merged",
+                    description: "Remove the worktrees of merged beads",
+                    files: [RunFile(name: "tidy.yaml", text: "keep: 2\n")]
+                )
+                $0.follows = [Follow(ask: 21, command: "yardr doctor", does: ["checks the yard"])]
+            }),
+            ("yd-wgt1", "Trust the north link", ask(12, 50, "How far do we trust the north yard?") {
+                $0.options = [
+                    AskOption(label: "Read only", consequence: "it sees the board"),
+                    AskOption(label: "Send mail", consequence: "its crew writes to ours"),
+                ]
+                $0.weight = [AskWeight(kind: "trust", line: "lets another yard in")]
+            }),
+            ("yd-sec1", "The callback token", ask(13, 40, "What is the callback token?") {
+                $0.secret = Secret(source: "crm", env: ["CRM_TOKEN"], line: "the token the yard calls back with")
+            }),
+            ("yd-code1", "Pair a tablet", ask(14, 35, "Show the pairing code?") {
+                $0.showsCode = true
+                $0.options = [AskOption(label: "Show it")]
+            }),
+            ("yd-who1", "Who wrote in", ask(15, 30, "Who is T1 on talk?") {
+                $0.identity = Identity(source: "talk", sender: "T1")
+                $0.options = [AskOption(label: user)]
+            }),
+            ("yd-map1", "Map a sender", ask(16, 25, "Is U024 on slack guest?") {
+                $0.identity = Identity(source: "slack", sender: "U024", channel: "C1")
+                $0.weight = [AskWeight(kind: "as-user", line: "writes who a sender is")]
+                $0.options = [AskOption(label: "Yes"), AskOption(label: "No")]
+            }),
+        ]
     }
 
     // MARK: - What a yard answers
@@ -551,6 +608,12 @@ struct DemoYard: Sendable {
     /// takes several, with `words` beside it. False where the ask is not open.
     mutating func answer(bead: String, ask: Int64, option: Int64, picks: [Int64] = [], words: String) -> Bool {
         decide(bead: bead, ask: ask, state: "answered", option: option, picks: picks, words: words)
+    }
+
+    /// The open ask `ask` of `bead`, as its bead has it.
+    func openAsk(bead: String, ask: Int64) -> BeadAsk? {
+        guard open.contains(where: { $0.bead == bead && $0.ask == ask }) else { return nil }
+        return beads[bead]?.asks.first { $0.ask == ask }
     }
 
     /// Puts the ask aside until tomorrow. False where it is not open.

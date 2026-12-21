@@ -230,18 +230,32 @@ bytes that are not the file or a place that would not take it are said under
 the row (`not saved: …`). The phone opens, previews and plays nothing: a file
 is only saved.
 
-A letter that names an open ask, as `ask 3` or `ask 3 on yd-links`, has a
-preview of it under its words. The preview says that the ask waits on you and
-for how long, shows the first line of the question, and has one Open card
-button. An ask the yard will take the default of is no wait, so its preview
-does not say it waits: its head reads `ask 3 · asked 2h`, and the line the
-card says (`No answer by 15:04: takes 2`, with the numbers of the picks alone)
-stands under it, over the question. The button opens the ask's card in
-Decide. Back from the card goes to
-the Decide list, and the conversation waits in Chat. A secret ask is marked as
-one and shows no value. As on the desktop, a number two beads share, an ask
-already decided and one the yard does not list stay plain words. Nothing is
-answered in the conversation.
+A card stands in the conversation of the agent that asked it, once: under the
+first letter that names it, as `ask 3` or `ask 3 on yd-links`, or, where no
+letter does, by itself between the letters at the time it was asked. While older
+letters wait to be read, so do the cards older than the ones on the screen. As
+on the desktop, a number two beads share and an ask the yard does not list stay
+plain words. The yard's notices carry no cards.
+
+An open card is answered where it stands, by the same rules as in Decide: its
+options with Pick, the words that go with it, a question of words with Answer,
+and a command with its files and follow-ons with Approve. A run card always
+passes the unlock first, and so does a weighty pick; on a phone with no screen
+lock the ask's number is typed back on that card. A pairing approved there shows
+its QR in a sheet over the conversation, and shutting the sheet drops the code.
+More than four options fold behind Open, but for a card with follow-ons, which
+draws them all. In Decide opens the card there, for Later, Decline and what the
+ask is about; back from it goes to the Decide list, and the conversation waits
+in Chat. An answered card says so and takes no more.
+
+Four kinds are never answered in a conversation, so that nothing secret is typed
+or shown there: a secret, a sign-in code, and the asks that say who a sender is
+(identity and mapping). Each has a preview: that the ask waits on you and for
+how long, the first line of its question, and one Open card button. A preview of
+an ask the yard will take the default of does not say it waits: its head reads
+`ask 3 · asked 2h`, with the line the card says (`No answer by 15:04: takes 2`,
+with the numbers of the picks alone) under it. A secret ask is marked as one and
+shows no value. Any card is a preview while its bead is being read.
 
 Tracked in the yard as the `footplate-ios` depot. `.yardr/` holds its flow,
 roles and merge gate. Every change is reviewed twice before it lands:
