@@ -135,17 +135,18 @@ final class StoreShotsTests: XCTestCase {
             decision.leave()
             nav.decidePath = []
 
-            nav.place = .crew
-            try await shoot("03-crew")
-
+            // Chat stands on the coordinator's conversation: the crew sheet
+            // from the right over it, then the conversation itself.
             nav.openConversation(yard: DemoYard.yard, with: "yardmaster")
             conversation.open(yard: DemoYard.yard, with: "yardmaster")
             try await until("the demo conversation") {
                 conversation.state.letters.count == 30 && conversation.state.knownBeads.contains("yd-4k2m")
             }
+            nav.showCrew()
+            try await shoot("03-crew")
+            nav.crewShown = false
             try await shoot("04-conversation")
             conversation.leave()
-            nav.crewPath = []
 
             nav.place = .lines
             line.open(yard: DemoYard.yard)
@@ -153,8 +154,8 @@ final class StoreShotsTests: XCTestCase {
             try await shoot("05-lines")
             line.leave()
 
-            nav.place = .crew
-            nav.yardListShown = true
+            nav.place = .chat
+            nav.showYards()
             try await shoot("06-yards")
             nav.yardListShown = false
         }

@@ -17,7 +17,7 @@ import XCTest
 //     -only-testing:FootplateUITests/ConversationPerfTests
 final class ConversationPerfTests: XCTestCase {
 
-    /// Opening the long conversation: from the crew row's tap until the
+    /// Opening the long conversation: from the crew sheet's row tap until the
     /// foot of the thread stands in the window, as the screen draws it.
     @MainActor
     func testOpeningTheLongConversation() {
@@ -26,7 +26,8 @@ final class ConversationPerfTests: XCTestCase {
         let options = XCTMeasureOptions()
         options.iterationCount = 5
         measure(metrics: [XCTClockMetric()], options: options) {
-            row(app, "yardmaster").tap()
+            app.openCrewSheet()
+            app.crewRow("yardmaster").tap()
             // The field stands under the letters from the first draw;
             // waiting for it lets the page land before the foot is read.
             XCTAssertTrue(app.descendants(matching: .any)["conversation-field"].waitForExistence(timeout: 10))
@@ -37,8 +38,10 @@ final class ConversationPerfTests: XCTestCase {
                 add(shot)
             }
             XCTAssertTrue(landed, "the conversation opens at its foot")
-            app.navigationBars.buttons.element(boundBy: 0).tap()
-            XCTAssertTrue(row(app, "yardmaster").waitForExistence(timeout: 10))
+            // Chat on another conversation, so that the next round opens it afresh.
+            app.openCrewSheet()
+            app.crewRow("signalman").tap()
+            XCTAssertTrue(app.placeTitle("signalman").waitForExistence(timeout: 10))
         }
     }
 
@@ -173,7 +176,8 @@ final class ConversationPerfTests: XCTestCase {
         return condition()
     }
 
-    /// The demo yard open on its crew, from a fresh launch.
+    /// The demo yard open on Chat, from a fresh launch, standing on another
+    /// conversation than the yardmaster's, which the tests open.
     @MainActor
     private func openDemo(app: XCUIApplication) -> XCUIApplication {
         // A launch that finds the last test's demo still open in the
@@ -183,21 +187,22 @@ final class ConversationPerfTests: XCTestCase {
         let demo = app.buttons["Try a demo"]
         XCTAssertTrue(demo.waitForExistence(timeout: 10), "run on a simulator with no yard paired")
         demo.tap()
-        XCTAssertTrue(row(app, "yardmaster").waitForExistence(timeout: 10))
+        XCTAssertTrue(app.placeTitle("yardmaster").waitForExistence(timeout: 10))
+        app.openConversation("signalman")
         return app
     }
 
     /// The yardmaster's conversation open at its foot.
     @MainActor
     private func openConversation(_ app: XCUIApplication) {
-        row(app, "yardmaster").tap()
+        app.openConversation("yardmaster")
         XCTAssertTrue(app.descendants(matching: .any)["conversation-field"].waitForExistence(timeout: 20))
         XCTAssertTrue(waitFor { self.footShown(app) }, "the conversation opens at its foot")
     }
 
-    /// Every element carrying the foot letter's words: the crew row's
-    /// preview behind the conversation, and the conversation's own
-    /// letter while it stands in the tree.
+    /// Every element carrying the foot letter's words: the conversation's
+    /// own letter while it stands in the tree, and the crew sheet's row
+    /// preview while that stands.
     @MainActor
     private func footWords(_ app: XCUIApplication) -> XCUIElementQuery {
         // The letter's words carry yd-7h9q as a chip, so they stand as
@@ -208,16 +213,10 @@ final class ConversationPerfTests: XCTestCase {
     /// The newest letter of the demo thread, at the conversation's foot.
     @MainActor
     private func foot(_ app: XCUIApplication) -> XCUIElement {
-        // The crew row's preview carries the same words and stays in
-        // the tree behind the conversation, so the last match serves:
-        // the conversation's own letter stands after it in the tree.
+        // The crew sheet's row preview carries the same words while the
+        // sheet stands, so the last match serves: the conversation's own
+        // letter stands after it in the tree.
         let words = footWords(app)
         return words.element(boundBy: words.count - 1)
-    }
-
-    /// The crew row whose words begin with `name`.
-    @MainActor
-    private func row(_ app: XCUIApplication, _ name: String) -> XCUIElement {
-        app.buttons.matching(NSPredicate(format: "label BEGINSWITH %@", name)).firstMatch
     }
 }

@@ -103,21 +103,30 @@ final class ShowTests: XCTestCase {
 
     func testATapOpensTheConversationOnItsYard() {
         let records = records()
-        let nav = Nav()
+        let nav = Nav(records: records)
         nav.place = .lines
+        // The crew sheet stands over the tabs as the banner is tapped.
+        nav.crewShown = true
         applyNotifyTap(yard: "laptop", target: .conversation(with: "yardmaster"), records: records, nav: nav)
         XCTAssertEqual("laptop", records.kept.selected)
-        XCTAssertEqual(.crew, nav.place)
-        XCTAssertEqual([ConversationRoute(yard: "laptop", with: "yardmaster")], nav.crewPath)
+        // Chat on it, with nothing over the tabs: it is Chat's root, and the
+        // last conversation kept for the yard, which a launch finds again.
+        XCTAssertEqual(.chat, nav.place)
+        XCTAssertFalse(nav.crewShown)
+        XCTAssertEqual(["laptop": "yardmaster"], records.kept.lastWith)
     }
 
     func testATapOpensTheDecisionOnItsYard() {
         let records = records()
         let nav = Nav()
         nav.place = .lines
+        // A system tap can return while the crew sheet stands over the tabs.
+        nav.crewShown = true
         applyNotifyTap(yard: "", target: .decision(bead: "footplate-1", ask: 2), records: records, nav: nav)
         XCTAssertEqual("", records.kept.selected)
         XCTAssertEqual(.decide, nav.place)
+        XCTAssertFalse(nav.crewShown)
+        XCTAssertFalse(nav.yardListShown)
         XCTAssertEqual([DecisionRoute(yard: "", bead: "footplate-1", ask: 2)], nav.decidePath)
 
         // A yard of its own, migrated from "" to its address's name,
@@ -128,18 +137,21 @@ final class ShowTests: XCTestCase {
         let migrated = Records(secret: secret, plain: plain, origin: "https://my.yardr.dev")
         XCTAssertEqual(["yard.example.net"], migrated.kept.yards.map(\.name))
         let movedNav = Nav()
+        movedNav.yardListShown = true
         applyNotifyTap(yard: "yard.example.net", target: .decision(bead: "footplate-1", ask: 2), records: migrated, nav: movedNav)
         XCTAssertEqual("yard.example.net", migrated.kept.selected)
         XCTAssertEqual(.decide, movedNav.place)
+        XCTAssertFalse(movedNav.yardListShown)
         XCTAssertEqual([DecisionRoute(yard: "yard.example.net", bead: "footplate-1", ask: 2)], movedNav.decidePath)
     }
 
     /// A preview's Open card in a conversation (footplate-ios-rsgt) goes
     /// where a decision's notification does: the tab switches and the card
-    /// is pushed on Decide's stack, while the conversation stays on the
-    /// crew's, where the way back to the tab finds it.
+    /// is pushed on Decide's stack, while the conversation stays Chat's,
+    /// where the way back to the tab finds it.
     func testAConversationOpensADecisionAndKeepsItsPlace() {
-        let nav = Nav()
+        let records = records()
+        let nav = Nav(records: records)
         nav.openConversation(yard: "laptop", with: "yardmaster")
         // A tab keeps its own stack when another tab is selected. The
         // preview opens from the Decide list even if an older card was left
@@ -148,9 +160,9 @@ final class ShowTests: XCTestCase {
         nav.showDecision(yard: "laptop", bead: "footplate-1", ask: 2)
         XCTAssertEqual(.decide, nav.place)
         XCTAssertEqual([DecisionRoute(yard: "laptop", bead: "footplate-1", ask: 2)], nav.decidePath)
-        XCTAssertEqual([ConversationRoute(yard: "laptop", with: "yardmaster")], nav.crewPath)
+        XCTAssertEqual(["laptop": "yardmaster"], records.kept.lastWith)
         // The same card again is pushed once.
-        nav.place = .crew
+        nav.place = .chat
         nav.showDecision(yard: "laptop", bead: "footplate-1", ask: 2)
         XCTAssertEqual(.decide, nav.place)
         XCTAssertEqual(1, nav.decidePath.count)
@@ -174,29 +186,31 @@ final class ShowTests: XCTestCase {
 
     func testAWakeTapOpensItsSavedRow() async {
         let records = records()
-        let nav = Nav()
+        let nav = Nav(records: records)
         nav.place = .lines
         let targets = MemoryWakeTargetStore()
         targets.save(wakeId: "w-1", .target(yard: "laptop", .conversation(with: "yardmaster")))
         await applyWakeTap(wakeId: "w-1", kind: .mail, engine: engine(targets: targets), records: records, nav: nav)
         XCTAssertEqual("laptop", records.kept.selected)
-        XCTAssertEqual(.crew, nav.place)
-        XCTAssertEqual([ConversationRoute(yard: "laptop", with: "yardmaster")], nav.crewPath)
+        XCTAssertEqual(.chat, nav.place)
+        XCTAssertEqual(["laptop": "yardmaster"], records.kept.lastWith)
     }
 
     func testAWakeTapOnARemovedYardOpensTheYardList() async {
         let records = records()
-        let nav = Nav()
+        let nav = Nav(records: records)
         nav.place = .lines
-        nav.crewPath = [ConversationRoute(yard: "laptop", with: "yardmaster")]
+        // One panel at a time: the crew sheet gives way to the drawer.
+        nav.crewShown = true
         let targets = MemoryWakeTargetStore()
         targets.save(wakeId: "w-1", .target(yard: "north", .conversation(with: "yardmaster")))
         await applyWakeTap(wakeId: "w-1", kind: .mail, engine: engine(targets: targets), records: records, nav: nav)
-        // The yard list: no selection moved, no row pushed.
+        // The yard list: no selection moved, no row opened.
         XCTAssertEqual("", records.kept.selected)
-        XCTAssertEqual(.crew, nav.place)
+        XCTAssertEqual(.chat, nav.place)
         XCTAssertTrue(nav.yardListShown)
-        XCTAssertTrue(nav.crewPath.isEmpty)
+        XCTAssertFalse(nav.crewShown)
+        XCTAssertTrue(records.kept.lastWith.isEmpty)
         XCTAssertTrue(nav.decidePath.isEmpty)
         // And one with nothing saved at all: the boards are fetched
         // again, and with nothing still-new the yard list opens.
@@ -209,13 +223,13 @@ final class ShowTests: XCTestCase {
         )
         nav.yardListShown = false
         await applyWakeTap(wakeId: "w-unknown", kind: .mail, engine: refetch, records: records, nav: nav)
-        XCTAssertEqual(.crew, nav.place)
+        XCTAssertEqual(.chat, nav.place)
         XCTAssertTrue(nav.yardListShown)
         XCTAssertEqual(.yardList, targets.landing(wakeId: "w-unknown"))
         nav.yardListShown = false
         nav.place = .lines
         await applyWakeLink(URL(string: "yardr-footplate://open/wake/")!, engine: engine(targets: targets), records: records, nav: nav)
-        XCTAssertEqual(.crew, nav.place)
+        XCTAssertEqual(.chat, nav.place)
         XCTAssertTrue(nav.yardListShown)
 
         nav.yardListShown = false
@@ -236,7 +250,7 @@ final class ShowTests: XCTestCase {
 
     func testAWakeTapWithNoSavedLandingOpensTheFirstStillNewConversation() async {
         let records = records()
-        let nav = Nav()
+        let nav = Nav(records: records)
         nav.place = .lines
         let targets = MemoryWakeTargetStore()
         let checkpoints = MemoryCheckpointStore()
@@ -252,8 +266,8 @@ final class ShowTests: XCTestCase {
         await applyWakeTap(wakeId: "w-tap", kind: .mail, engine: refetch, records: records, nav: nav)
         // Led by the first arrival across yards.
         XCTAssertEqual("laptop", records.kept.selected)
-        XCTAssertEqual(.crew, nav.place)
-        XCTAssertEqual([ConversationRoute(yard: "laptop", with: "yardmaster")], nav.crewPath)
+        XCTAssertEqual(.chat, nav.place)
+        XCTAssertEqual(["laptop": "yardmaster"], records.kept.lastWith)
         XCTAssertEqual(.target(yard: "laptop", .conversation(with: "yardmaster")), targets.landing(wakeId: "w-tap"))
     }
 
@@ -274,7 +288,7 @@ final class ShowTests: XCTestCase {
 
     func testAWakeLinkWithNoSavedLandingOpensTheFirstStillNewItem() async {
         let records = records()
-        let nav = Nav()
+        let nav = Nav(records: records)
         nav.place = .lines
         let targets = MemoryWakeTargetStore()
         let checkpoints = MemoryCheckpointStore()
@@ -288,8 +302,8 @@ final class ShowTests: XCTestCase {
         // A link names no kind: mail first.
         await applyWakeLink(URL(string: "yardr-footplate://open/wake/w-link")!, engine: refetch, records: records, nav: nav)
         XCTAssertEqual("laptop", records.kept.selected)
-        XCTAssertEqual(.crew, nav.place)
-        XCTAssertEqual([ConversationRoute(yard: "laptop", with: "yardmaster")], nav.crewPath)
+        XCTAssertEqual(.chat, nav.place)
+        XCTAssertEqual(["laptop": "yardmaster"], records.kept.lastWith)
         XCTAssertEqual(.target(yard: "laptop", .conversation(with: "yardmaster")), targets.landing(wakeId: "w-link"))
 
         // And where mail holds nothing, the decision.
@@ -301,7 +315,6 @@ final class ShowTests: XCTestCase {
             checkpoints: held, targets: targets
         )
         nav.place = .lines
-        nav.crewPath = []
         await applyWakeLink(URL(string: "yardr-footplate://open/wake/w-ask")!, engine: asks, records: records, nav: nav)
         XCTAssertEqual("laptop", records.kept.selected)
         XCTAssertEqual(.decide, nav.place)
@@ -311,12 +324,12 @@ final class ShowTests: XCTestCase {
 
     func testATapOnAYardPairedNoMoreLeavesTheAppWhereItOpens() {
         let records = records()
-        let nav = Nav()
+        let nav = Nav(records: records)
         nav.place = .lines
         applyNotifyTap(yard: "north", target: .conversation(with: "yardmaster"), records: records, nav: nav)
         XCTAssertEqual("", records.kept.selected)
         XCTAssertEqual(.lines, nav.place)
-        XCTAssertTrue(nav.crewPath.isEmpty)
+        XCTAssertTrue(records.kept.lastWith.isEmpty)
         XCTAssertTrue(nav.decidePath.isEmpty)
     }
 }

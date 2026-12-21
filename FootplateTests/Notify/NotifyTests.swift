@@ -35,45 +35,59 @@ final class NotifyTests: XCTestCase {
         XCTAssertTrue(wanted(news, shown: .elsewhere), "elsewhere")
     }
 
-    func testTheScreenShownIsTheOpenConversationTheDecisionsListOrElsewhere() {
+    func testTheScreenShownIsChatsConversationTheDecisionsListOrElsewhere() {
+        // Chat's root is the conversation on screen.
         XCTAssertEqual(
             .conversation(yard: "laptop", with: "yardmaster"),
-            shownOf(place: .crew, crewPath: [ConversationRoute(yard: "laptop", with: "yardmaster")], decidePath: [], selected: "laptop")
+            shownOf(place: .chat, chat: ConversationRoute(yard: "laptop", with: "yardmaster"), decidePath: [], selected: "laptop")
         )
-        // A tap may have opened another yard's row: the route names
-        // its own yard.
+        // It names its own yard, whichever is selected.
         XCTAssertEqual(
             .conversation(yard: "south", with: "yardmaster"),
-            shownOf(place: .crew, crewPath: [ConversationRoute(yard: "south", with: "yardmaster")], decidePath: [], selected: "laptop")
+            shownOf(place: .chat, chat: ConversationRoute(yard: "south", with: "yardmaster"), decidePath: [], selected: "laptop")
+        )
+        // The yard's notices are a conversation of Chat's as well.
+        XCTAssertEqual(
+            .conversation(yard: "laptop", with: yardRow),
+            shownOf(place: .chat, chat: ConversationRoute(yard: "laptop", with: yardRow), decidePath: [], selected: "laptop")
         )
         XCTAssertEqual(
             .decisions(yard: "laptop"),
-            shownOf(place: .decide, crewPath: [], decidePath: [], selected: "laptop")
+            shownOf(place: .decide, chat: nil, decidePath: [], selected: "laptop")
         )
         XCTAssertEqual(
             .elsewhere,
-            shownOf(place: .lines, crewPath: [], decidePath: [], selected: "laptop")
+            shownOf(place: .lines, chat: nil, decidePath: [], selected: "laptop")
         )
-        // Nor does the Pages place show either, whatever stands pushed under it.
+        // Chat's conversation is on no other place's screen, whatever stands
+        // under it, nor is a decision pushed under another place.
         XCTAssertEqual(
             .elsewhere,
             shownOf(
-                place: .pages, crewPath: [ConversationRoute(yard: "laptop", with: "yardmaster")],
+                place: .lines, chat: ConversationRoute(yard: "laptop", with: "yardmaster"),
                 decidePath: [DecisionRoute(yard: "laptop", bead: "footplate-1", ask: 2)], selected: "laptop"
             )
         )
-        // The rows, not the list; no yard selected; one decision open.
         XCTAssertEqual(
             .elsewhere,
-            shownOf(place: .crew, crewPath: [], decidePath: [], selected: "laptop")
+            shownOf(
+                place: .pages, chat: ConversationRoute(yard: "laptop", with: "yardmaster"),
+                decidePath: [DecisionRoute(yard: "laptop", bead: "footplate-1", ask: 2)], selected: "laptop"
+            )
+        )
+        // A yard not read, with none opened: Chat has no conversation yet,
+        // and shows none; no yard selected; one decision open.
+        XCTAssertEqual(
+            .elsewhere,
+            shownOf(place: .chat, chat: nil, decidePath: [], selected: "laptop")
         )
         XCTAssertEqual(
             .elsewhere,
-            shownOf(place: .decide, crewPath: [], decidePath: [], selected: nil)
+            shownOf(place: .decide, chat: nil, decidePath: [], selected: nil)
         )
         XCTAssertEqual(
             .decision(yard: "laptop", bead: "footplate-1", ask: 2),
-            shownOf(place: .decide, crewPath: [], decidePath: [DecisionRoute(yard: "laptop", bead: "footplate-1", ask: 2)], selected: "laptop")
+            shownOf(place: .decide, chat: nil, decidePath: [DecisionRoute(yard: "laptop", bead: "footplate-1", ask: 2)], selected: "laptop")
         )
     }
 

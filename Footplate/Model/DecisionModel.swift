@@ -1158,15 +1158,14 @@ final class DecisionModel {
         }
     }
 
-    /// Ask about this: the coordinator's conversation is pushed onto the
-    /// crew stack, its draft starting with the card's bead id, as the
-    /// bead card's Ask does. The decision stays pushed on its own stack
-    /// for the way back; nothing is sent and the ask stays open.
+    /// Ask about this: Chat opens on the coordinator's conversation, its draft
+    /// starting with the card's bead id, as the bead card's Ask does. The
+    /// decision stays pushed on its own stack for the way back; nothing is
+    /// sent and the ask stays open.
     func askCoordinator() {
         guard let yard = openedYard, let bead = openedBead else { return }
         let coordinator = coordinatorName(for: yard)
         conversation.askAbout(yard: yard, bead: bead, with: coordinator)
-        nav.place = .crew
         nav.openConversation(yard: yard, with: coordinator)
     }
 

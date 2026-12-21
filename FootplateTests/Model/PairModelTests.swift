@@ -130,7 +130,7 @@ final class PairModelTests: XCTestCase {
         XCTAssertEqual(world.pair.state.step, .read(PairingCode(code: "K7QM-2XPD", yard: "", typed: true)))
         await world.pair.pair()
         XCTAssertFalse(world.nav.pairing)
-        XCTAssertEqual(world.nav.place, .crew)
+        XCTAssertEqual(world.nav.place, .chat)
 
         // A typed code took no key from a QR, so it is redeemed through
         // the PAKE: three posts of one run, each with the session beside

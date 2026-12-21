@@ -191,7 +191,7 @@ final class PageLinksTests: XCTestCase {
     func testAHitSelectsItsYardShutsTheSheetsAndOpensThePage() {
         let records = records()
         let nav = Nav()
-        nav.place = .crew
+        nav.place = .chat
         var shut = 0
         // What `shut` stood at when each `closing` ran: after the sheets, once per hit.
         var closedAfter: [Int] = []
@@ -259,7 +259,7 @@ final class PageLinksTests: XCTestCase {
         XCTAssertEqual(browser, [])
         XCTAssertEqual(closed, ["first"], "the second tap is dropped, its closing with it")
         // Looked for again once it is done.
-        nav.place = .crew
+        nav.place = .chat
         XCTAssertTrue(links.open(url("https://\(host)/")))
         try await until("the page again") { nav.place == .pages }
         XCTAssertEqual(laptop.pagesAsked, 2)

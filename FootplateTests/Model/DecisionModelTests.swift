@@ -1826,7 +1826,7 @@ final class DecisionModelTests: XCTestCase {
         followed.up(loaded())
         let askMailroom = Mailroom()
         askMailroom.setFollowers(["laptop": followed])
-        let askNav = Nav(place: .decide)
+        let askNav = Nav(place: .decide, records: records)
         let now = fixedNow
         let zone: @Sendable () -> TimeZone = { TimeZone(secondsFromGMT: 0)! }
         let asked = ConversationModel(mailroom: askMailroom, now: { now }, zone: zone)
@@ -1841,7 +1841,7 @@ final class DecisionModelTests: XCTestCase {
 
         // No card open: the Ask has nowhere to go.
         card.askCoordinator()
-        XCTAssertEqual(askNav.crewPath, [])
+        XCTAssertEqual(records.kept.lastWith, [:])
         XCTAssertEqual(askNav.place, .decide)
 
         askNav.openDecision(yard: "laptop", bead: "yd-links", ask: 3)
@@ -1851,11 +1851,11 @@ final class DecisionModelTests: XCTestCase {
         // button says that name.
         XCTAssertEqual(card.coordinatorName(for: "laptop"), "yardmaster")
         card.askCoordinator()
-        // The crew place shows the yard's conversation with the
-        // yardmaster; the decision stays pushed for the way back, still
+        // Chat stands on the yard's conversation with the yardmaster, kept
+        // for that yard; the decision stays pushed for the way back, still
         // open, and nothing was sent.
-        XCTAssertEqual(askNav.place, .crew)
-        XCTAssertEqual(askNav.crewPath, [ConversationRoute(yard: "laptop", with: "yardmaster")])
+        XCTAssertEqual(askNav.place, .chat)
+        XCTAssertEqual(records.kept.lastWith, ["laptop": "yardmaster"])
         XCTAssertEqual(askNav.decidePath, [DecisionRoute(yard: "laptop", bead: "yd-links", ask: 3)])
         XCTAssertNil(card.state.done)
         XCTAssertTrue(followed.answers.isEmpty && followed.defers.isEmpty && followed.declines.isEmpty && followed.sent.isEmpty)
@@ -1870,10 +1870,10 @@ final class DecisionModelTests: XCTestCase {
         asked.leave()
         followed.up(loaded(coordinator: "mayor"))
         XCTAssertEqual(card.coordinatorName(for: "laptop"), "mayor")
-        askNav.crewPath = []
+        askNav.place = .decide
         card.askCoordinator()
-        XCTAssertEqual(askNav.place, .crew)
-        XCTAssertEqual(askNav.crewPath, [ConversationRoute(yard: "laptop", with: "mayor")])
+        XCTAssertEqual(askNav.place, .chat)
+        XCTAssertEqual(records.kept.lastWith, ["laptop": "mayor"])
         asked.open(yard: "laptop", with: "mayor")
         XCTAssertEqual(asked.state.title, "mayor")
         XCTAssertEqual(asked.state.draft, "yd-links ")
@@ -2319,7 +2319,7 @@ final class DecisionModelTests: XCTestCase {
         XCTAssertEqual(list.reading, DecisionsReading(yard: "laptop", generation: 1, gone: 1), "the read moves nothing of the key")
 
         // With Decide elsewhere nothing counts: the place's appearing reads.
-        nav.place = .crew
+        nav.place = .chat
         took(13, at: "2026-10-08T11:32:00Z")
         yardNotes(153)
         _ = await waitFor("ask 13 gone from the open asks", state: { list.state.defaulting.map(\.ask) }) { $0 == [14, 15, 16] }

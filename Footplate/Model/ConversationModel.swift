@@ -707,6 +707,15 @@ final class ConversationModel {
         readInlineAsks()
     }
 
+    /// The screen of `yard`'s conversation with `with` is gone: it leaves, unless
+    /// another conversation has opened since. Chat's root is replaced by the
+    /// next conversation in place, and a screen that disappears after its
+    /// successor appeared must not close it.
+    func leave(yard: String, with: String) {
+        guard openedYard == yard, openedWith == with else { return }
+        leave()
+    }
+
     /// The conversation is no longer on the screen.
     func leave() {
         active = false

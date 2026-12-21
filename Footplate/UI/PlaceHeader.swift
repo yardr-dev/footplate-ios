@@ -2,10 +2,11 @@ import SwiftUI
 
 // The one header of a place (the one-header design, 3.2): the burger at the
 // leading end, the place's name beside it in the title role, one meta line
-// under it for the yard, and a hairline. It is drawn here and not by the
-// navigation bar, since a system bar cannot hold a left-aligned title over a
-// meta line, draws its buttons on glass on iOS 26, and shows its hairline only
-// while content scrolls under it.
+// under it for the yard, and a hairline. Chat's title is the crew member, with
+// their state word beside it in meta and the crew button at the trailing end
+// (3.4). It is drawn here and not by the navigation bar, since a system bar
+// cannot hold a left-aligned title over a meta line, draws its buttons on glass
+// on iOS 26, and shows its hairline only while content scrolls under it.
 
 /// The burger: two strokes, the second shorter, 18 and 12 long and 2 thick,
 /// left-aligned with square ends, "6 apart" read as centre to centre, so 4
@@ -49,33 +50,85 @@ struct BurgerButton: View {
     }
 }
 
-struct PlaceHeader: View {
+/// The crew button, at the trailing end of Chat's header: the crew's glyph in
+/// its 48 point target, labelled `Crew`, with the accent's dot where mail is
+/// unread in another conversation (Android's, `CrewButton`).
+struct CrewButton: View {
+    var unread: Bool
+    var action: () -> Void
+
+    var body: some View {
+        Button(action: action) {
+            Image(systemName: "person.2")
+                .font(.system(size: 20))
+                .foregroundStyle(ThemeColor.textPrimary.color)
+                .frame(width: 48, height: 48)
+                .overlay(alignment: .topTrailing) {
+                    if unread {
+                        Circle()
+                            .fill(ThemeColor.accent.color)
+                            .frame(width: 8, height: 8)
+                            .padding(.top, 10)
+                            .padding(.trailing, 10)
+                    }
+                }
+                .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .accessibilityLabel("Crew")
+        .accessibilityValue(unread ? "Unread mail in other conversations" : "")
+        .accessibilityIdentifier("crew-button")
+    }
+}
+
+struct PlaceHeader<Trailing: View>: View {
     var state: InboxState
     var title: String
+    /// A word beside the title, quiet: Chat's crew member's state, drawn in
+    /// the accent where `waiting`.
+    var word: String?
+    var waiting: Bool
     var onYards: () -> Void
     /// What the follow's word does, where it does anything.
     var onAct: () -> Void
+    /// The icon buttons at the trailing end, at most two.
+    private var trailing: Trailing
+    /// How far in from the screen's edge the row ends: the screens' own 20
+    /// points where nothing is at the end, and 6 where a button's 48 point
+    /// target is, whose glyph is centred in it.
+    private var edge: CGFloat
+    @Environment(\.dynamicTypeSize) private var dynamicTypeSize
+
+    init(
+        state: InboxState, title: String, word: String? = nil, waiting: Bool = false, edge: CGFloat = 6,
+        onYards: @escaping () -> Void, onAct: @escaping () -> Void,
+        @ViewBuilder trailing: () -> Trailing
+    ) {
+        self.state = state
+        self.title = title
+        self.word = word
+        self.waiting = waiting
+        self.edge = edge
+        self.onYards = onYards
+        self.onAct = onAct
+        self.trailing = trailing()
+    }
 
     var body: some View {
         VStack(spacing: 0) {
             HStack(spacing: 0) {
                 BurgerButton(action: onYards)
                 VStack(alignment: .leading, spacing: 0) {
-                    Text(title)
-                        .themeType(.title)
-                        .foregroundStyle(ThemeColor.textPrimary.color)
-                        .lineLimit(1)
-                        .truncationMode(.tail)
-                        .accessibilityAddTraits(.isHeader)
-                        .accessibilityIdentifier("place-title")
+                    titleRow
                     yardLine
                 }
                 .frame(maxWidth: .infinity, alignment: .leading)
+                trailing
             }
             // The glyph, centred in its target, stands where the screens'
             // own 20 point margin is.
             .padding(.leading, 5)
-            .padding(.trailing, 20)
+            .padding(.trailing, edge)
             .frame(minHeight: 56)
             Rectangle()
                 .fill(ThemeColor.borderSubtle.color)
@@ -83,6 +136,33 @@ struct PlaceHeader: View {
         }
         // No ground of its own: the place's is under it, and not every place
         // draws the app surface (Decide and Lines stand on the system's).
+    }
+
+    /// The place's name, and the word beside it where there is one. The name
+    /// gives way to the end first, as the design page draws it; at an
+    /// accessibility size the word stands under it, since the title never
+    /// wraps.
+    private var titleRow: some View {
+        let layout = dynamicTypeSize.isAccessibilitySize
+            ? AnyLayout(VStackLayout(alignment: .leading, spacing: 0))
+            : AnyLayout(HStackLayout(alignment: .firstTextBaseline, spacing: 8))
+        return layout {
+            Text(title)
+                .themeType(.title)
+                .foregroundStyle(ThemeColor.textPrimary.color)
+                .lineLimit(1)
+                .truncationMode(.tail)
+                .accessibilityAddTraits(.isHeader)
+                .accessibilityIdentifier("place-title")
+            if let word {
+                Text(word)
+                    .themeType(.meta)
+                    .foregroundStyle(waiting ? ThemeColor.textAccent.color : ThemeColor.textSecondary.color)
+                    .lineLimit(1)
+                    .layoutPriority(1)
+                    .accessibilityIdentifier("place-word")
+            }
+        }
     }
 
     /// `south · jo`; where the yard is not up its follow's word takes the

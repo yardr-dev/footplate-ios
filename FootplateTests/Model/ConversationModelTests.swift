@@ -242,7 +242,7 @@ final class ConversationModelTests: XCTestCase {
     }
 
     /// A chip's tap presents the bead as a sheet over the conversation
-    /// and leaves the tab on the crew: nothing is pushed, nowhere
+    /// and leaves the tab on Chat: nothing is pushed, nowhere
     /// switched. The sheet shuts, and never follows to another
     /// conversation.
     func testAChipsTapPresentsTheSheetAndLeavesTheTabAlone() {
@@ -251,7 +251,7 @@ final class ConversationModelTests: XCTestCase {
         XCTAssertNil(model.state.sheet)
         model.openBead("yd-old")
         XCTAssertEqual(model.state.sheet, BeadRoute(yard: "", bead: "yd-old"))
-        XCTAssertEqual(nav.place, .crew)
+        XCTAssertEqual(nav.place, .chat)
         model.closeBeadSheet()
         XCTAssertNil(model.state.sheet)
         model.openBead("yd-old")

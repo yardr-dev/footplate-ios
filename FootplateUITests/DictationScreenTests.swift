@@ -116,9 +116,8 @@ final class DictationScreenTests: XCTestCase {
         let demo = app.buttons["Try a demo"]
         XCTAssertTrue(demo.waitForExistence(timeout: 10), "run on a fresh install with no yard paired")
         demo.tap()
-        let master = app.buttons.matching(NSPredicate(format: "label BEGINSWITH %@", "yardmaster")).firstMatch
-        XCTAssertTrue(master.waitForExistence(timeout: 10))
-        master.tap()
+        // Chat opens on the yardmaster's conversation.
+        app.openConversation("yardmaster")
         XCTAssertTrue(app.descendants(matching: .any)["conversation-field"].waitForExistence(timeout: 10))
         return app
     }

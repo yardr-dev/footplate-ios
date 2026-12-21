@@ -9,7 +9,8 @@ import XCTest
 // Providers entry and the Shell cards switch in its foot, the switch off,
 // which a simulator with no screen lock cannot turn on (its row says so and
 // the switch stays off), on the first tap in a place visited for the first
-// time too;
+// time too; Chat, the first tab, standing on the yardmaster's conversation
+// with the crew button's sheet listing the crew;
 // the crew's mail, the composer's box (its arrow dim while the field is
 // empty, its plus's menu, three pictures picked at once from the library,
 // each with its own cross, enabling the arrow on their own, taken back
@@ -40,19 +41,32 @@ final class DemoScreenTests: XCTestCase {
         let banner = app.staticTexts["Demo yard: the crew, mail and beads are made up, and nothing leaves this phone"]
         XCTAssertTrue(banner.waitForExistence(timeout: 10))
         XCTAssertTrue(app.buttons["Pair a real yard"].isHittable)
-        XCTAssertTrue(app.tabBars.buttons["Crew"].exists)
+        XCTAssertTrue(app.tabBars.buttons["Chat"].exists)
+        XCTAssertFalse(app.tabBars.buttons["Crew"].exists, "the first tab is Chat; the crew is a sheet")
         XCTAssertFalse(app.buttons["Try a demo"].exists)
         // A demo is no pairing: no permission is asked in it.
         XCTAssertFalse(app.alerts.firstMatch.waitForExistence(timeout: 2))
-        let master = row(app, "yardmaster")
-        XCTAssertTrue(master.waitForExistence(timeout: 10))
-        XCTAssertTrue(row(app, "signalman").exists)
-        XCTAssertTrue(row(app, "shunter").exists)
-        attach(app, "Demo crew")
+        // Chat stands on the yard's coordinator on a first visit, the crew
+        // member's name in the header with their state word beside it.
+        XCTAssertTrue(app.placeTitle("yardmaster").waitForExistence(timeout: 10))
+        XCTAssertEqual(app.placeWord.label, "waiting on you")
+        XCTAssertTrue(app.descendants(matching: .any)["conversation-field"].waitForExistence(timeout: 10))
+        attach(app, "Demo chat")
+        // The crew button's sheet lists the crew; the yard's notices are
+        // unread, so the button says there is unread mail in another
+        // conversation.
+        XCTAssertEqual(app.crewButton.value as? String, "Unread mail in other conversations")
+        app.openCrewSheet()
+        XCTAssertTrue(app.crewRow("yardmaster").exists)
+        XCTAssertTrue(app.crewRow("signalman").exists)
+        XCTAssertTrue(app.crewRow("shunter").exists)
+        attach(app, "Demo crew sheet")
+        app.closeCrewSheetBySwipe()
+        XCTAssertTrue(waitFor { !app.crewSheet.exists })
 
         // The yard drawer: the demo yard, counted as a demo, and the way out,
         // and nothing to pair another yard with, to rename or to forget.
-        XCTAssertTrue(app.placeTitle("Crew").exists)
+        XCTAssertTrue(app.placeTitle("yardmaster").exists)
         XCTAssertTrue(app.yardLine.label.hasPrefix("demo"))
         app.openDrawer()
         XCTAssertTrue(yardSwitchLeave(app).waitForExistence(timeout: 5))
@@ -106,11 +120,11 @@ final class DemoScreenTests: XCTestCase {
         attach(app, "Demo drawer in first-visited Decide")
         app.closeDrawerBySwipe()
         XCTAssertTrue(waitFor { !self.yardSwitchLeave(app).exists })
-        app.tabBars.buttons["Crew"].tap()
-        XCTAssertTrue(master.waitForExistence(timeout: 10))
+        app.tabBars.buttons["Chat"].tap()
+        XCTAssertTrue(app.placeTitle("yardmaster").waitForExistence(timeout: 10))
 
-        // A letter to the yardmaster appears in the conversation once sent.
-        master.tap()
+        // A letter to the yardmaster appears in the conversation once sent:
+        // Chat's root, which no back button leaves.
         let field = app.descendants(matching: .any)["conversation-field"]
         XCTAssertTrue(field.waitForExistence(timeout: 5))
         assertTinyDemoPicture(app)
@@ -206,11 +220,9 @@ final class DemoScreenTests: XCTestCase {
         field.press(forDuration: 1.2)
         app.menuItems["Paste"].tap()
         XCTAssertEqual(field.value as? String, "Run this:\n```\nselect 1;\nselect 2;\n```")
-        app.navigationBars.buttons.element(boundBy: 0).tap()
 
         // The same ask opens in Decide from the chat's bead sheet and
         // the Lines card. Neither place answers it; Lines keeps its stack.
-        master.tap()
         XCTAssertTrue(field.waitForExistence(timeout: 5))
         field.tap()
         field.typeText("yd-4k2m")
@@ -226,10 +238,9 @@ final class DemoScreenTests: XCTestCase {
         XCTAssertTrue(app.staticTexts["decision-ask-line"].label.contains("ask 3"))
         XCTAssertFalse(app.buttons["bead-open-on-line"].exists)
         app.navigationBars.buttons.element(boundBy: 0).tap()
-        app.tabBars.buttons["Crew"].tap()
+        app.tabBars.buttons["Chat"].tap()
         XCTAssertTrue(field.waitForExistence(timeout: 5))
         XCTAssertFalse(app.buttons["bead-open-on-line"].exists, "the sheet closed before opening Decide")
-        app.navigationBars.buttons.element(boundBy: 0).tap()
         app.tabBars.buttons["Lines"].tap()
         let waitingBead = app.buttons["bead-id/yd-4k2m"]
         XCTAssertTrue(waitingBead.waitForExistence(timeout: 10))
@@ -278,7 +289,7 @@ final class DemoScreenTests: XCTestCase {
         // Out by the banner: the first screen, with no place of the tabs left.
         app.buttons["demo-leave"].tap()
         XCTAssertTrue(app.buttons["Try a demo"].waitForExistence(timeout: 10))
-        XCTAssertFalse(app.tabBars.buttons["Crew"].exists)
+        XCTAssertFalse(app.tabBars.buttons["Chat"].exists)
         XCTAssertFalse(banner.exists)
         attach(app, "First screen again")
 
@@ -288,7 +299,7 @@ final class DemoScreenTests: XCTestCase {
         XCTAssertTrue(yardSwitchLeave(app).waitForExistence(timeout: 5))
         yardSwitchLeave(app).tap()
         XCTAssertTrue(app.buttons["Try a demo"].waitForExistence(timeout: 10))
-        XCTAssertFalse(app.tabBars.buttons["Crew"].exists)
+        XCTAssertFalse(app.tabBars.buttons["Chat"].exists)
 
         // A demo entered again is new: its question is open again.
         app.buttons["Try a demo"].tap()
@@ -360,12 +371,6 @@ final class DemoScreenTests: XCTestCase {
             RunLoop.current.run(until: Date().addingTimeInterval(0.1))
         }
         return condition()
-    }
-
-    /// The crew row whose words begin with `name`.
-    @MainActor
-    private func row(_ app: XCUIApplication, _ name: String) -> XCUIElement {
-        app.buttons.matching(NSPredicate(format: "label BEGINSWITH %@", name)).firstMatch
     }
 
     /// One drag toward the older letters: from the foot, a drag down

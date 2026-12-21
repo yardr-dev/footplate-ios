@@ -45,7 +45,7 @@ final class CrewScreenshotTests: XCTestCase {
         records.keepYard(PairedYard(name: "laptop", yard: "laptop", user: "jo", device: "pixel", token: "yardr-dev-laptop-1"))
         records.keepYard(PairedYard(name: "", yard: "south", user: "jo", device: "phone", token: "yardr-dev-south-1"))
         records.noteNotificationsAsked()
-        let nav = Nav()
+        let nav = Nav(records: records)
         let home = FakeFollowed()
         let laptop = FakeFollowed()
         let mailroom = Mailroom()
@@ -114,13 +114,13 @@ final class CrewScreenshotTests: XCTestCase {
         )
         let notifier = Notifier(mailroom: mailroom, records: records, allowed: { true }, tell: { _ in })
         await notifier.refresh()
-        try await render(CrewScreen(model: inbox, nav: nav, conversation: conversation, line: line, notifier: notifier), scene: scene, to: dir.appendingPathComponent("inbox.png"))
+        try await render(CrewScreen(model: inbox, notifier: notifier), scene: scene, to: dir.appendingPathComponent("inbox.png"))
         // Each group under its head, the notes and the yard's row on the foot
         // under a hairline: light and dark, and at one large text size.
         XCTAssertEqual(inbox.state.sections.groups.map(\.title), ["This yard's crew", "Linked yards", "People"])
         XCTAssertEqual(inbox.state.sections.foot.map(\.name), ["jo", "yard"])
         let groups = try await renderWindow(
-            CrewScreen(model: inbox, nav: nav, conversation: conversation, line: line, notifier: notifier),
+            CrewScreen(model: inbox, notifier: notifier),
             scene: scene, to: dir.appendingPathComponent("inbox-groups.png")
         )
         try await shootAppearances(of: groups, named: "inbox-groups", in: dir)
@@ -133,7 +133,7 @@ final class CrewScreenshotTests: XCTestCase {
         XCTAssertGreaterThanOrEqual(list.adjustedContentInset.bottom, groups.safeAreaInsets.bottom + 2 * 48)
         groups.isHidden = true
         let large = try await renderWindow(
-            CrewScreen(model: inbox, nav: nav, conversation: conversation, line: line, notifier: notifier)
+            CrewScreen(model: inbox, notifier: notifier)
                 .environment(\.dynamicTypeSize, .accessibility2),
             scene: scene, style: .dark, to: dir.appendingPathComponent("inbox-groups-large-dark.png")
         )
@@ -152,7 +152,7 @@ final class CrewScreenshotTests: XCTestCase {
         }
         XCTAssertEqual(inbox.state.sections.people.count, 25)
         let longList = try await renderWindow(
-            CrewScreen(model: inbox, nav: nav, conversation: conversation, line: line, notifier: notifier),
+            CrewScreen(model: inbox, notifier: notifier),
             scene: scene, style: .dark, to: dir.appendingPathComponent("inbox-groups-long-dark.png")
         )
         let scroll = try XCTUnwrap(verticalScroll(in: longList), "the list's scroll view")
@@ -333,7 +333,7 @@ final class CrewScreenshotTests: XCTestCase {
     /// footplate-ios-s70v): the party's letter is read from the page, the
     /// person replies through the field, and the yard's `mail` event with
     /// `to_peer` draws the reply in its bubble. The Crew list holds the
-    /// conversation's row, and its tap opens the conversation under the
+    /// conversation's row, and its tap makes the conversation Chat's, under the
     /// party's address.
     func testAReplyToALinkedYardsPartyIsSentAndShownInTheConversation() async throws {
         let scene = try XCTUnwrap(
@@ -345,7 +345,7 @@ final class CrewScreenshotTests: XCTestCase {
         records.keepSession(account: fake.email, session: fake.session())
         records.keepYard(PairedYard(name: "", yard: "south", user: "jo", device: "phone", token: "yardr-dev-south-1"))
         records.noteNotificationsAsked()
-        let nav = Nav()
+        let nav = Nav(records: records)
         let home = FakeFollowed()
         let mailroom = Mailroom()
         mailroom.setFollowers(["": home])
@@ -407,16 +407,17 @@ final class CrewScreenshotTests: XCTestCase {
         XCTAssertTrue(inbox.state.rows.contains { $0.name == "clerk@north" && $0.line == "Ours is shut. Is the ledger closed?" })
 
         await notifier.refresh()
-        let crew = CrewScreen(model: inbox, nav: nav, conversation: conversation, line: line, notifier: notifier)
-        try await render(crew, scene: scene, to: dir.appendingPathComponent("inbox-linked-yard.png"))
+        try await render(CrewScreen(model: inbox, notifier: notifier), scene: scene, to: dir.appendingPathComponent("inbox-linked-yard.png"))
         inbox.open("clerk@north")
-        XCTAssertEqual(nav.crewPath, [ConversationRoute(yard: "", with: "clerk@north")])
+        XCTAssertEqual(records.kept.lastWith, ["": "clerk@north"])
+        XCTAssertEqual(inbox.state.chat?.route, ConversationRoute(yard: "", with: "clerk@north"))
+        let chat = ChatScreen(inbox: inbox, nav: nav, conversation: conversation, line: line)
         let light = try await renderWindow(
-            crew, scene: scene, style: .light, to: dir.appendingPathComponent("conversation-mailpeer-sent-light.png")
+            chat, scene: scene, style: .light, to: dir.appendingPathComponent("conversation-mailpeer-sent-light.png")
         )
         defer { light.isHidden = true }
         let dark = try await renderWindow(
-            crew, scene: scene, style: .dark, to: dir.appendingPathComponent("conversation-mailpeer-sent-dark.png")
+            chat, scene: scene, style: .dark, to: dir.appendingPathComponent("conversation-mailpeer-sent-dark.png")
         )
         defer { dark.isHidden = true }
         conversation.leave()
@@ -994,7 +995,7 @@ final class CrewScreenshotTests: XCTestCase {
         XCTAssertEqual(conversation.state.letters.count, 2)
         XCTAssertTrue(conversation.state.knownBeads.contains("yd-train"))
         XCTAssertTrue(line.state.read)
-        // The tap, as the crew screen's chip closure does it.
+        // The tap, as Chat's chip closure does it.
         let route = BeadRoute(yard: "", bead: "yd-train")
         line.peekBead("yd-train")
         conversation.openBead("yd-train")
@@ -1002,7 +1003,7 @@ final class CrewScreenshotTests: XCTestCase {
             try await Task.sleep(for: .milliseconds(10))
         }
         XCTAssertEqual(conversation.state.sheet, route)
-        XCTAssertEqual(nav.place, .crew)
+        XCTAssertEqual(nav.place, .chat)
         XCTAssertTrue(nav.linesPath.isEmpty)
         XCTAssertEqual(home.observerCount, observersBeforeLine + 1)
 

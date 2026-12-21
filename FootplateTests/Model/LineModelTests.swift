@@ -31,9 +31,13 @@ final class LineModelTests: XCTestCase {
         super.setUp()
         home = FakeFollowed()
         laptop = FakeFollowed()
-        nav = Nav(place: .lines)
         records = Records(secret: MemoryShelf(), plain: MemoryShelf(), origin: "https://edge.example")
         records.keepSession(account: "jo@example.com", handle: "jo", session: "ory_st_line")
+        // The Ask makes the yard's conversation Chat's, which the records keep
+        // for a yard they pair.
+        records.keepYard(PairedYard(name: "", yard: "south", user: "jo", device: "phone", token: "yardr-dev-south-1"))
+        records.keepYard(PairedYard(name: "laptop", yard: "laptop", user: "jo", device: "pixel", token: "yardr-dev-laptop-1"))
+        nav = Nav(place: .lines, records: records)
         fake = FakeYard()
         pairer = Pairer(edge: try! fake.edge(), records: records)
         let now = parseInstant("2026-10-08T10:11:00Z")!
@@ -1209,7 +1213,7 @@ final class LineModelTests: XCTestCase {
         laptop.board = board()
         // No yard shown yet: the Ask has nowhere to go.
         model.askCoordinator(about: "yd-train")
-        XCTAssertEqual(nav.crewPath, [])
+        XCTAssertEqual(records.kept.lastWith, [:])
         XCTAssertEqual(nav.place, .lines)
 
         model.open(yard: "laptop")
@@ -1219,21 +1223,22 @@ final class LineModelTests: XCTestCase {
         // button says that name.
         XCTAssertEqual(model.coordinatorName(for: "laptop"), "yardmaster")
         model.askCoordinator(about: "yd-train")
-        // The crew place shows the shown yard's conversation with the
-        // yardmaster; the card stays pushed for the way back.
-        XCTAssertEqual(nav.place, .crew)
-        XCTAssertEqual(nav.crewPath, [ConversationRoute(yard: "laptop", with: "yardmaster")])
+        // Chat stands on the shown yard's conversation with the yardmaster,
+        // the one kept for that yard; the card stays pushed for the way back.
+        XCTAssertEqual(nav.place, .chat)
+        XCTAssertEqual(records.kept.selected, "laptop")
+        XCTAssertEqual(records.kept.lastWith, ["laptop": "yardmaster"])
         XCTAssertEqual(nav.linesPath, [.bead(BeadRoute(yard: "laptop", bead: "yd-train"))])
         // The screen's open starts the draft, the bead's id its first
         // words.
         conversation.open(yard: "laptop", with: "yardmaster")
         XCTAssertEqual(conversation.state.title, "yardmaster")
         XCTAssertEqual(conversation.state.draft, "yd-train ")
-        // Asked again with the conversation pushed already: pushed no
-        // more, and the bead is still the first words, once.
+        // Asked again with Chat on the conversation already: kept as it was,
+        // and the bead is still the first words, once.
         conversation.leave()
         model.askCoordinator(about: "yd-train")
-        XCTAssertEqual(nav.crewPath.count, 1)
+        XCTAssertEqual(records.kept.lastWith, ["laptop": "yardmaster"])
         conversation.open(yard: "laptop", with: "yardmaster")
         XCTAssertEqual(conversation.state.draft, "yd-train ")
         // A yard whose coordinator has another name: the Ask opens that
@@ -1245,10 +1250,10 @@ final class LineModelTests: XCTestCase {
         laptop.up(renamed)
         XCTAssertEqual(model.coordinatorName(for: "laptop"), "mayor")
         XCTAssertEqual(model.coordinatorName(for: ""), "yardmaster")
-        nav.crewPath = []
+        nav.place = .lines
         model.askCoordinator(about: "yd-train")
-        XCTAssertEqual(nav.place, .crew)
-        XCTAssertEqual(nav.crewPath, [ConversationRoute(yard: "laptop", with: "mayor")])
+        XCTAssertEqual(nav.place, .chat)
+        XCTAssertEqual(records.kept.lastWith, ["laptop": "mayor"])
         conversation.open(yard: "laptop", with: "mayor")
         XCTAssertEqual(conversation.state.title, "mayor")
         XCTAssertEqual(conversation.state.draft, "yd-train ")

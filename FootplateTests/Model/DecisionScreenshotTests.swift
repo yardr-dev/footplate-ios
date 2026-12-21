@@ -41,7 +41,7 @@ final class DecisionScreenshotTests: XCTestCase {
         records.keepYard(PairedYard(name: "laptop", yard: "laptop", user: "jo", device: "pixel", token: "yardr-dev-laptop-1"))
         records.keepYard(PairedYard(name: "", yard: "south", user: "jo", device: "phone", token: "yardr-dev-south-1"))
         records.noteNotificationsAsked()
-        let nav = Nav(place: .decide)
+        let nav = Nav(place: .decide, records: records)
         let home = FakeFollowed()
         let laptop = FakeFollowed()
         let mailroom = Mailroom()
@@ -186,11 +186,11 @@ final class DecisionScreenshotTests: XCTestCase {
         let trainBody = try XCTUnwrap(train.body)
         XCTAssertTrue(messageBlocks(trainBody).first?.marks.contains { $0.marks.bold } == true)
         XCTAssertEqual(copyableProse(trainBody), trainBody)
-        // Ask about this: the yardmaster's conversation on the crew
-        // place, its draft started with the bead's id.
+        // Ask about this: Chat on the yardmaster's conversation, kept for the
+        // yard, its draft started with the bead's id.
         decision.askCoordinator()
-        XCTAssertEqual(nav.place, .crew)
-        XCTAssertEqual(nav.crewPath, [ConversationRoute(yard: "", with: "yardmaster")])
+        XCTAssertEqual(nav.place, .chat)
+        XCTAssertEqual(records.kept.lastWith, ["": "yardmaster"])
         try await render(
             ConversationScreen(model: conversation, line: line, yard: "", with: "yardmaster"),
             scene: scene, to: dir.appendingPathComponent("ask.png")

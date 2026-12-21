@@ -4,17 +4,19 @@ import UIKit
 import XCTest
 
 // The tabs rendered in the simulator against fake-followed state
-// (design 3.5, the bead's screenshots): the Crew, Decide, Lines and
-// Pages tabs, one pushed conversation and one pushed route map, the backlog
-// shut and open, and the bead cards pushed from it (a worked bead on
+// (design 3.5, the bead's screenshots): the Chat, Decide, Lines and
+// Pages tabs, Chat on the coordinator's conversation with its crew sheet
+// from the right (the one-header design, 3.4), one pushed route map, the
+// backlog shut and open, and the bead cards pushed from it (a worked bead on
 // its line, one held in Elsewhere, the Ask landing in the
 // yardmaster's conversation), at phone and pad size, and the yard drawer
 // over a place (the one-header design, 3.3) with two yards, at two
 // accessibility text sizes too, with one, and with a device that is no
 // operator's. Hand-run for the bead note; the gate
 // runs it too, and it asserts that each tab renders non-empty at each size,
-// that each place's header says its name and its yard, and what the drawer
-// says. PNGs land in `TEST_RUNNER_NAV_SHOTS_DIR`, or the temporary
+// that each place's header says its name and its yard (Chat's, the crew
+// member's state word and the crew button's dot too), what the crew sheet
+// lists, and what the drawer says. PNGs land in `TEST_RUNNER_NAV_SHOTS_DIR`, or the temporary
 // directory's `nav-shots` where that names none.
 @MainActor
 final class TabsScreenshotTests: XCTestCase {
@@ -35,7 +37,7 @@ final class TabsScreenshotTests: XCTestCase {
         records.keepYard(PairedYard(name: "", yard: "south", user: "jo", device: "phone", token: "yardr-dev-south-1"))
         records.noteNotificationsAsked()
         records.select("")
-        let nav = Nav()
+        let nav = Nav(records: records)
         let home = FakeFollowed()
         let laptop = FakeFollowed()
         let mailroom = Mailroom()
@@ -95,13 +97,94 @@ final class TabsScreenshotTests: XCTestCase {
         try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
 
         // Each place has the one header: its name beside the burger, and the
-        // yard under it.
-        nav.place = .crew
-        try assertHeader(
-            await render(tabs(), scene: scene, size: phone, to: dir.appendingPathComponent("crew-iphone.png")),
-            title: "Crew", yard: "south"
+        // yard under it. Chat's is the crew member it stands on, on a first
+        // visit the coordinator, with their state word beside the name and the
+        // crew button at the end, which has the accent's dot for the yard's
+        // unread notices, a conversation other than the one it stands on.
+        nav.place = .chat
+        XCTAssertEqual(inbox.state.chat?.route, ConversationRoute(yard: "", with: "yardmaster"))
+        XCTAssertTrue(inbox.state.otherUnread)
+        // The screen opens the conversation itself, and its letters are the root.
+        let chat = try await renderScreenshot(
+            tabs(), scene: scene, size: phone, style: .light, to: dir.appendingPathComponent("chat-iphone.png")
+        ) { _ in
+            let read = ContinuousClock.now + .seconds(10)
+            while conversation.state.letters.count < 3, ContinuousClock.now <= read {
+                try await Task.sleep(for: .milliseconds(10))
+            }
+            XCTAssertEqual(conversation.state.letters.count, 3)
+            try await Task.sleep(for: .milliseconds(300))
+        }
+        try assertHeader(chat, title: "yardmaster", yard: "south")
+        let said = try headerWords(of: chat)
+        XCTAssertTrue(said.contains("waiting on you"), "the crew member's state word is not in the header: \(said)")
+        XCTAssertFalse(said.contains("Crew"), "the place's name is the crew member's, not the list's: \(said)")
+        XCTAssertTrue(try crewDot(in: chat, style: .light), "the crew button has no dot for unread mail in another conversation")
+        let chatDark = try await renderScreenshot(
+            tabs(), scene: scene, size: phone, style: .dark, to: dir.appendingPathComponent("chat-iphone-dark.png")
         )
-        try await render(tabs(), scene: scene, size: pad, to: dir.appendingPathComponent("crew-ipad.png"))
+        try assertHeader(chatDark, title: "yardmaster", yard: "south")
+        XCTAssertTrue(try crewDot(in: chatDark, style: .dark))
+        try await render(tabs(), scene: scene, size: pad, to: dir.appendingPathComponent("chat-ipad.png"))
+        // At an accessibility size the word stands under the name, which never
+        // wraps, and the crew button keeps the end.
+        let chatLarge = try await render(
+            tabs().environment(\.dynamicTypeSize, .accessibility3),
+            scene: scene, size: phone, to: dir.appendingPathComponent("chat-ax-iphone.png")
+        )
+        let largeWords = try words(in: chatLarge)
+        XCTAssertTrue(largeWords.contains("waiting on you"), "the state word is lost at an accessibility size: \(largeWords)")
+
+        // The crew sheet, from the right (screen 10 of the design): headed
+        // Crew, the groups under it, and the notes and the yard's row on its
+        // foot, over Chat, which stays under the scrim.
+        nav.showCrew()
+        XCTAssertTrue(nav.crewShown)
+        XCTAssertFalse(nav.yardListShown)
+        let sheet = try await renderScreenshot(
+            tabs(), scene: scene, size: phone, style: .light, to: dir.appendingPathComponent("crew-sheet-iphone.png")
+        )
+        let listed = try words(in: sheet)
+        for name in ["Crew", "yardmaster", "signalman", "relief", "yard"] {
+            XCTAssertTrue(listed.contains(name), "\(name) is not in the crew sheet: \(listed)")
+        }
+        try await renderScreenshot(
+            tabs(), scene: scene, size: phone, style: .dark, to: dir.appendingPathComponent("crew-sheet-iphone-dark.png")
+        )
+        try await render(tabs(), scene: scene, size: pad, to: dir.appendingPathComponent("crew-sheet-ipad.png"))
+        // A row's tap makes it Chat's conversation and shuts the sheet.
+        inbox.open("signalman")
+        XCTAssertFalse(nav.crewShown)
+        XCTAssertEqual(inbox.state.chat?.route, ConversationRoute(yard: "", with: "signalman"))
+        XCTAssertEqual(records.kept.lastWith, ["": "signalman"])
+        let signalman = try await renderScreenshot(
+            tabs(), scene: scene, size: phone, style: .light, to: dir.appendingPathComponent("chat-signalman-iphone.png")
+        )
+        try assertHeader(signalman, title: "signalman", yard: "south")
+        // Their word is quiet: only a wait on the person is the accent's.
+        let signalmanWords = try headerWords(of: signalman)
+        XCTAssertTrue(signalmanWords.contains("not logged in"), "signalman's state word is not in the header: \(signalmanWords)")
+        // The yardmaster's mail is unread now, the dot's reason.
+        XCTAssertTrue(inbox.state.otherUnread)
+        XCTAssertTrue(try crewDot(in: signalman, style: .light))
+        // Nothing unread anywhere: the crew button has no dot, so the dot says
+        // something where it stands.
+        var quiet = loaded()
+        quiet.inbox.mail = quiet.inbox.mail.map { letter in
+            var read = letter
+            read.read = true
+            return read
+        }
+        quiet.notifications = Notifications()
+        home.up(quiet)
+        XCTAssertFalse(inbox.state.otherUnread)
+        let calm = try await renderScreenshot(
+            tabs(), scene: scene, size: phone, style: .light, to: dir.appendingPathComponent("chat-nothing-unread-iphone.png")
+        )
+        try assertHeader(calm, title: "signalman", yard: "south")
+        XCTAssertFalse(try crewDot(in: calm, style: .light), "a dot stands on the crew button with no unread mail anywhere")
+        home.up(loaded())
+        inbox.open("yardmaster")
         nav.place = .decide
         try assertHeader(
             await render(tabs(), scene: scene, size: phone, to: dir.appendingPathComponent("decide-iphone.png")),
@@ -154,36 +237,22 @@ final class TabsScreenshotTests: XCTestCase {
         XCTAssertEqual(line.card(for: BeadRoute(yard: "", bead: "yd-fence"))?.head, "yard · Elsewhere")
         try await render(tabs(), scene: scene, size: phone, to: dir.appendingPathComponent("bead-elsewhere-iphone.png"))
 
-        // The card's Ask: the crew place on the coordinator's
-        // conversation, its field started with the bead's id.
+        // The card's Ask: Chat on the coordinator's conversation, its field
+        // started with the bead's id.
         nav.linesPath = []
         line.openBead("yd-train")
         line.askCoordinator(about: "yd-train")
-        XCTAssertEqual(nav.place, .crew)
-        XCTAssertEqual(nav.crewPath, [ConversationRoute(yard: "", with: "yardmaster")])
-        // The screen's open starts the draft; the test makes it, as the
-        // pushed conversation below is opened, so nothing waits on the
-        // screen to appear.
+        XCTAssertEqual(nav.place, .chat)
+        XCTAssertEqual(records.kept.lastWith, ["": "yardmaster"])
+        XCTAssertEqual(inbox.state.chat?.route, ConversationRoute(yard: "", with: "yardmaster"))
+        // The screen's open starts the draft; the test makes it, so nothing
+        // waits on the screen to appear.
         conversation.open(yard: "", with: "yardmaster")
         XCTAssertEqual(conversation.state.draft, "yd-train ")
         try await render(tabs(), scene: scene, size: phone, to: dir.appendingPathComponent("ask-iphone.png"))
         conversation.draft("")
         conversation.leave()
-        nav.crewPath = []
         nav.linesPath = []
-        nav.place = .crew
-
-        nav.place = .crew
-        nav.openConversation(yard: "", with: "yardmaster")
-        conversation.open(yard: "", with: "yardmaster")
-        let convDeadline = ContinuousClock.now + .seconds(10)
-        while conversation.state.letters.count < 3, ContinuousClock.now <= convDeadline {
-            try await Task.sleep(for: .milliseconds(10))
-        }
-        XCTAssertEqual(conversation.state.letters.count, 3)
-        try await render(tabs(), scene: scene, size: phone, to: dir.appendingPathComponent("pushed-iphone.png"))
-        try await render(tabs(), scene: scene, size: pad, to: dir.appendingPathComponent("pushed-ipad.png"))
-        conversation.leave()
 
         // Pages, the fourth tab: the selected yard's pages are the root of
         // its own stack, with the other three tabs beside it.
@@ -266,13 +335,13 @@ final class TabsScreenshotTests: XCTestCase {
         records.select("")
 
         // A yard switched to takes the pages of the yard before away, from
-        // whichever tab the switch is made on: here Crew, with Pages shown
+        // whichever tab the switch is made on: here Chat, with Pages shown
         // for the yard before and shown no more.
-        nav.place = .crew
+        nav.place = .chat
         nav.openPage(yard: "", bead: "yd-report")
         try await renderScreenshot(
             tabs(), scene: scene, size: phone, style: .light,
-            to: dir.appendingPathComponent("crew-yard-switched-iphone.png")
+            to: dir.appendingPathComponent("chat-yard-switched-iphone.png")
         ) { _ in
             try await Task.sleep(for: .milliseconds(300))
             records.select("laptop")
@@ -300,7 +369,7 @@ final class TabsScreenshotTests: XCTestCase {
                 nav: nav, inbox: inbox, records: records, conversation: conversation, decisions: decisions,
                 decision: decision, line: line, pair: pair, signIn: signIn, notifier: notifier, links: links),
             scene: scene, size: phone, style: .light,
-            to: dir.appendingPathComponent("crew-page-address-iphone.png")
+            to: dir.appendingPathComponent("chat-page-address-iphone.png")
         ) { _ in
             try await Task.sleep(for: .milliseconds(300))
             XCTAssertTrue(links.show(PageHit(yard: "", id: "yd-plan", version: 2)))
@@ -320,7 +389,7 @@ final class TabsScreenshotTests: XCTestCase {
 
     @discardableResult
     private func render(_ view: some View, scene: UIWindowScene, size: CGSize, to file: URL) async throws -> UIImage {
-        let hosting = UIHostingController(rootView: AnyView(view))
+        let hosting = UIHostingController(rootView: AnyView(view.tint(ThemeColor.textAccent.color)))
         let window = UIWindow(windowScene: scene)
         window.frame = CGRect(origin: .zero, size: size)
         window.rootViewController = hosting
@@ -399,6 +468,47 @@ final class TabsScreenshotTests: XCTestCase {
         let band = CGRect(x: 0, y: 0, width: image.size.width * image.scale, height: 150 * image.scale)
         let top = try XCTUnwrap(image.cgImage?.cropping(to: band), "no header to read")
         return try words(in: UIImage(cgImage: top))
+    }
+
+    /// Whether the crew button's dot stands at the header's trailing end: a
+    /// few of the pixels there are the accent's, as the 8 point dot's are, and
+    /// none where mail is read.
+    private func crewDot(in image: UIImage, style: UIUserInterfaceStyle) throws -> Bool {
+        let bitmap = try XCTUnwrap(image.cgImage, "nothing drawn")
+        let scale = image.scale
+        let band = CGRect(
+            x: image.size.width * scale - 36 * scale, y: 0, width: 36 * scale, height: 150 * scale
+        )
+        let corner = try XCTUnwrap(bitmap.cropping(to: band), "no header to read")
+        let width = corner.width
+        let height = corner.height
+        var pixels = [UInt8](repeating: 0, count: width * height * 4)
+        let space = CGColorSpaceCreateDeviceRGB()
+        let drawn = pixels.withUnsafeMutableBytes { buffer -> Bool in
+            guard let context = CGContext(
+                data: buffer.baseAddress, width: width, height: height, bitsPerComponent: 8,
+                bytesPerRow: width * 4, space: space,
+                bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue
+            ) else { return false }
+            context.draw(corner, in: CGRect(x: 0, y: 0, width: width, height: height))
+            return true
+        }
+        XCTAssertTrue(drawn, "the header's corner has no bitmap")
+        // The accent as the scheme the render was made in has it.
+        let traits = UITraitCollection(userInterfaceStyle: style)
+        let accent = try XCTUnwrap(UIColor(named: ThemeColor.accent.rawValue), "no accent colour").resolvedColor(with: traits)
+        var red: CGFloat = 0, green: CGFloat = 0, blue: CGFloat = 0, alpha: CGFloat = 0
+        accent.getRed(&red, green: &green, blue: &blue, alpha: &alpha)
+        var near = 0
+        for offset in stride(from: 0, to: pixels.count, by: 4) {
+            let distance = abs(CGFloat(pixels[offset]) / 255 - red)
+                + abs(CGFloat(pixels[offset + 1]) / 255 - green)
+                + abs(CGFloat(pixels[offset + 2]) / 255 - blue)
+            if distance < 0.15 { near += 1 }
+        }
+        // A dot of 8 points drawn at the scale is 200 pixels or more, whatever
+        // its edge does; the header's own text is nowhere near the accent.
+        return near > 100
     }
 
     /// The header of a place says its name and the yard it shows, and no

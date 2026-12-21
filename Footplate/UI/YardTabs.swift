@@ -2,11 +2,12 @@ import SwiftUI
 import UIKit
 import UserNotifications
 
-// The four places as tabs (design 3.5): Crew, Decide with the waiting
+// The four places as tabs (design 3.5): Chat, Decide with the waiting
 // count as its badge, Lines and Pages, each a NavigationStack. The yard
 // drawer is one `SidePanel` over the tabs, bars and all, on the one flag the
 // burgers and a wake with no target set, with Forget's confirmation and
-// Rename's prompt after it; Pair another yard and Sign in are covers
+// Rename's prompt after it; the crew list is another from the trailing edge,
+// which Chat's crew button opens; Pair another yard and Sign in are covers
 // over the tabs; the notification permission is asked once the tabs
 // open.
 struct TabsView: View {
@@ -31,8 +32,8 @@ struct TabsView: View {
 
     var body: some View {
         TabView(selection: $nav.place) {
-            Tab("Crew", systemImage: "person.2", value: Place.crew) {
-                CrewScreen(model: inbox, nav: nav, conversation: conversation, line: line, notifier: notifier)
+            Tab("Chat", systemImage: "message", value: Place.chat) {
+                ChatScreen(inbox: inbox, nav: nav, conversation: conversation, line: line)
             }
             Tab("Decide", systemImage: "checkmark.circle", value: Place.decide) {
                 DecisionsScreen(inbox: inbox, model: decisions, decision: decision, nav: nav)
@@ -104,6 +105,13 @@ struct TabsView: View {
                         nav.providersShown = true
                     }
                 )
+            }
+        }
+        .overlay {
+            // A row's tap opens its conversation as Chat and shuts the sheet
+            // (`Nav.openConversation`).
+            SidePanel(edge: .trailing, isPresented: $nav.crewShown) {
+                CrewScreen(model: inbox, notifier: notifier)
             }
         }
         .sheet(isPresented: $nav.providersShown) {

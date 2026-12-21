@@ -31,7 +31,7 @@ final class InboxModelTests: XCTestCase {
         secret = MemoryShelf()
         plain = MemoryShelf()
         records = makeRecords()
-        nav = Nav()
+        nav = Nav(records: records)
         home = FakeFollowed()
         laptop = FakeFollowed()
         mailroom = Mailroom()
@@ -221,13 +221,17 @@ final class InboxModelTests: XCTestCase {
         home.up(loaded())
         let model = inbox()
         _ = await waitFor("the rows", state: { model.state }) { !$0.rows.isEmpty }
+        // A row's tap is Chat on that conversation, kept for the yard.
+        nav.place = .decide
+        nav.crewShown = true
         model.open("yardmaster")
-        XCTAssertEqual(nav.crewPath, [ConversationRoute(yard: "", with: "yardmaster")])
+        XCTAssertEqual(nav.place, .chat)
+        XCTAssertFalse(nav.crewShown, "the sheet shuts with the tap")
+        XCTAssertEqual(records.kept.lastWith, ["": "yardmaster"])
+        XCTAssertEqual(model.state.chat?.route, ConversationRoute(yard: "", with: "yardmaster"))
+        // Opening what is open changes nothing.
         model.open("yardmaster")
-        XCTAssertEqual(nav.crewPath.count, 1, "opening what is open pushes nothing more")
-        nav.crewPath.removeLast()
-        XCTAssertEqual(nav.crewPath, [])
-        model.open("yardmaster")
+        XCTAssertEqual(records.kept.lastWith, ["": "yardmaster"])
         let conversation = conversation()
         conversation.open(yard: "", with: "yardmaster")
         // Opening the conversation acknowledges what it shows.
@@ -247,6 +251,169 @@ final class InboxModelTests: XCTestCase {
             $0.rows.first { $0.name == "signalman" }?.unread == nil
         }
         conversation.leave()
+    }
+
+    /// Chat's root on a first visit is the yard's coordinator, which only a
+    /// yard that is read names; until then it awaits, and opens nothing.
+    func testChatAwaitsTheYardThenOpensOnItsCoordinator() async {
+        // No board yet: no conversation, the head says the yard is not read, and
+        // the notifier is told of none.
+        let model = inbox()
+        XCTAssertNil(model.state.chat)
+        XCTAssertNil(model.chat)
+        XCTAssertEqual(model.state.nothing, "Nothing from south yet")
+        XCTAssertFalse(model.state.otherUnread)
+
+        home.up(loaded())
+        let state = await waitFor("chat", state: { model.state }) { $0.chat != nil }
+        XCTAssertEqual(state.chat?.route, ConversationRoute(yard: "", with: "yardmaster"))
+        XCTAssertEqual(model.chat, ConversationRoute(yard: "", with: "yardmaster"))
+        // Nothing is kept for a visit that chose nothing: the next launch
+        // opens on whoever the yard names then.
+        XCTAssertEqual(records.kept.lastWith, [:])
+        XCTAssertNil(state.nothing)
+    }
+
+    /// The coordinator is the one the yard names, `yardmaster` for a yard that
+    /// names none.
+    func testChatsFirstVisitIsTheCoordinatorTheYardNames() async {
+        var yard = loaded()
+        yard.me.yardmaster = "mayor"
+        home.up(yard)
+        let model = inbox()
+        let state = await waitFor("chat", state: { model.state }) { $0.chat != nil }
+        XCTAssertEqual(state.chat?.route, ConversationRoute(yard: "", with: "mayor"))
+
+        var unnamed = loaded()
+        unnamed.me.yardmaster = ""
+        home.up(unnamed)
+        let again = await waitFor("chat", state: { model.state }) { $0.chat?.route.with == "yardmaster" }
+        XCTAssertEqual(again.chat?.route, ConversationRoute(yard: "", with: "yardmaster"))
+    }
+
+    /// What was opened last in a yard is what Chat opens on there, whatever the
+    /// coordinator is, and the header's word is that member's state.
+    func testChatOpensOnTheLastConversationKeptForTheYard() async {
+        home.up(loaded())
+        let model = inbox()
+        _ = await waitFor("the rows", state: { model.state }) { !$0.rows.isEmpty }
+        model.open("relief")
+        let state = model.state
+        XCTAssertEqual(state.chat?.route, ConversationRoute(yard: "", with: "relief"))
+        XCTAssertEqual(state.chat?.state, "idle")
+        XCTAssertEqual(state.chat?.waiting, false)
+        // The word is the member's own, as the list says it.
+        model.open("signalman")
+        XCTAssertEqual(model.state.chat?.state, "not logged in")
+        XCTAssertEqual(model.state.chat?.waiting, false)
+        // The yard's own row and a person's notes are conversations as well.
+        model.open(yardRow)
+        XCTAssertEqual(model.state.chat?.route, ConversationRoute(yard: "", with: yardRow))
+        XCTAssertNil(model.state.chat?.state, "no word for what is no crew member")
+        // A relaunch: new records over the same shelves, and a new model.
+        let again = inbox(records: makeRecords())
+        XCTAssertEqual(again.state.chat?.route, ConversationRoute(yard: "", with: yardRow))
+    }
+
+    /// The header says `waiting on you` of a crew member the yard waits on, in
+    /// the accent's place (`waiting`), and nothing of a letter's sender who is
+    /// no crew.
+    func testChatsHeaderSaysWhenTheMemberWaitsOnYou() async {
+        home.up(loaded())
+        let model = inbox()
+        let state = await waitFor("chat", state: { model.state }) { $0.chat != nil }
+        XCTAssertEqual(state.chat?.route.with, "yardmaster")
+        XCTAssertEqual(state.chat?.state, "waiting on you")
+        XCTAssertEqual(state.chat?.waiting, true)
+    }
+
+    /// Switching yards shows that yard's conversation: its own last one, even
+    /// before it is read, else its coordinator once it is, else it awaits.
+    func testSwitchingYardsShowsThatYardsConversation() async {
+        home.up(loaded())
+        records.rememberConversation(yard: "laptop", with: "relief")
+        let model = inbox()
+        let south = await waitFor("south's chat", state: { model.state }) { $0.chat != nil }
+        XCTAssertEqual(south.chat?.route, ConversationRoute(yard: "", with: "yardmaster"))
+
+        // laptop is not read, and its last conversation stands all the same.
+        model.select("laptop")
+        let there = model.state
+        XCTAssertEqual(there.head, "laptop · jo")
+        XCTAssertEqual(there.chat?.route, ConversationRoute(yard: "laptop", with: "relief"))
+        XCTAssertNil(there.chat?.state, "its crew is not read yet")
+        XCTAssertEqual(model.chat, ConversationRoute(yard: "laptop", with: "relief"))
+
+        // A yard none was opened in, not read, awaits.
+        records.forgetYard("laptop")
+        records.keepYard(PairedYard(name: "laptop", yard: "laptop", user: "jo", device: "pixel", token: "yardr-dev-laptop-1"))
+        records.select("laptop")
+        XCTAssertNil(inbox().state.chat)
+        XCTAssertNil(inbox().chat)
+
+        // Back where it is read.
+        model.select("")
+        XCTAssertEqual(model.state.chat?.route, ConversationRoute(yard: "", with: "yardmaster"))
+    }
+
+    /// The crew button's dot is mail unread in a conversation other than the
+    /// one Chat stands on (Android's `hasOtherUnread`), the yard's notices
+    /// among them.
+    func testTheCrewButtonsDotIsUnreadMailElsewhere() async {
+        home.up(loaded(unreadFromSignalman: true, notices: false))
+        let model = inbox()
+        // On the yardmaster, whose two letters are unread, signalman's is too.
+        let state = await waitFor("chat", state: { model.state }) { $0.chat != nil }
+        XCTAssertEqual(state.chat?.route.with, "yardmaster")
+        XCTAssertTrue(state.otherUnread, "signalman has an unread letter")
+
+        // Opened, yardmaster's are read; signalman's remain, so open them too.
+        let conversation = conversation()
+        conversation.open(yard: "", with: "yardmaster")
+        _ = await waitFor("yardmaster read", state: { model.state }) {
+            $0.rows.first { $0.name == "yardmaster" }?.unread == nil
+        }
+        XCTAssertTrue(model.state.otherUnread)
+        model.open("signalman")
+        conversation.open(yard: "", with: "signalman")
+        let read = await waitFor("all read", state: { model.state }) { $0.rows.allSatisfy { $0.unread == nil } }
+        XCTAssertFalse(read.otherUnread)
+        // The screen goes away, so that what comes is not acknowledged: the
+        // unread of the conversation Chat stands on is not elsewhere's.
+        conversation.leave()
+        home.event(event(170, "mail", "signalman", ["to": .string("jo"), "to_user": .bool(true), "text": .string("More.")]))
+        _ = await waitFor("signalman unread", state: { model.state }) {
+            $0.rows.first { $0.name == "signalman" }?.unread != nil
+        }
+        XCTAssertFalse(model.state.otherUnread)
+        home.event(event(171, "mail", "relief", ["to": .string("jo"), "to_user": .bool(true), "text": .string("Hi.")]))
+        let other = await waitFor("relief unread", state: { model.state }) { $0.otherUnread }
+        XCTAssertTrue(other.otherUnread)
+    }
+
+    /// Chat's root is replaced in place by the next conversation, and the
+    /// screen that goes away can go after its successor came: its leave closes
+    /// the conversation only if that one is still the one open, so the
+    /// successor stays on screen and goes on being acknowledged.
+    func testAScreenGoneLeavesOnlyItsOwnConversation() async {
+        home.up(loaded())
+        let model = inbox()
+        _ = await waitFor("the rows", state: { model.state }) { !$0.rows.isEmpty }
+        let conversation = conversation()
+        conversation.open(yard: "", with: "yardmaster")
+        _ = await waitAcks(home, 1)
+        // The next conversation opens first, the old screen goes after it.
+        conversation.open(yard: "", with: "signalman")
+        conversation.leave(yard: "", with: "yardmaster")
+        home.event(event(160, "mail", "signalman", ["to": .string("jo"), "to_user": .bool(true), "text": .string("One more.")]))
+        _ = await waitFor("signalman's letter acknowledged", state: { self.home.acks }) { $0.contains(160) }
+        // Its own screen going closes it: what comes after is not acknowledged.
+        conversation.leave(yard: "", with: "signalman")
+        home.event(event(161, "mail", "signalman", ["to": .string("jo"), "to_user": .bool(true), "text": .string("After.")]))
+        _ = await waitFor("signalman unread", state: { model.state }) {
+            $0.rows.first { $0.name == "signalman" }?.unread == "1 unread"
+        }
+        XCTAssertFalse(home.acks.contains(161))
     }
 
     func testAcknowledgementStopsShortOfAnUnreadLetterNotShown() async {
@@ -659,7 +826,10 @@ final class InboxModelTests: XCTestCase {
         XCTAssertEqual(selected.rows, [])
         XCTAssertEqual(selected.waiting, 0)
 
-        nav.crewPath = [ConversationRoute(yard: "laptop", with: "yardmaster")]
+        // Each yard keeps the conversation Chat last opened on in it, and the
+        // forgotten one's goes with it.
+        records.rememberConversation(yard: "laptop", with: "yardmaster")
+        records.rememberConversation(yard: "", with: "signalman")
         nav.decidePath = [DecisionRoute(yard: "", bead: "yd-map", ask: 7)]
         nav.linesPath = [
             .line(LineRoute(yard: "laptop", depot: "yard", flow: "default")),
@@ -667,7 +837,7 @@ final class InboxModelTests: XCTestCase {
         ]
         nav.pagesPath = [.page(PageRoute(yard: "laptop", bead: "yd-report"))]
         await model.forget()
-        XCTAssertEqual(nav.crewPath, [])
+        XCTAssertEqual(records.kept.lastWith, ["": "signalman"])
         XCTAssertEqual(nav.decidePath, [DecisionRoute(yard: "", bead: "yd-map", ask: 7)])
         XCTAssertEqual(nav.linesPath, [])
         XCTAssertEqual(nav.pagesPath, [])
@@ -1000,7 +1170,8 @@ final class InboxModelTests: XCTestCase {
         let sentence = removedWords(owner: "alice", yard: "lab")
         XCTAssertEqual(sentence, "alice removed your access to lab.")
         records.keepYard(PairedYard(name: "alice/lab", yard: "lab", user: "joe", device: "phone", token: fake.token(yardName: "alice/lab")))
-        nav.crewPath = [ConversationRoute(yard: "alice/lab", with: "yardmaster")]
+        records.rememberConversation(yard: "alice/lab", with: "yardmaster")
+        records.rememberConversation(yard: "", with: "signalman")
         nav.decidePath = [DecisionRoute(yard: "", bead: "yd-map", ask: 7)]
         let model = inbox()
         let requests = fake.requestCount
@@ -1012,7 +1183,7 @@ final class InboxModelTests: XCTestCase {
         XCTAssertEqual(records.kept.yards.map(\.name), ["laptop", ""])
         XCTAssertNil(secret.map["yard:alice/lab"])
         XCTAssertEqual(model.state.head, "laptop · jo")
-        XCTAssertEqual(nav.crewPath, [])
+        XCTAssertEqual(records.kept.lastWith, ["": "signalman"], "what was kept for the yard that left goes with it")
         XCTAssertEqual(nav.decidePath, [DecisionRoute(yard: "", bead: "yd-map", ask: 7)])
         XCTAssertEqual(fake.requestCount, requests)
         // With the one sentence, which the person puts away.

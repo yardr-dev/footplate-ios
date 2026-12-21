@@ -32,8 +32,11 @@ final class PagesModelTests: XCTestCase {
     /// and the pages of a yard left behind closed. The forget is in the
     /// inbox tests, the yard switch in the tabs'.
     func testThePagesStackIsSelectedOpenedFromAChipAndClosedByYard() {
-        let nav = Nav()
-        nav.crewPath = [ConversationRoute(yard: "laptop", with: "yardmaster")]
+        let records = Records(secret: MemoryShelf(), plain: MemoryShelf(), origin: "https://edge.example")
+        records.keepSession(account: "jo@example.com", handle: "jo", session: "ory_st_pages")
+        records.keepYard(PairedYard(name: "laptop", yard: "laptop", user: "jo", device: "pixel", token: "yardr-dev-laptop-1"))
+        let nav = Nav(records: records)
+        nav.openConversation(yard: "laptop", with: "yardmaster")
         nav.linesPath = [.bead(BeadRoute(yard: "laptop", bead: "yd-train"))]
         let report = PagesRoute.page(PageRoute(yard: "laptop", bead: "yd-report"))
         let plan = PagesRoute.page(PageRoute(yard: "laptop", bead: "yd-plan"))
@@ -49,11 +52,11 @@ final class PagesModelTests: XCTestCase {
         nav.openPage(yard: "laptop", bead: "yd-report")
         XCTAssertEqual(nav.pagesPath, [report])
 
-        // A chip in a conversation opens a page from the crew place: the
+        // A chip in a conversation opens a page from the Chat place: the
         // tab, with that page over its list and not over the page before.
-        // The conversation keeps its place for the way back, and the lines
+        // The conversation stays Chat's for the way back, and the lines
         // stack holds nothing of pages.
-        nav.place = .crew
+        nav.place = .chat
         nav.showPage(yard: "laptop", bead: "yd-plan")
         XCTAssertEqual(nav.place, .pages)
         XCTAssertEqual(nav.pagesPath, [plan])
@@ -66,7 +69,7 @@ final class PagesModelTests: XCTestCase {
         nav.openPage(yard: "laptop", bead: "yd-plan")
         XCTAssertEqual(nav.pagesPath, [second, plan])
         nav.showPage(yard: "laptop", bead: "yd-plan")
-        XCTAssertEqual(nav.crewPath, [ConversationRoute(yard: "laptop", with: "yardmaster")])
+        XCTAssertEqual(records.kept.lastWith, ["laptop": "yardmaster"])
         XCTAssertEqual(nav.linesPath, [.bead(BeadRoute(yard: "laptop", bead: "yd-train"))])
         XCTAssertEqual(plan.yard, "laptop")
 

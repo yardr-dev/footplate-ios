@@ -36,11 +36,11 @@ struct ConversationScrollTracking: Equatable {
     }
 }
 
-// One conversation (design 3.5), pushed onto the crew stack: the name
-// in the navigation bar with its state word; the letters oldest first
-// with the newest at the foot, the correspondent's the width of the
-// screen on no surface and the person's own in a bubble at the right,
-// each drawn by its Markdown (`MessageText`); its images under its
+// One conversation (design 3.5), the root of the Chat tab: the name and its
+// state word stand in the place's header (`ChatScreen`), over the tabs; the
+// letters oldest first with the newest at the foot, the correspondent's the
+// width of the screen on no surface and the person's own in a bubble at the
+// right, each drawn by its Markdown (`MessageText`); its images under its
 // text, opened full on tap, and its other files as rows, each with its size
 // and a Save that offers the file to the system's Files dialog
 // (footplate-ios-6frj); the composer, one box, holding the field
@@ -217,17 +217,6 @@ struct ConversationScreen: View {
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
         .foregroundStyle(ThemeColor.textPrimary.color)
         .background(ThemeColor.surfaceApp.color.ignoresSafeArea())
-        .navigationTitle(state.title)
-        .toolbar {
-            if let word = state.state {
-                ToolbarItem(placement: .topBarTrailing) {
-                    Text(word)
-                        .themeType(.meta)
-                        .foregroundStyle(state.waiting ? ThemeColor.textAccent.color : ThemeColor.textSecondary.color)
-                }
-            }
-        }
-        .toolbar(.hidden, for: .tabBar)
         .onAppear {
             model.open(yard: yard, with: with)
             // The model's draft is the field's: one kept across a leave,
@@ -239,7 +228,8 @@ struct ConversationScreen: View {
         }
         .onDisappear {
             saveTask?.cancel()
-            model.leave()
+            // Only its own conversation: Chat's next one may have opened.
+            model.leave(yard: yard, with: with)
         }
         .onChange(of: scenePhase) { _, phase in
             switch phase {

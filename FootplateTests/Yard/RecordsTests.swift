@@ -324,9 +324,105 @@ final class RecordsTests: XCTestCase {
         XCTAssertEqual(secret.map, [pushTokenKey: "apns-token-1"], "the session and the yard's token are gone, the push token is not")
         XCTAssertTrue(records.notificationsAsked)
         let recordKeys = plain.map.keys.filter {
-            $0 == "origin" || $0 == "account" || $0 == "account-handle" || $0 == "selected" || $0.hasPrefix("yard-meta:")
+            $0 == "origin" || $0 == "account" || $0 == "account-handle" || $0 == "selected"
+                || $0.hasPrefix("yard-meta:") || $0.hasPrefix("last-with:")
         }
         XCTAssertTrue(recordKeys.isEmpty, "\(plain.map)")
+    }
+
+    /// The last correspondent per yard (footplate-ios-ky81), the conversation
+    /// Chat opens on there: kept on the plain shelf with the yard's record,
+    /// read back after a restart, a name and no credential, and dropped with
+    /// the yard.
+    func testTheLastConversationOfEachYardIsKeptReadBackAndForgotten() {
+        let secret = MemoryShelf()
+        let plain = MemoryShelf()
+        let records = makeRecords(secret: secret, plain: plain)
+        records.keepSession(account: "mckean@example.com", handle: "mckean", session: "ory_st_secret")
+        records.keepYard(PairedYard(name: "laptop", yard: "laptop", user: "mckean", device: "pixel", token: "yardr-dev-laptop-1"))
+        records.keepYard(PairedYard(name: "", yard: "south", user: "mckean", device: "pixel", token: "yardr-dev-south-1"))
+        // None opened yet: none kept, and Chat opens on the coordinator.
+        XCTAssertEqual(records.kept.lastWith, [:])
+
+        records.rememberConversation(yard: "laptop", with: "signalman")
+        records.rememberConversation(yard: "", with: "yardmaster")
+        records.rememberConversation(yard: "laptop", with: "relief")
+        XCTAssertEqual(records.kept.lastWith, ["laptop": "relief", "": "yardmaster"])
+        // A name on the plain shelf, one key to a yard, never the secret shelf's.
+        XCTAssertEqual(plain.map["last-with:laptop"], "relief")
+        XCTAssertEqual(plain.map["last-with:"], "yardmaster")
+        XCTAssertFalse(secret.map.values.joined().contains("relief"), "\(secret.map)")
+
+        // The process again: the same shelves, new records.
+        let again = makeRecords(secret: secret, plain: plain)
+        XCTAssertEqual(again.kept.lastWith, ["laptop": "relief", "": "yardmaster"])
+
+        // The yard's own row (`yard`) and the person's notes are conversations
+        // as any other.
+        again.rememberConversation(yard: "laptop", with: "yard")
+        XCTAssertEqual(makeRecords(secret: secret, plain: plain).kept.lastWith["laptop"], "yard")
+
+        // Forgetting a yard drops what was kept for it, and no other's.
+        again.forgetYard("laptop")
+        XCTAssertEqual(again.kept.lastWith, ["": "yardmaster"])
+        XCTAssertNil(plain.map["last-with:laptop"])
+        XCTAssertEqual(makeRecords(secret: secret, plain: plain).kept.lastWith, ["": "yardmaster"])
+        // Paired again, the yard starts with none.
+        again.keepYard(PairedYard(name: "laptop", yard: "laptop", user: "mckean", device: "pixel", token: "yardr-dev-laptop-2"))
+        XCTAssertNil(again.kept.lastWith["laptop"])
+        // Forgetting everything leaves none.
+        again.forgetAll()
+        XCTAssertEqual(again.kept, Kept())
+        XCTAssertTrue(plain.map.keys.filter { $0.hasPrefix("last-with:") }.isEmpty, "\(plain.map)")
+    }
+
+    /// A record from before the field has none to read; a conversation kept
+    /// for a yard that is not paired is not honoured and goes; it publishes
+    /// nothing, as a rename does, and one that is kept again changes nothing.
+    func testAnOldRecordHasNoLastConversationAndAStrayOneIsNotKept() {
+        let secret = MemoryShelf()
+        let plain = MemoryShelf()
+        let records = makeRecords(secret: secret, plain: plain)
+        records.keepSession(account: "mckean@example.com", handle: "mckean", session: "ory_st_secret")
+        records.keepYard(PairedYard(name: "laptop", yard: "laptop", user: "mckean", device: "pixel", token: "yardr-dev-laptop-1"))
+        // The records as an earlier build left them: no last-with key at all.
+        XCTAssertTrue(plain.map.keys.filter { $0.hasPrefix("last-with:") }.isEmpty, "\(plain.map)")
+        let old = makeRecords(secret: secret, plain: plain)
+        XCTAssertEqual(old.kept.lastWith, [:])
+        XCTAssertEqual(old.kept.yards.map(\.name), ["laptop"])
+        XCTAssertEqual(old.kept.selected, "laptop")
+
+        let published = Published()
+        _ = records.observe { _ in published.count += 1 }
+        records.rememberConversation(yard: "laptop", with: "yardmaster")
+        records.rememberConversation(yard: "laptop", with: "yardmaster")
+        // A yard that is not paired keeps nothing.
+        records.rememberConversation(yard: "nowhere", with: "yardmaster")
+        XCTAssertEqual(records.kept.lastWith, ["laptop": "yardmaster"])
+        XCTAssertNil(plain.map["last-with:nowhere"])
+        XCTAssertEqual(published.count, 0, "the follower and the registration read nothing of it")
+
+        // A key left for a yard that is gone, or an empty one, is read as none
+        // and swept with the rest of what was set aside.
+        plain.write(put: ["last-with:ghost": "yardmaster", "last-with:laptop": ""])
+        let swept = makeRecords(secret: secret, plain: plain).kept
+        XCTAssertEqual(swept.lastWith, [:])
+        XCTAssertNil(plain.map["last-with:ghost"])
+        XCTAssertNil(plain.map["last-with:laptop"])
+    }
+
+    /// The conversation kept belongs to the edge's records: another edge's
+    /// are set aside whole, the last conversations with them.
+    func testALastConversationOfAnotherEdgeIsSetAside() {
+        let secret = MemoryShelf()
+        let plain = MemoryShelf()
+        let records = makeRecords(secret: secret, plain: plain)
+        records.keepSession(account: "mckean@example.com", handle: "mckean", session: "ory_st_secret")
+        records.keepYard(PairedYard(name: "laptop", yard: "laptop", user: "mckean", device: "pixel", token: "yardr-dev-laptop-1"))
+        records.rememberConversation(yard: "laptop", with: "signalman")
+        let kept = makeRecords(secret: secret, plain: plain, origin: "https://test.yardr.dev").kept
+        XCTAssertEqual(kept, Kept())
+        XCTAssertTrue(plain.map.isEmpty, "\(plain.map)")
     }
 
     func testAYardPairedAfterTheLastWasForgottenIsRegisteredWithoutALaunch() async throws {

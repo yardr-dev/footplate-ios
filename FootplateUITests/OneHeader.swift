@@ -4,6 +4,9 @@ import XCTest
 // burger that opens the yard drawer, the drawer's ways shut, and a place's
 // name, which stands in the header now that the root of a place has no
 // navigation bar (`navigationBars["Lines"]` finds a pushed view's bar only).
+// Chat's name is the crew member's, with their state word beside it, and the
+// crew button at the other end opens the crew sheet from the right, whose row
+// is the one way these tests open a conversation (footplate-ios-ky81).
 extension XCUIApplication {
     /// The burger, named for what it opens.
     var burger: XCUIElement { buttons["Yards"] }
@@ -17,9 +20,63 @@ extension XCUIApplication {
             .matching(NSPredicate(format: "label == %@", name)).firstMatch
     }
 
+    /// The header's name, whatever it says: Chat's is the crew member's.
+    var anyPlaceTitle: XCUIElement { descendants(matching: .any)["place-title"] }
+
+    /// The word beside Chat's name: the crew member's state.
+    var placeWord: XCUIElement { descendants(matching: .any)["place-word"] }
+
     /// The header's second line: the yard and the user, or the yard and the
     /// word of where the follow stands.
     var yardLine: XCUIElement { descendants(matching: .any)["yard-line"] }
+
+    /// Chat's crew button, named for what it opens; its value says when mail
+    /// is unread in another conversation.
+    var crewButton: XCUIElement { buttons["Crew"] }
+
+    /// The crew sheet's panel: the same side panel as the drawer's, which
+    /// never stands together with it.
+    var crewSheet: XCUIElement { descendants(matching: .any)["side-panel"] }
+
+    /// The crew sheet's row whose words begin with `name`.
+    func crewRow(_ name: String) -> XCUIElement {
+        crewSheet.buttons.matching(NSPredicate(format: "label BEGINSWITH %@", name)).firstMatch
+    }
+
+    /// Taps the crew button and waits for the sheet.
+    @MainActor
+    func openCrewSheet(file: StaticString = #filePath, line: UInt = #line) {
+        XCTAssertTrue(crewButton.waitForExistence(timeout: 10), "Chat's crew button", file: file, line: line)
+        crewButton.tap()
+        XCTAssertTrue(crewSheet.waitForExistence(timeout: 5), "the crew button opens the crew sheet", file: file, line: line)
+    }
+
+    /// Shuts the crew sheet by a swipe on the panel toward its edge, the right.
+    @MainActor
+    func closeCrewSheetBySwipe() {
+        crewSheet.swipeRight()
+    }
+
+    /// Shuts the crew sheet by a tap on the scrim: the strip the panel leaves,
+    /// its 85 per cent taken, at the left.
+    @MainActor
+    func closeCrewSheetByScrim() {
+        coordinate(withNormalizedOffset: CGVector(dx: 0.05, dy: 0.5)).tap()
+    }
+
+    /// Chat on the conversation with `name`: where it stands on it already
+    /// nothing is tapped (the demo opens on the yardmaster's), else the crew
+    /// sheet's row is, and the sheet shuts with it.
+    @MainActor
+    func openConversation(_ name: String, file: StaticString = #filePath, line: UInt = #line) {
+        if placeTitle(name).waitForExistence(timeout: 3) { return }
+        openCrewSheet(file: file, line: line)
+        let row = crewRow(name)
+        XCTAssertTrue(row.waitForExistence(timeout: 10), "\(name)'s row in the crew sheet", file: file, line: line)
+        row.tap()
+        XCTAssertTrue(eventually { !self.crewSheet.exists }, "a row's tap shuts the crew sheet", file: file, line: line)
+        XCTAssertTrue(placeTitle(name).waitForExistence(timeout: 10), "\(name) is Chat's conversation", file: file, line: line)
+    }
 
     /// Taps the burger and waits for the drawer.
     @MainActor

@@ -86,8 +86,13 @@ final class DemoTests: XCTestCase {
         let demo = try await openedDemo()
         defer { demo.close() }
 
-        // Crew: the head line, the rows and what waits.
+        // Chat and the crew sheet: the head line, the rows and what waits, and
+        // the conversation Chat opens on, the coordinator's, in the header's words.
         let crew = demo.inbox.state
+        XCTAssertEqual(crew.chat?.route, ConversationRoute(yard: "demo", with: "yardmaster"))
+        XCTAssertEqual(crew.chat?.state, "waiting on you")
+        XCTAssertEqual(crew.chat?.waiting, true)
+        XCTAssertTrue(crew.otherUnread, "the yard's notices are unread, in another conversation")
         XCTAssertEqual(crew.head, "demo · guest")
         XCTAssertTrue(crew.demo)
         XCTAssertNil(crew.word)
@@ -114,7 +119,7 @@ final class DemoTests: XCTestCase {
         XCTAssertEqual(crew.rows.first { $0.name == "yard" }?.unread, "1 unread")
         XCTAssertEqual(crew.waiting, 1)
         // No permission is asked for a yard that is not paired, and the
-        // Crew place says nothing of notifications being off.
+        // crew sheet says nothing of notifications being off.
         XCTAssertTrue(demo.records.notificationsAsked)
         try await until("the notifier is allowed") { !demo.notifier.muted }
 
@@ -331,7 +336,7 @@ final class DemoTests: XCTestCase {
         try await until("the demo yard is read") { first.inbox.state.rows.contains { $0.name == "yardmaster" } }
         // The app's own places are as they were.
         XCTAssertEqual(services.records.kept, Kept())
-        XCTAssertEqual(services.nav.place, .crew)
+        XCTAssertEqual(services.nav.place, .chat)
         XCTAssertFalse(services.nav.pairing)
         XCTAssertEqual(first.inbox.state.yards.map(\.title), ["demo"])
 

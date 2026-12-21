@@ -148,6 +148,11 @@ product code changes, and the demo transport opens no network connection.
 | `05-lines.png` | The demo's timetable line, with two flows, stages and beads moving through them. |
 | `06-yards.png` | The yard switch with the demo yard and its Pair a real yard button, over the Crew tab. |
 
+These files were made before the Pages tab, the one header and Chat, which has
+no Crew tab. `StoreShotsTests` now makes 03-crew as the crew sheet over Chat,
+04-conversation as Chat and 06-yards as the yard drawer over Chat; the files
+and this table are made again by hand in footplate-ios-y0xr.
+
 The class draws the real demo banner and tabs with the window draw of
 `DemoScreenshotTests`, which now lives in `FootplateTests/Demo/ScreenshotRender.swift`
 as `renderScreenshot` and has two parameters it did not have: the scale, and an
@@ -256,7 +261,7 @@ None of these is answered here.
 ## Notes for App Review
 
 Paste into App Review Information, Notes. Apple's page allows up to 4000 bytes,
-and this is 1,744. Leave Sign-in required unticked: the demo needs no account.
+and this is 1,914. Leave Sign-in required unticked: the demo needs no account.
 The contact name, email and phone are yours.
 
 ```
@@ -265,7 +270,7 @@ footplate is the phone app for yardr, which gets coding agents' changes reviewed
 To review it without a yard, use the demo. It needs no account, no sign-in and no pairing. On the first screen tap Try a demo. It opens a made-up yard under a banner that says so: a crew, a long thread with the yardmaster, a few issues and one question to answer. Nothing in the demo leaves the phone, and Pair a real yard in the banner leaves it.
 
 In the demo:
-- Crew lists who wrote last. Open the yardmaster to read a conversation (a list, code with a Copy button, issue ids that open their card) and to write back.
+- Chat opens on the yardmaster's conversation (a list, code with a Copy button, issue ids that open their card); write back in the field under it. The crew button at the top right lists who wrote last, and a tap on a name opens that conversation.
 - Decide holds one question with three options. Open it, choose an option and tap Pick, or tap Later or Decline.
 - Lines shows the yard's pipeline and the issues moving through it. Open an issue for its card.
 - Pages lists the page the yardmaster published in the demo. Open it to read it.

@@ -122,7 +122,7 @@ final class AppServices {
             await registrar?.unregister(yard: yard)
         }
         pairer.checkpoints = checkpoints
-        let nav = Nav()
+        let nav = Nav(records: records)
         self.nav = nav
         self.pairModel = PairModel(pairer: pairer, records: records, nav: nav)
         self.signInModel = SignInModel(pairer: pairer, records: records, nav: nav)
@@ -180,6 +180,9 @@ final class AppServices {
         )
         self.notifyDelegate = delegate
         UNUserNotificationCenter.current().delegate = delegate
+        // The first visit's coordinator arrives with the yard's board, and
+        // what Chat shows is the notifier's to know from then on.
+        _ = mailroom.observeBoards { [weak self] in self?.syncShown() }
         self.inboxModel.followers = { [weak self] in (self?.followers ?? [:]).mapValues { $0 as any Followed } }
         self.lineModel.followers = { [weak self] in (self?.followers ?? [:]).mapValues { $0 as any Followed } }
         self.pageLinks.followers = { [weak self] in (self?.followers ?? [:]).mapValues { $0 as any Followed } }
@@ -294,7 +297,7 @@ final class AppServices {
     /// What the screen shows, as far as a notification cares: what
     /// arrives on it is read where it stands.
     func syncShown() {
-        notifier.show(shownOf(place: nav.place, crewPath: nav.crewPath, decidePath: nav.decidePath, selected: records.kept.selected))
+        notifier.show(shownOf(place: nav.place, chat: inboxModel.chat, decidePath: nav.decidePath, selected: records.kept.selected))
     }
 
     var selectedFollower: Follower? {
@@ -400,7 +403,7 @@ private struct FootplateScene: View {
             }
         }
         .onChange(of: services.nav.place) { _, _ in services.syncShown() }
-        .onChange(of: services.nav.crewPath) { _, _ in services.syncShown() }
+        .onChange(of: services.records.kept.lastWith) { _, _ in services.syncShown() }
         .onChange(of: services.nav.decidePath) { _, _ in services.syncShown() }
         .onChange(of: services.records.kept.selected) { _, _ in services.syncShown() }
     }

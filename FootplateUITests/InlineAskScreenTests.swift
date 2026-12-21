@@ -19,9 +19,8 @@ final class InlineAskScreenTests: XCTestCase {
         XCTAssertTrue(demo.waitForExistence(timeout: 10), "run on a simulator with no yard paired")
         demo.tap()
 
-        let yardmaster = app.buttons.matching(NSPredicate(format: "label BEGINSWITH 'yardmaster'")).firstMatch
-        XCTAssertTrue(yardmaster.waitForExistence(timeout: 10))
-        yardmaster.tap()
+        // Chat opens on the yardmaster's conversation.
+        app.openConversation("yardmaster")
 
         let field = app.descendants(matching: .any)["conversation-field"]
         XCTAssertTrue(field.waitForExistence(timeout: 10))
@@ -47,7 +46,6 @@ final class InlineAskScreenTests: XCTestCase {
         XCTAssertFalse(pickButton.exists)
 
         // Navigating to Decide shows the same ask answered and no longer waiting.
-        app.navigationBars.buttons.element(boundBy: 0).tap()
         app.tabBars.buttons["Decide"].tap()
         XCTAssertTrue(app.staticTexts["answered: Land it today"].waitForExistence(timeout: 10))
         let waitingCard = app.buttons.matching(NSPredicate(format: "label CONTAINS 'Land the departures cache'")).firstMatch

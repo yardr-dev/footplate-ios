@@ -14,7 +14,7 @@ paired with. The protocol is yardr's `/user/*` API; the yard runs as it
 does. No code is shared with the other footplates: this one is Swift drawn
 with SwiftUI on the same protocol.
 
-Crew, Decide, Lines and Pages each open on one header: a burger at the left,
+Chat, Decide, Lines and Pages each open on one header: a burger at the left,
 the place's name beside it, and under the name one line, the yard and the
 user (`south · jo`). Where the yard is not up, the word of where its follow
 stands takes the user's place, in the accent; where signing in again or
@@ -30,6 +30,21 @@ row. Under the list, on its own surface, stands what is the selected yard's: on
 a device that is its operator's the Providers entry and the Shell cards
 switch, and on a member's one line, that Providers and Shell cards are the
 operator's.
+
+Chat, the first tab, is one conversation: the one the person last opened in
+the selected yard, kept for each yard on the phone, and the yard's coordinator
+on a first visit (the yardmaster, where the yard names none). Its header's name
+is the crew member's, with their state word beside it (`waiting on you`, in the
+accent), and at the right a crew button, dotted in the accent when mail is
+unread in another conversation. The crew button opens the crew list from the
+right, over the tabs as the drawer comes from the left, and only one of the
+two stands at a time: the groups (`This yard's crew`, `Linked yards`, `People`)
+under their heads, newest letter first, and on a foot the person's notes and
+the yard's row. A tap on a row makes that conversation Chat's and shuts the
+sheet, as does a notification's tap, a decision's Ask about this and a bead
+card's Ask. Switching yards in the drawer shows that yard's own conversation.
+Until a yard is read, and where none was opened in it, Chat says so and opens
+none.
 
 A person has one account, and a yard another person owns and made them a
 member of pairs beside their own, signed in as themselves: from a scanned
@@ -223,7 +238,7 @@ does not say it waits: its head reads `ask 3 · asked 2h`, and the line the
 card says (`No answer by 15:04: takes 2`, with the numbers of the picks alone)
 stands under it, over the question. The button opens the ask's card in
 Decide. Back from the card goes to
-the Decide list, and the conversation waits in Crew. A secret ask is marked as
+the Decide list, and the conversation waits in Chat. A secret ask is marked as
 one and shows no value. As on the desktop, a number two beads share, an ask
 already decided and one the yard does not list stay plain words. Nothing is
 answered in the conversation.
@@ -237,8 +252,8 @@ against its bead, then for security alone.
 Open `Footplate.xcodeproj` in Xcode 26.3 and run the shared `Footplate`
 scheme. The app supports iOS 18 and later on iPhone and iPad. It pairs
 with a yard by a scanned or typed code and signs in at the edge; after
-pairing it opens an empty crew place.
-The crew, decide, lines and pages places are built.
+pairing it opens Chat, which waits for the yard to be read.
+The chat, decide, lines and pages places are built.
 The project uses platform frameworks only and needs no generator or package
 installation. For a physical device, select your signing team in Xcode.
 
@@ -318,7 +333,7 @@ trap cleanup_edge EXIT
 
 `FootplateUITests/AAPairForHand` pairs the simulator with the stand-in
 before the class under test runs (XCTest runs classes alphabetically,
-so it goes first) and leaves the app on the Crew tab. A run goes:
+so it goes first) and leaves the app on the Chat tab. A run goes:
 
 ```sh
 xcodebuild test -project Footplate.xcodeproj -scheme Footplate \

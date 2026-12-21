@@ -5,8 +5,9 @@ import XCTest
 
 // Try a demo rendered in the simulator (the bead's screenshots): the Pair
 // screen a person with no yard sees, with the button, and the demo's tabs
-// under their banner with the data the yard makes up and its yard drawer, in
-// the system's dark and light, at phone and pad size. Hand-run for the bead note; the gate
+// under their banner with the data the yard makes up, Chat on the
+// coordinator's conversation with the crew sheet and the yard drawer over it,
+// in the system's dark and light, at phone and pad size. Hand-run for the bead note; the gate
 // runs it too, and it only asserts that each screen renders non-empty and
 // that the demo has data to draw. PNGs land in
 // `TEST_RUNNER_DEMO_SHOTS_DIR`, or the temporary directory's `demo-shots`
@@ -68,10 +69,29 @@ final class DemoScreenshotTests: XCTestCase {
             DemoTabs(demo: demo, onLeave: {})
         }
 
-        demo.nav.place = .crew
-        try await render(tabs(), scene: scene, size: phone, style: .dark, to: dir.appendingPathComponent("crew-iphone-dark.png"))
-        try await render(tabs(), scene: scene, size: phone, style: .light, to: dir.appendingPathComponent("crew-iphone-light.png"))
-        try await render(tabs(), scene: scene, size: pad, style: .dark, to: dir.appendingPathComponent("crew-ipad-dark.png"))
+        // Chat on a first visit is the coordinator's conversation, kept for
+        // no yard until one is opened, under the header with the crew
+        // member's state word and the crew button, whose dot says the yard's
+        // notices are unread. The crew sheet comes from the right over it.
+        demo.nav.place = .chat
+        let first = try XCTUnwrap(demo.inbox.state.chat)
+        XCTAssertEqual(first.route, ConversationRoute(yard: "demo", with: "yardmaster"))
+        XCTAssertEqual(first.state, "waiting on you")
+        XCTAssertTrue(demo.inbox.state.otherUnread)
+        XCTAssertEqual(demo.records.kept.lastWith, [:])
+        demo.conversation.open(yard: "demo", with: "yardmaster")
+        defer { demo.conversation.leave() }
+        while demo.conversation.state.letters.count < 30, ContinuousClock.now <= deadline {
+            try await Task.sleep(for: .milliseconds(10))
+        }
+        XCTAssertEqual(demo.conversation.state.letters.count, 30)
+        try await render(tabs(), scene: scene, size: phone, style: .dark, to: dir.appendingPathComponent("chat-iphone-dark.png"))
+        try await render(tabs(), scene: scene, size: phone, style: .light, to: dir.appendingPathComponent("chat-iphone-light.png"))
+        try await render(tabs(), scene: scene, size: pad, style: .dark, to: dir.appendingPathComponent("chat-ipad-dark.png"))
+        demo.nav.showCrew()
+        try await render(tabs(), scene: scene, size: phone, style: .dark, to: dir.appendingPathComponent("crew-sheet-iphone-dark.png"))
+        try await render(tabs(), scene: scene, size: phone, style: .light, to: dir.appendingPathComponent("crew-sheet-iphone-light.png"))
+        demo.nav.crewShown = false
         demo.nav.place = .decide
         try await render(tabs(), scene: scene, size: phone, style: .dark, to: dir.appendingPathComponent("decide-iphone-dark.png"))
         demo.nav.place = .lines
@@ -91,23 +111,17 @@ final class DemoScreenshotTests: XCTestCase {
         // above the header and the drawer.
         XCTAssertTrue(demo.inbox.state.demo)
         XCTAssertEqual(demo.inbox.state.yardsCount, "1 demo")
-        demo.nav.place = .crew
-        demo.nav.yardListShown = true
+        demo.nav.place = .chat
+        demo.nav.showYards()
         try await render(tabs(), scene: scene, size: phone, style: .dark, to: dir.appendingPathComponent("drawer-iphone-dark.png"))
         try await render(tabs(), scene: scene, size: phone, style: .light, to: dir.appendingPathComponent("drawer-iphone-light.png"))
         demo.nav.yardListShown = false
 
-        // The yardmaster's conversation, and the question's card.
-        demo.nav.place = .crew
-        demo.nav.openConversation(yard: "demo", with: "yardmaster")
-        demo.conversation.open(yard: "demo", with: "yardmaster")
-        defer { demo.conversation.leave() }
-        while demo.conversation.state.letters.count < 30, ContinuousClock.now <= deadline {
-            try await Task.sleep(for: .milliseconds(10))
-        }
-        XCTAssertEqual(demo.conversation.state.letters.count, 30)
-        try await render(tabs(), scene: scene, size: phone, style: .dark, to: dir.appendingPathComponent("conversation-iphone-dark.png"))
-        demo.nav.crewPath = []
+        // A row of the crew sheet is Chat on it, and the question's card.
+        demo.nav.openConversation(yard: "demo", with: "signalman")
+        XCTAssertEqual(demo.nav.place, .chat)
+        XCTAssertEqual(demo.records.kept.lastWith, ["demo": "signalman"])
+        XCTAssertEqual(demo.inbox.state.chat?.route, ConversationRoute(yard: "demo", with: "signalman"))
         demo.nav.place = .decide
         demo.nav.openDecision(yard: "demo", bead: "yd-4k2m", ask: 3)
         demo.decision.open(yard: "demo", bead: "yd-4k2m", ask: 3)

@@ -186,10 +186,11 @@ final class LineScreenTests: XCTestCase {
         card.lifetime = .keepAlways
         add(card)
 
-        // Ask yardmaster: the crew place on the yardmaster's conversation,
-        // the bead's id the first words of its field.
+        // Ask yardmaster: Chat on the yardmaster's conversation, the bead's
+        // id the first words of its field.
         ask.tap()
-        XCTAssertTrue(app.navigationBars["yardmaster"].waitForExistence(timeout: 5))
+        XCTAssertTrue(app.placeTitle("yardmaster").waitForExistence(timeout: 5))
+        XCTAssertTrue(app.tabBars.buttons["Chat"].isSelected)
         let field = app.descendants(matching: .any)["conversation-field"]
         XCTAssertTrue(field.waitForExistence(timeout: 5))
         XCTAssertTrue(waitFor { ((field.value as? String) ?? "").hasPrefix("\(bead) ") })
@@ -198,9 +199,7 @@ final class LineScreenTests: XCTestCase {
         asked.lifetime = .keepAlways
         add(asked)
 
-        // The back returns to the crew rows; the Lines tab still holds the
-        // card it left.
-        app.navigationBars.buttons.element(boundBy: 0).tap()
+        // The Lines tab still holds the card it left.
         app.tabBars.buttons["Lines"].tap()
         XCTAssertTrue(app.navigationBars[bead].waitForExistence(timeout: 5))
 

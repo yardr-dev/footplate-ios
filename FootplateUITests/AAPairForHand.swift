@@ -4,7 +4,7 @@ import XCTest
 // test runs: XCTest runs classes alphabetically, so this one goes
 // first. Run by hand, outside .yardr/test, against an app built with
 // EDGE_URL=http://localhost:<stand-in's port> (README: the by-hand
-// UI tests). It leaves the app paired on the Crew tab; where the
+// UI tests). It leaves the app paired on the Chat tab; where the
 // simulator is paired already it asserts that and pairs nothing.
 // Either way it answers the notifications prompt when it is up, so
 // the class under test finds the tabs clear.
@@ -14,13 +14,13 @@ final class AAPairForHand: XCTestCase {
         continueAfterFailure = false
         let app = XCUIApplication()
         app.launch()
-        if !app.tabBars.buttons["Crew"].waitForExistence(timeout: 10) {
+        if !app.tabBars.buttons["Chat"].waitForExistence(timeout: 10) {
             pair(app)
         }
         answerNotificationsPrompt(app)
-        XCTAssertTrue(app.tabBars.buttons["Crew"].exists)
+        XCTAssertTrue(app.tabBars.buttons["Chat"].exists)
         let shot = XCTAttachment(screenshot: app.screenshot())
-        shot.name = "Paired crew"
+        shot.name = "Paired chat"
         shot.lifetime = .keepAlways
         add(shot)
     }
@@ -49,7 +49,7 @@ final class AAPairForHand: XCTestCase {
         password.typeText("stand-in")
         app.buttons["Sign in"].tap()
         // The pairing goes on by itself once the session is kept.
-        XCTAssertTrue(app.tabBars.buttons["Crew"].waitForExistence(timeout: 30))
+        XCTAssertTrue(app.tabBars.buttons["Chat"].waitForExistence(timeout: 30))
     }
 
     /// The in-app prompt first, then the system's where the simulator

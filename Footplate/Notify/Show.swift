@@ -43,7 +43,6 @@ func applyNotifyTap(yard: String, target: Target, records: Records, nav: Nav) {
     records.select(yard)
     switch target {
     case .conversation(let with):
-        nav.place = .crew
         nav.openConversation(yard: yard, with: with)
     case .decision(let bead, let ask):
         nav.showDecision(yard: yard, bead: bead, ask: ask)

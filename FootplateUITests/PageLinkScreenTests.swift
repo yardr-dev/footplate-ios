@@ -29,9 +29,8 @@ final class PageLinkScreenTests: XCTestCase {
         XCTAssertTrue(demo.waitForExistence(timeout: 10), "run on a simulator with no yard paired")
         demo.tap()
 
-        let yardmaster = app.buttons.matching(NSPredicate(format: "label BEGINSWITH 'yardmaster'")).firstMatch
-        XCTAssertTrue(yardmaster.waitForExistence(timeout: 10))
-        yardmaster.tap()
+        // Chat opens on the yardmaster's conversation.
+        app.openConversation("yardmaster")
         let field = app.descendants(matching: .any)["conversation-field"]
         XCTAssertTrue(field.waitForExistence(timeout: 10))
 
@@ -51,11 +50,11 @@ final class PageLinkScreenTests: XCTestCase {
             XCTAssertTrue(waitFor { !app.tabBars.firstMatch.exists }, "inside a page the tab bar is hidden")
             shoot(app, "page-\(word)")
 
-            // Back is the Pages list, on the Pages tab; the conversation stays on Crew.
+            // Back is the Pages list, on the Pages tab; the conversation stays Chat's.
             title.buttons.element(boundBy: 0).tap()
             XCTAssertTrue(app.placeTitle("Pages").waitForExistence(timeout: 5))
             XCTAssertTrue(app.tabBars.buttons["Pages"].isSelected)
-            app.tabBars.buttons["Crew"].tap()
+            app.tabBars.buttons["Chat"].tap()
             XCTAssertTrue(field.waitForExistence(timeout: 5), "the conversation stands where it was")
         }
     }

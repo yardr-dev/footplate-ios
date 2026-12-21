@@ -51,12 +51,13 @@ enum ScreenShown: Equatable, Sendable {
     case elsewhere
 }
 
-/// What the tabs show over the yard named `selected`: a pushed
-/// conversation or decision, the decide place's list of the selected
-/// yard's asks, or anything else. The pushed route names its own yard,
-/// since a tap may have opened another yard's row.
-func shownOf(place: Place, crewPath: [ConversationRoute], decidePath: [DecisionRoute], selected: String?) -> ScreenShown {
-    if place == .crew, let route = crewPath.last {
+/// What the tabs show over the yard named `selected`: Chat's conversation, a
+/// pushed decision, the decide place's list of the selected yard's asks, or
+/// anything else. `chat` is the conversation Chat stands on, nil while the
+/// yard is not read and none was opened; it names its own yard, which is the
+/// selected one's, a tap having selected it.
+func shownOf(place: Place, chat: ConversationRoute?, decidePath: [DecisionRoute], selected: String?) -> ScreenShown {
+    if place == .chat, let route = chat {
         return .conversation(yard: route.yard, with: route.with)
     }
     if place == .decide, let route = decidePath.last {

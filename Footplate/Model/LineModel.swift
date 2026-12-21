@@ -616,13 +616,12 @@ final class LineModel {
         return url
     }
 
-    /// The card's Ask: the coordinator's conversation is pushed onto the
-    /// crew stack, its draft starting with the bead's id.
+    /// The card's Ask: Chat opens on the coordinator's conversation, its draft
+    /// starting with the bead's id.
     func askCoordinator(about bead: String) {
         guard let yard = openedYard else { return }
         let coordinator = coordinatorName(for: yard)
         conversation.askAbout(yard: yard, bead: bead, with: coordinator)
-        nav.place = .crew
         nav.openConversation(yard: yard, with: coordinator)
     }
 

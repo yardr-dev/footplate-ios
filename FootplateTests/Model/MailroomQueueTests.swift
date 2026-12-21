@@ -185,7 +185,7 @@ final class MailroomQueueTests: XCTestCase {
         room.setFollowers(["north": north, "south": south, "late": late])
         north.up(loaded(asks: OpenQueue(open: [Self.links])))
         south.up(loaded(asks: OpenQueue(open: [Self.map])))
-        let nav = Nav(place: .crew)
+        let nav = Nav(place: .chat)
         let list = DecisionsModel(records: records, mailroom: room, nav: nav)
 
         // Not while another place is in front.
@@ -233,7 +233,7 @@ final class MailroomQueueTests: XCTestCase {
 
         // A reload with Decide elsewhere is no key at all: nothing is
         // read until the place is back in front, and then once.
-        nav.place = .crew
+        nav.place = .chat
         north.up(loaded(head: 170, asks: OpenQueue(open: [Self.links])))
         XCTAssertNil(list.reading)
         await list.read()

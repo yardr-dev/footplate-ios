@@ -27,15 +27,17 @@ final class YardDrawerTests: XCTestCase {
         // Each place reads its own name beside the burger, with the yard line
         // under it, and shuts the drawer another way. The first visit of each
         // taps the burger straight after the tab change.
-        let ways: [(place: String, close: @MainActor (XCUIApplication) -> Void, said: String)] = [
-            ("Crew", { $0.closeDrawerByScrim() }, "a tap on the scrim"),
-            ("Decide", { $0.closeDrawerBySwipe() }, "a swipe toward the edge"),
-            ("Lines", { $0.closeDrawerBySwipe() }, "a swipe toward the edge"),
-            ("Pages", { $0.closeDrawerByScrim() }, "a tap on the scrim"),
+        // Chat's name is the crew member it stands on, so it is read as any.
+        let ways: [(place: String, title: String?, close: @MainActor (XCUIApplication) -> Void, said: String)] = [
+            ("Chat", nil, { $0.closeDrawerByScrim() }, "a tap on the scrim"),
+            ("Decide", "Decide", { $0.closeDrawerBySwipe() }, "a swipe toward the edge"),
+            ("Lines", "Lines", { $0.closeDrawerBySwipe() }, "a swipe toward the edge"),
+            ("Pages", "Pages", { $0.closeDrawerByScrim() }, "a tap on the scrim"),
         ]
         for way in ways {
             app.tabBars.buttons[way.place].tap()
-            XCTAssertTrue(app.placeTitle(way.place).waitForExistence(timeout: 10), "\(way.place) reads its name in the header")
+            let title = way.title.map { app.placeTitle($0) } ?? app.anyPlaceTitle
+            XCTAssertTrue(title.waitForExistence(timeout: 10), "\(way.place) reads its name in the header")
             XCTAssertTrue(app.yardLine.waitForExistence(timeout: 10), "the yard line stands under the name")
             XCTAssertTrue(app.yardLine.label.hasPrefix("south"), "the line names the yard: \(app.yardLine.label)")
             app.openDrawer()
@@ -44,18 +46,18 @@ final class YardDrawerTests: XCTestCase {
             XCTAssertTrue(app.buttons["Pair another yard"].exists)
             way.close(app)
             XCTAssertTrue(app.eventually { !app.drawer.exists }, "\(way.said) shuts the drawer in \(way.place)")
-            XCTAssertTrue(app.placeTitle(way.place).exists, "the place stands where it was")
+            XCTAssertTrue(title.exists, "the place stands where it was")
         }
 
         // Nothing opens it from the screen's edge: a drag from the left edge
         // across the screen leaves the place as it was.
-        app.tabBars.buttons["Crew"].tap()
-        XCTAssertTrue(app.placeTitle("Crew").waitForExistence(timeout: 10))
+        app.tabBars.buttons["Chat"].tap()
+        XCTAssertTrue(app.anyPlaceTitle.waitForExistence(timeout: 10))
         let edge = app.coordinate(withNormalizedOffset: CGVector(dx: 0.0, dy: 0.5))
         let middle = app.coordinate(withNormalizedOffset: CGVector(dx: 0.6, dy: 0.5))
         edge.press(forDuration: 0.05, thenDragTo: middle)
         XCTAssertFalse(app.eventually { app.drawer.exists }, "an edge swipe does not open the drawer")
-        XCTAssertTrue(app.placeTitle("Crew").exists)
+        XCTAssertTrue(app.anyPlaceTitle.exists)
     }
 
     @MainActor
@@ -108,7 +110,7 @@ final class YardDrawerTests: XCTestCase {
         attach(app, "Forget asks")
         alert.buttons["Keep"].tap()
         XCTAssertTrue(app.eventually { !alert.exists })
-        XCTAssertTrue(app.tabBars.buttons["Crew"].exists)
+        XCTAssertTrue(app.tabBars.buttons["Chat"].exists)
     }
 
     @MainActor
@@ -132,7 +134,7 @@ final class YardDrawerTests: XCTestCase {
         XCTAssertTrue(app.eventually { !app.drawer.exists }, "the drawer shuts under the cover")
         attach(app, "Pair another yard")
         app.buttons["Back"].tap()
-        XCTAssertTrue(app.placeTitle("Crew").waitForExistence(timeout: 10))
+        XCTAssertTrue(app.anyPlaceTitle.waitForExistence(timeout: 10))
 
         // Another account's yard, typed as the Pair screen takes it.
         app.openDrawer()
@@ -199,14 +201,14 @@ final class YardDrawerTests: XCTestCase {
         app.closeDrawerBySwipe()
     }
 
-    /// The app on a paired simulator, in Crew.
+    /// The app on a paired simulator, in Chat.
     @MainActor
     private func launched() -> XCUIApplication {
         continueAfterFailure = false
         let app = XCUIApplication()
         app.launch()
-        XCTAssertTrue(app.tabBars.buttons["Crew"].waitForExistence(timeout: 10), "pair the simulator with a yard first")
-        app.tabBars.buttons["Crew"].tap()
+        XCTAssertTrue(app.tabBars.buttons["Chat"].waitForExistence(timeout: 10), "pair the simulator with a yard first")
+        app.tabBars.buttons["Chat"].tap()
         return app
     }
 
@@ -242,7 +244,7 @@ final class YardDrawerTests: XCTestCase {
         XCTAssertTrue(alert.waitForExistence(timeout: 5))
         alert.buttons["Forget"].tap()
         XCTAssertTrue(app.eventually { !alert.exists })
-        XCTAssertTrue(app.tabBars.buttons["Crew"].waitForExistence(timeout: 10))
+        XCTAssertTrue(app.tabBars.buttons["Chat"].waitForExistence(timeout: 10))
     }
 
     @MainActor

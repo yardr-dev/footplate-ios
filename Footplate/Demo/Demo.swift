@@ -64,7 +64,7 @@ final class Demo {
         records.noteNotificationsAsked()
         self.records = records
 
-        let nav = Nav()
+        let nav = Nav(records: records)
         self.nav = nav
         let pairer = Pairer(edge: edge, records: records)
         let mailroom = Mailroom()

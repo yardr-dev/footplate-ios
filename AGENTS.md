@@ -58,11 +58,29 @@ Under `Footplate/`:
   `DecisionModel`, `LineModel`), the inbox board (`Board`) and the
   boards' keeping (`Mailroom`, which reads each yard's queue open-only,
   and whole only where the Decide place shows the decided history).
-  The Crew place draws `Board.sections` (`CrewSections`): this yard's crew,
+  The crew sheet draws `Board.sections` (`CrewSections`): this yard's crew,
   linked yards' parties and this yard's people each under a head, newest
   letter first, and under the list, on a foot, the person's notes and the
   yard's row. A linked yard's party has a row only once a letter names it:
   the phone reads no `Peers`.
+  The first tab is Chat (`Place.chat`), whose root is one conversation, the
+  last one opened in the selected yard (`Kept.lastWith`, kept per yard on the
+  plain shelf by `Records.rememberConversation`, which publishes nothing, and
+  dropped with the yard), else the yard's coordinator once its board is read
+  (`InboxModel.chatRoute`, Android's `Kept.chat`; a first visit keeps nothing,
+  so a launch asks the yard again), else none, when `InboxState.nothing` says
+  the yard is not read. `InboxState.chat` (`ChatHead`) is the route with the
+  crew member's state word and whether it is `waiting on you` for the header,
+  and `InboxState.otherUnread` is the crew button's dot (`hasOtherUnread`:
+  unread in any row but Chat's). `Nav.openConversation(yard:with:)` is the one
+  way a conversation is opened: from a row of the crew sheet
+  (`InboxModel.open`), a notification's or wake's tap, a decision's Ask about
+  this or a bead card's Ask. It selects the yard, keeps the conversation as
+  Chat's, selects the Chat tab and shuts both panels (`yardListShown`,
+  `crewShown`, of which `showYards` and `showCrew` open one and shut the other);
+  Chat has no path to push onto. `shownOf` takes `InboxModel.chat` for the
+  conversation on screen, and `AppServices` tells the notifier again when the
+  kept one or a board changes.
   An open ask whose `default` the yard sends is no wait
   (`OpenAsk.waitsOnPerson`): a count, a badge, a state word or a
   notification that calls the person reads `Board.waitingAsks`, never
@@ -135,18 +153,23 @@ Under `Footplate/`:
   `ConversationModel` also holds the composer's dictation: the microphone's
   gate, a recording's state machine and the words it writes into the draft,
   over the `Speech/` seam.
-- `UI/`: SwiftUI screens (Pair, Sign in, Crew, Decide, Decision and its
+- `UI/`: SwiftUI screens (Pair, Sign in, Chat (`ChatScreen`: the first tab's
+  root, the conversation under the header with the crew member's state word
+  and the crew button, `CrewButton`, which has the accent's dot for unread
+  mail elsewhere), Crew (`CrewScreen`: the crew list, the body of the crew
+  sheet, over its own head), Decide, Decision and its
   About and Activity sheets (`DecisionSheets`),
   Conversation, and the Lines place's Lines, Route map, Bead card and
   Media, the grid of a bead's note pictures with its full-size pager),
   the tabs (`YardTabs`, and `DemoTabs` with the demo's banner) and the
   chrome the places share: `YardPlace` stands the one header (`PlaceHeader`,
-  with the `BurgerShape` burger) over each place's root and hides that root's
-  navigation bar, since a system bar cannot hold the title over the yard line
-  (a view pushed on a place keeps its own bar and back button);
+  with the `BurgerShape` burger, a word beside the title and icon buttons at
+  the end where a place has them: Chat's) over each place's root and hides
+  that root's navigation bar, since a system bar cannot hold the title over
+  the yard line (a view pushed on a place keeps its own bar and back button);
   `SidePanel`, one overlay over the tabs that takes the edge it comes from
-  (leading for the yard drawer, trailing for the crew sheet when Crew becomes
-  Chat), at 85 per cent of the width and at most 360 points over a scrim, which
+  (leading for the yard drawer, trailing for the crew sheet Chat's crew button
+  opens, `CrewScreen`), at 85 per cent of the width and at most 360 points over a scrim, which
   a scrim tap, Back (Escape or the accessibility escape) or a swipe toward its
   edge shuts and nothing opens from the screen's edge, where the system's back
   is; and `YardSwitchView`, the yard drawer `YardTabs` puts in it (the file
@@ -202,8 +225,9 @@ Under `Footplate/`:
   hand in a simulator (`FootplateUITests/DictationScreenTests`, on a fresh
   install: a simulator's microphone is the Mac's, which may have none), and
   its words checked on an iPhone.
-- `Yard/`: the account and per-yard records in the Keychain, the QR
-  read, and the pairer (sign-in, pairing, forgetting).
+- `Yard/`: the account and per-yard records in the Keychain, and on the plain
+  shelf the yard's name for itself and the last conversation opened there,
+  the QR read, and the pairer (sign-in, pairing, forgetting).
 - `Demo/`: the demo yard behind Try a demo on the Pair screen, for a
   person with no yard (and for App Review): `DemoYard` is a made-up
   yard's state and writes (its Shell cards switch, which takes an on only with

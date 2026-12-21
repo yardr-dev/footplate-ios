@@ -1,66 +1,49 @@
 import SwiftUI
 
-// The crew place (design 3.5): the inbox's rows in the groups the desktop's
-// chat list has them, each under its head, newest letter first with unread
-// as words, in the place's own stack; the person's notes and the yard's row
-// stand under the list on a foot of their own. Tapping a row pushes its
-// conversation.
+// The crew sheet (the one-header design, 3.4), which `SidePanel` carries from
+// the trailing edge over Chat: the inbox's rows in the groups the desktop's
+// chat list has them, each under its head, newest letter first with unread as
+// words; the person's notes and the yard's row stand under the list on a foot
+// of their own. Tapping a row opens its conversation as Chat, and the sheet
+// shuts with it (`InboxModel.open`). It was the Crew tab's root before Chat.
 struct CrewScreen: View {
     @Bindable var model: InboxModel
-    @Bindable var nav: Nav
-    @Bindable var conversation: ConversationModel
-    @Bindable var line: LineModel
     @Bindable var notifier: Notifier
 
     var body: some View {
-        NavigationStack(path: $nav.crewPath) {
-            VStack(spacing: 0) {
-                if notifier.muted {
-                    Text("notifications off")
-                        .themeType(.meta)
-                        .foregroundStyle(ThemeColor.textSecondary.color)
-                        .frame(maxWidth: .infinity, alignment: .leading)
-                        .padding(.horizontal, 20)
-                        .padding(.vertical, 4)
-                }
-                content(model.state)
+        VStack(spacing: 0) {
+            head
+            if notifier.muted {
+                Text("notifications off")
+                    .themeType(.meta)
+                    .foregroundStyle(ThemeColor.textSecondary.color)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .padding(.horizontal, 20)
+                    .padding(.vertical, 4)
             }
-            .yardPlace(inbox: model, nav: nav, title: "Crew")
-            // The list's ground, under the heads and the gaps between the
-            // groups too, as the other screens have it: the foot is the side
-            // ground, one step below it.
-            .background(ThemeColor.surfaceApp.color.ignoresSafeArea())
-            .navigationDestination(for: ConversationRoute.self) { route in
-                // A chip tapped: the yard's line is read, the bead's
-                // card is read for the sheet, and the sheet opens
-                // over the conversation, leaving the tab alone.
-                ConversationScreen(model: conversation, line: line, yard: route.yard, with: route.with, openBead: { id in
-                    line.open(yard: route.yard)
-                    line.peekBead(id)
-                    conversation.openBead(id)
-                }, openAsk: { bead, ask in
-                    // A preview's Open card: the card is Decide's, opened
-                    // as a notification's tap opens it.
-                    nav.showDecision(yard: route.yard, bead: bead, ask: ask)
-                }, openOnLine: { bead in
-                    // The sheet's Open on the line: what a chip's tap
-                    // did before the sheet.
-                    conversation.closeBeadSheet()
-                    line.openBead(bead.bead)
-                    nav.place = .lines
-                }, openPage: { page in
-                    // A chip for a page: the page is the Pages place's, and
-                    // the sheet shuts for it as it does for an ask.
-                    conversation.closeBeadSheet()
-                    nav.showPage(yard: page.yard, bead: page.bead)
-                }, beadSheetDismissed: {
-                    // The sheet's line observer has no LinesScreen to
-                    // leave after a swipe down. The button handoff has
-                    // already selected Lines, whose screen owns it. A
-                    // page's handoff selects Pages, which has none.
-                    if nav.place != .lines { line.leave() }
-                })
-            }
+            content(model.state)
+        }
+        // The list's ground, under the heads and the gaps between the
+        // groups too, as the other screens have it: the foot is the side
+        // ground, one step below it.
+        .background(ThemeColor.surfaceApp.color.ignoresSafeArea())
+    }
+
+    /// `Crew` in the section role over a hairline, as the yard drawer's head
+    /// stands.
+    private var head: some View {
+        VStack(spacing: 0) {
+            Text("Crew")
+                .themeType(.section)
+                .foregroundStyle(ThemeColor.textPrimary.color)
+                .accessibilityAddTraits(.isHeader)
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .padding(.horizontal, 20)
+                .padding(.top, 14)
+                .padding(.bottom, 8)
+            Rectangle()
+                .fill(ThemeColor.borderSubtle.color)
+                .frame(height: 1)
         }
     }
 
@@ -136,7 +119,9 @@ struct CrewScreen: View {
                     .padding(.horizontal, 20)
             }
         }
-        .background(ThemeColor.surfaceSunken.color)
+        // Under the home indicator too: the sheet is over the tabs, bars and
+        // all, as the drawer is.
+        .background(ThemeColor.surfaceSunken.color.ignoresSafeArea(edges: .bottom))
     }
 
     private func inboxButton(_ row: Row) -> some View {

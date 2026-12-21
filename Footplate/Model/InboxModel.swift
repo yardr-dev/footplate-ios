@@ -1,13 +1,13 @@
 import Foundation
 
-// The crew place's model (design 3.5, after Android's
-// model/InboxModel.kt): the head line with the selected yard's
-// follow, the selected yard's rows from its `Board`, and the yard
-// drawer's rows, each with its waiting count or its follow's word,
-// with Pair another yard, Rename this yard and Forget this yard, and
-// on its foot, for a device that is the yard's operator's, the Providers
-// entry and the Shell cards row (yardr-dstz). The selection is the records',
-// so the app opens on it.
+// The inbox's model (design 3.5, after Android's model/InboxModel.kt): the
+// head line with the selected yard's follow, the selected yard's rows from its
+// `Board` (the crew sheet's list), the conversation Chat stands on and what its
+// header says of it, and the yard drawer's rows, each with its waiting count or
+// its follow's word, with Pair another yard, Rename this yard and Forget this
+// yard, and on its foot, for a device that is the yard's operator's, the
+// Providers entry and the Shell cards row (yardr-dstz). The selection is the
+// records', so the app opens on it.
 
 /// What tapping the head line's word does, where it does anything.
 enum HeadAction: Equatable, Sendable {
@@ -75,6 +75,17 @@ func shellCardsWords(_ error: ApiError) -> String {
     error.isNoSuchMethod("SetSwitch") ? shellCardsTooOld : words(error)
 }
 
+/// What Chat's header says of the conversation it stands on.
+struct ChatHead: Equatable, Sendable {
+    /// Whom it is with, in which yard.
+    var route: ConversationRoute
+    /// A crew member's state word, in meta beside the name; nil for anyone who
+    /// is no crew member.
+    var state: String? = nil
+    /// The state word is `waiting on you`, drawn in the accent.
+    var waiting: Bool = false
+}
+
 struct InboxState: Equatable, Sendable {
     /// The selected yard and the user: `laptop · mckean`.
     var head: String = ""
@@ -82,11 +93,22 @@ struct InboxState: Equatable, Sendable {
     var word: String? = nil
     var action: HeadAction? = nil
     var yards: [YardRow] = []
-    /// The selected yard's rows in the groups the Crew list draws them in.
+    /// The selected yard's rows in the groups the crew sheet's list draws them
+    /// in.
     var sections = CrewSections()
     /// Every row of the sections in the order they are drawn: the crew, the
     /// linked yards, the people, the notes, the yard's.
     var rows: [Row] { sections.rows }
+    /// The conversation Chat stands on in the selected yard: the last one
+    /// opened there (`Kept.lastWith`), else the yard's coordinator once the
+    /// yard is read. Nil while the yard is not read and none was opened, when
+    /// `nothing` says so (Android's `awaitingCoordinator`), and where no yard
+    /// is selected.
+    var chat: ChatHead? = nil
+    /// Mail is unread in a conversation other than Chat's: the crew button's
+    /// dot (Android's `hasOtherUnread`). The yard's row and the person's notes
+    /// are rows of the list as any other.
+    var otherUnread: Bool = false
     /// In place of the rows, for a yard not read yet since the app
     /// came to the front: `Nothing from laptop yet: yard away`.
     var nothing: String? = nil
@@ -199,8 +221,8 @@ final class InboxModel {
         nav.notice = nil
     }
 
-    /// Opens the row `name` of the selected yard: its conversation,
-    /// or the yard's notices, pushed onto the crew stack.
+    /// Opens the row `name` of the selected yard as Chat: its conversation, or
+    /// the yard's notices. It is the last one kept for the yard from then on.
     func open(_ name: String) {
         guard let yard = records.kept.selected else { return }
         nav.openConversation(yard: yard, with: name)
@@ -324,6 +346,25 @@ final class InboxModel {
         }
     }
 
+    /// The conversation Chat stands on (`InboxState.chat`), without the rest
+    /// of the state: what a notification asks to know of the screen.
+    var chat: ConversationRoute? {
+        let kept = records.kept
+        return chatRoute(kept: kept, follows: followers(), read: kept.selected.map { mailroom.boards[$0] != nil } ?? false)
+    }
+
+    /// Android's `Kept.chat`: the last correspondent kept for the selected
+    /// yard, else its coordinator, which only a yard that is read names (the
+    /// Ask buttons say the yardmaster for one that is not, but a Chat that
+    /// opened on a conversation that is not the yard's would show it empty
+    /// until the read).
+    private func chatRoute(kept: Kept, follows: [String: any Followed], read: Bool) -> ConversationRoute? {
+        guard let yard = kept.selected else { return nil }
+        if let with = kept.lastWith[yard] { return ConversationRoute(yard: yard, with: with) }
+        guard read else { return nil }
+        return ConversationRoute(yard: yard, with: coordinator(of: follows[yard]))
+    }
+
     private func inbox(kept: Kept) -> InboxState {
         let selected = kept.selectedYard
         let signedOut = kept.account == nil
@@ -344,6 +385,8 @@ final class InboxModel {
         let board = selected.flatMap { boards[$0.name] }
         let now = now()
         let zone = zone()
+        let sections = board?.sections { at in stamp(at, now: now, zone: zone) } ?? CrewSections()
+        let route = chatRoute(kept: kept, follows: follows, read: board != nil)
         return InboxState(
             head: selected.map { "\($0.title) · \($0.user)" } ?? "",
             word: word,
@@ -361,7 +404,12 @@ final class InboxModel {
                     canPairAgainByQR: yard.sealedHow == "in place" && yard.yardChannelPublic != nil
                 )
             },
-            sections: board?.sections { at in stamp(at, now: now, zone: zone) } ?? CrewSections(),
+            sections: sections,
+            chat: route.map { route in
+                let state = board?.stateOf(route.with)
+                return ChatHead(route: route, state: state, waiting: state == waitingOnYou)
+            },
+            otherUnread: sections.rows.contains { $0.name != route?.with && $0.unread != nil },
             nothing: selected != nil && board == nil
                 ? "Nothing from \(selected!.title) yet" + (word.map { ": \($0)" } ?? "")
                 : nil,

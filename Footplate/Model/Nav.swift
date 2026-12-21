@@ -4,21 +4,23 @@ import Foundation
 // TabView, one stack of pushed screens per place that pushes any, and
 // the Pair and Sign in covers. The views read it through TabView
 // selection and NavigationStack paths, so the tab bar, the titles,
-// the back button and the swipe back are the system's own. The Lines
-// stack pushes a route map per line, a card per bead and a depot's
+// the back button and the swipe back are the system's own. Chat has no
+// stack: its root is one conversation, which the records keep
+// (`Kept.lastWith`), and the crew list opens over it as a side panel. The
+// Lines stack pushes a route map per line, a card per bead and a depot's
 // line, which design 3.5 first left out. The Pages stack has the
 // selected yard's pages list for its root and pushes a page over it.
 
 /// The four places of the tab bar.
 enum Place: Hashable, Sendable {
-    case crew
+    case chat
     case decide
     case lines
     case pages
 }
 
-/// A conversation pushed onto the crew stack: with `with` of the yard
-/// named `yard`, its notices where `with` is `yardRow`.
+/// A conversation, as Chat shows it: with `with` of the yard named
+/// `yard`, its notices where `with` is `yardRow`.
 struct ConversationRoute: Hashable, Sendable {
     var yard: String
     var with: String
@@ -111,8 +113,6 @@ struct SignInRequest: Hashable, Sendable {
 final class Nav {
     /// The selected tab.
     var place: Place
-    /// The conversations pushed onto the crew stack.
-    var crewPath: [ConversationRoute]
     /// The decisions pushed onto the decide stack.
     var decidePath: [DecisionRoute]
     /// The lines and beads pushed onto the lines stack.
@@ -125,6 +125,9 @@ final class Nav {
     /// The yard drawer, a `SidePanel` over the tabs: opened by a place's
     /// burger and by a wake with no usable target.
     var yardListShown: Bool
+    /// The crew sheet, a `SidePanel` from the trailing edge: opened by Chat's
+    /// crew button. Only one of the two panels stands at a time.
+    var crewShown: Bool
     /// The operator's Providers sheet.
     var providersShown: Bool
     /// Forget this yard's confirmation, asked after the drawer shuts.
@@ -138,14 +141,19 @@ final class Nav {
     /// one sentence of a membership its owner removed.
     var notice: String?
 
-    init(place: Place = .crew) {
+    /// The records that keep Chat's conversation (`Kept.lastWith`); none in a
+    /// test that asks nothing of them.
+    private let records: Records?
+
+    init(place: Place = .chat, records: Records? = nil) {
         self.place = place
-        self.crewPath = []
+        self.records = records
         self.decidePath = []
         self.linesPath = []
         self.pagesPath = []
         self.pairing = false
         self.yardListShown = false
+        self.crewShown = false
         self.providersShown = false
         self.confirmingForget = false
         self.renaming = false
@@ -153,11 +161,32 @@ final class Nav {
         self.notice = nil
     }
 
-    /// Pushes the conversation, unless it is the one pushed already.
+    /// Opens Chat on the conversation: the yard is selected where it is not,
+    /// the conversation is the one Chat opens on there from now on (kept with
+    /// the records, so a launch finds it), the Chat tab is selected, and a
+    /// panel over the tabs shuts, the crew sheet's row among them. The
+    /// conversation is the root of the tab, in place of a screen pushed over a
+    /// list, so there is no back arrow: the way back is another tab.
     func openConversation(yard: String, with: String) {
-        let route = ConversationRoute(yard: yard, with: with)
-        guard crewPath.last != route else { return }
-        crewPath.append(route)
+        if let records {
+            if records.kept.selected != yard { records.select(yard) }
+            records.rememberConversation(yard: yard, with: with)
+        }
+        place = .chat
+        yardListShown = false
+        crewShown = false
+    }
+
+    /// Opens the yard drawer, over a crew sheet that stands.
+    func showYards() {
+        crewShown = false
+        yardListShown = true
+    }
+
+    /// Opens the crew sheet, over a yard drawer that stands.
+    func showCrew() {
+        yardListShown = false
+        crewShown = true
     }
 
     /// Pushes the decision, unless it is the one pushed already.
@@ -169,9 +198,10 @@ final class Nav {
 
     /// Opens the decision's card from wherever the person stands: the tab
     /// switches to Decide's list, then the card is pushed there. A
-    /// conversation left this way keeps its place on Crew's stack, for the
-    /// way back to the tab.
+    /// conversation left this way stays Chat's, for the way back to the tab.
     func showDecision(yard: String, bead: String, ask: Int64) {
+        yardListShown = false
+        crewShown = false
         place = .decide
         decidePath = []
         openDecision(yard: yard, bead: bead, ask: ask)
@@ -207,7 +237,7 @@ final class Nav {
 
     /// Opens the page from wherever the person stands: the tab switches to
     /// Pages, then the page is pushed over its list. A conversation left
-    /// this way keeps its place on Crew's stack, for the way back to the tab.
+    /// this way stays Chat's, for the way back to the tab.
     func showPage(yard: String, bead: String, version: Int? = nil) {
         showPages()
         openPage(yard: yard, bead: bead, version: version)
@@ -253,12 +283,10 @@ final class Nav {
         signIn = SignInRequest(again: again)
     }
 
-    /// A wake without a usable target opens the yard drawer over Crew,
-    /// clearing any stale row the person had open.
+    /// A wake without a usable target opens the yard drawer over Chat.
     func showYardList() {
-        place = .crew
-        crewPath = []
-        yardListShown = true
+        place = .chat
+        showYards()
     }
 
     /// The sign-in finished: its cover shuts.
@@ -266,18 +294,16 @@ final class Nav {
         signIn = nil
     }
 
-    /// The pairing finished: the Pair cover shuts and the crew opens.
+    /// The pairing finished: the Pair cover shuts and Chat opens.
     func didPair() {
         pairing = false
-        place = .crew
+        place = .chat
         notice = nil
     }
 
-    /// Removes pushed screens for a yard that is no longer paired.
+    /// Removes pushed screens for a yard that is no longer paired. Chat has
+    /// none: the records dropped what they kept for the yard.
     func didForgetYard(_ name: String) {
-        if crewPath.contains(where: { $0.yard == name }) {
-            crewPath = []
-        }
         if decidePath.contains(where: { $0.yard == name }) {
             decidePath = []
         }
@@ -293,12 +319,12 @@ final class Nav {
     func didForgetAll() {
         pairing = false
         yardListShown = false
+        crewShown = false
         providersShown = false
         confirmingForget = false
         renaming = false
         signIn = nil
-        place = .crew
-        crewPath = []
+        place = .chat
         decidePath = []
         linesPath = []
         pagesPath = []

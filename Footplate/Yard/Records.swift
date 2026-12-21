@@ -349,6 +349,10 @@ struct Kept: Equatable, Sendable {
     /// The selected yard's `PairedYard.name`; a paired yard's whenever
     /// any is paired, nil when none is.
     var selected: String? = nil
+    /// The last correspondent opened in each paired yard, by the yard's
+    /// `PairedYard.name`: whom Chat opens on there (Android's `lastWith`). A
+    /// yard none was opened in has no entry, and Chat opens on its coordinator.
+    var lastWith: [String: String] = [:]
 
     var selectedYard: PairedYard? { yards.first { $0.name == selected } }
 }
@@ -500,20 +504,31 @@ final class Records {
         publish()
     }
 
-    /// Deletes the record of the yard named `name`; another is
-    /// selected where that one was.
+    /// Keeps `with` as the last correspondent opened in the paired yard named
+    /// `yard`, the conversation Chat opens on there: a yard that is no paired
+    /// one's is left alone. It publishes nothing, as `renameYard` does: no
+    /// follower or registration changes with it, and the screens read `kept`.
+    func rememberConversation(yard: String, with: String) {
+        guard kept.yards.contains(where: { $0.name == yard }), kept.lastWith[yard] != with else { return }
+        plain.write(put: [Self.lastWithPrefix + yard: with])
+        kept.lastWith[yard] = with
+    }
+
+    /// Deletes the record of the yard named `name`, and the conversation kept
+    /// for it; another is selected where that one was.
     func forgetYard(_ name: String) {
         let yards = kept.yards.filter { $0.name != name }
         let selected = kept.selected.flatMap { s in yards.contains { $0.name == s } ? s : nil } ?? yards.first?.name
         keyRefusals.removeValue(forKey: name)
         secret.write(remove: [Self.yardPrefix + name])
         if let selected {
-            plain.write(put: [Self.selectedKey: selected], remove: [Self.yardMetaPrefix + name])
+            plain.write(put: [Self.selectedKey: selected], remove: [Self.yardMetaPrefix + name, Self.lastWithPrefix + name])
         } else {
-            plain.write(remove: [Self.yardMetaPrefix + name, Self.selectedKey])
+            plain.write(remove: [Self.yardMetaPrefix + name, Self.lastWithPrefix + name, Self.selectedKey])
         }
         kept.yards = yards
         kept.selected = selected
+        kept.lastWith.removeValue(forKey: name)
         publish()
     }
 
@@ -526,7 +541,7 @@ final class Records {
         keyRefusals.removeAll()
         secret.write(remove: Array(secret.keys().subtracting([pushTokenKey])))
         var plainRemove = [Self.originKey, Self.accountNameKey, Self.accountHandleKey, Self.selectedKey]
-        plainRemove += plain.keys().filter { $0.hasPrefix(Self.yardMetaPrefix) }
+        plainRemove += plain.keys().filter { $0.hasPrefix(Self.yardMetaPrefix) || $0.hasPrefix(Self.lastWithPrefix) }
         plain.write(remove: plainRemove)
         kept = Kept()
         publish()
@@ -616,7 +631,7 @@ final class Records {
             secret.write(remove: Array(secret.keys()))
             let recordKeys = plain.keys().filter {
                 $0 == Self.originKey || $0 == Self.accountNameKey || $0 == Self.accountHandleKey
-                    || $0 == Self.selectedKey || $0.hasPrefix(Self.yardMetaPrefix)
+                    || $0 == Self.selectedKey || $0.hasPrefix(Self.yardMetaPrefix) || $0.hasPrefix(Self.lastWithPrefix)
             }
             plain.write(remove: Array(recordKeys))
             return Kept()
@@ -666,11 +681,23 @@ final class Records {
                 sealedHow: secret.sealedHow
             ))
         }
+        // The last correspondent of each yard kept: a record from before the
+        // field has none, and what is kept for a yard that is not kept is set
+        // aside with it.
+        var lastWith: [String: String] = [:]
+        for key in plain.keys().filter({ $0.hasPrefix(Self.lastWithPrefix) }).sorted() {
+            let name = String(key.dropFirst(Self.lastWithPrefix.count))
+            if yards.contains(where: { $0.name == name }), let with = plain.get(key), !with.isEmpty {
+                lastWith[name] = with
+            } else {
+                asidePlain.append(key)
+            }
+        }
         if !asideSecret.isEmpty { secret.write(remove: asideSecret) }
         if !asidePlain.isEmpty { plain.write(remove: asidePlain) }
         let selected = plain.get(Self.selectedKey).flatMap { s in yards.contains { $0.name == s } ? s : nil }
             ?? yards.first?.name
-        return Kept(account: account, yards: yards, selected: selected)
+        return Kept(account: account, yards: yards, selected: selected, lastWith: lastWith)
     }
 
     /// A yard of its own was kept under the name "" before its address
@@ -738,6 +765,7 @@ final class Records {
     private static let selectedKey = "selected"
     private static let askedKey = "notifications-asked"
     private static let yardMetaPrefix = "yard-meta:"
+    private static let lastWithPrefix = "last-with:"
 }
 
 /// The mark a yard of its own leaves on its Keychain record: a bare
