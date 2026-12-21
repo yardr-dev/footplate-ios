@@ -60,6 +60,7 @@ private struct AboutPage: View {
     @Bindable var model: DecisionModel
     var id: String
     var open: (String) -> Void
+    @Environment(\.pageLinks) private var pageLinks
 
     var body: some View {
         let state = model.state
@@ -119,7 +120,7 @@ private struct AboutPage: View {
         } else if let body = detail.body {
             if detail.hasBody {
                 MessageText(text: body, beads: beads)
-                    .environment(\.openURL, proseLinks(openBead: open))
+                    .environment(\.openURL, proseLinks(openBead: open, pages: pageLinks))
                     .textSelection(.enabled)
                     .contextMenu {
                         if let copy = copyableProse(body) {

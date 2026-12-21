@@ -94,6 +94,11 @@ final class PagesModel {
                 pageError = "This page is missing."
                 return
             }
+            // An address's `/v/<n>/` names the nth version, as the Versions
+            // sheet numbers them. It is taken at the first read of a visit,
+            // so that a version picked afterwards, and a read again from a
+            // sheet, stand. One the page does not hold shows the newest.
+            if page == nil, let number = route.version { selectedVersion = number - 1 }
             page = answer
             read = true
             if let shown { pictures.fetch([shown], from: followed) }

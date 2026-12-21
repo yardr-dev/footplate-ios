@@ -90,21 +90,16 @@ struct ConversationScreen: View {
     @State private var saved: SavedFile? = nil
     @State private var moving = false
     @Environment(\.scenePhase) private var scenePhase
+    @Environment(\.pageLinks) private var pageLinks
 
     private var canPhoto: Bool {
         UIImagePickerController.isSourceTypeAvailable(.camera)
     }
 
-    /// Links in a letter: a chip opens its bead whole, and a web address
-    /// opens as before.
+    /// Links in a letter: a chip opens its bead whole, a kept page's address
+    /// opens the page, and any other web address opens as before.
     private var letterLinks: OpenURLAction {
-        OpenURLAction { url in
-            if let id = chippedBead(url) {
-                openBead(id)
-                return .handled
-            }
-            return .systemAction
-        }
+        proseLinks(openBead: openBead, pages: pageLinks)
     }
 
     var body: some View {

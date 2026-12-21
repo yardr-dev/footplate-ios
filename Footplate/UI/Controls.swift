@@ -73,8 +73,8 @@ struct NoticeRow: View {
     }
 }
 
-/// A line of someone's words: the web addresses in it are links that
-/// the system opens, underlined and in the accent, so no colour alone
+/// A line of someone's words: the web addresses in it are links, opened as
+/// `proseLinks` has it, underlined and in the accent, so no colour alone
 /// says what is a link; the bead ids of `beads` are chips that open the
 /// bead whole, in the accent on the sunken surface, in mono, with no
 /// underline. A decision's question; every longer prose draws through
@@ -85,16 +85,34 @@ func linkedText(_ line: String, beads: Set<String> = []) -> Text {
     return Text(words)
 }
 
-/// Links in prose drawn through `MessageText`: a chip opens its bead
-/// through `openBead`, and a web address opens as before.
+/// Links in prose, the one handler every screen's words are drawn with: a
+/// chip opens its bead through `openBead`; a web address of a kept page's
+/// shape is `pages`' to look for in the paired yards' pages, and opens in the
+/// page view or, where none lists it, in the browser; any other address opens
+/// as before, by the system.
 @MainActor
-func proseLinks(openBead: @escaping (String) -> Void) -> OpenURLAction {
+func proseLinks(openBead: @escaping (String) -> Void, pages: PageLinks? = nil) -> OpenURLAction {
     OpenURLAction { url in
         if let id = chippedBead(url) {
             openBead(id)
             return .handled
         }
-        return .systemAction
+        return pages?.open(url) == true ? .handled : .systemAction
+    }
+}
+
+private struct PageLinksKey: EnvironmentKey {
+    static var defaultValue: PageLinks? { nil }
+}
+
+extension EnvironmentValues {
+    /// The paired yards' kept pages that a web address in prose may open,
+    /// which the tabs set. A screen drawn with none leaves every address to
+    /// the system. Not `openURL` itself: a page's Open in browser and a card's
+    /// web view call that, and must reach the browser.
+    var pageLinks: PageLinks? {
+        get { self[PageLinksKey.self] }
+        set { self[PageLinksKey.self] = newValue }
     }
 }
 
@@ -151,6 +169,7 @@ struct NoteRow: View {
     /// The bead card says when each note was written; a decision's
     /// details say whose alone.
     var showTime: Bool = true
+    @Environment(\.pageLinks) private var pageLinks
 
     var body: some View {
         VStack(alignment: .leading, spacing: 2) {
@@ -165,7 +184,7 @@ struct NoteRow: View {
                 }
             }
             MessageText(text: note.text, beads: beads)
-                .environment(\.openURL, proseLinks(openBead: openBead))
+                .environment(\.openURL, proseLinks(openBead: openBead, pages: pageLinks))
                 .textSelection(.enabled)
                 .contextMenu {
                     if let copy = copyableProse(note.text) {

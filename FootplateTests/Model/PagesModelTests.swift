@@ -57,6 +57,15 @@ final class PagesModelTests: XCTestCase {
         nav.showPage(yard: "laptop", bead: "yd-plan")
         XCTAssertEqual(nav.place, .pages)
         XCTAssertEqual(nav.pagesPath, [plan])
+        // A kept page's address names a version (footplate-ios-az6p): it rides
+        // in the route, and a page at another version is another route.
+        let second = PagesRoute.page(PageRoute(yard: "laptop", bead: "yd-plan", version: 2))
+        nav.showPage(yard: "laptop", bead: "yd-plan", version: 2)
+        XCTAssertEqual(nav.pagesPath, [second])
+        nav.openPage(yard: "laptop", bead: "yd-plan", version: 2)
+        nav.openPage(yard: "laptop", bead: "yd-plan")
+        XCTAssertEqual(nav.pagesPath, [second, plan])
+        nav.showPage(yard: "laptop", bead: "yd-plan")
         XCTAssertEqual(nav.crewPath, [ConversationRoute(yard: "laptop", with: "yardmaster")])
         XCTAssertEqual(nav.linesPath, [.bead(BeadRoute(yard: "laptop", bead: "yd-train"))])
         XCTAssertEqual(plan.yard, "laptop")
@@ -79,6 +88,24 @@ final class PagesModelTests: XCTestCase {
         home.publishedPages = [PageRow(id: "yd-report", originator: "jo", host: "yard.example")]
         let model = PagesModel(followers: { ["": home] })
         let route = PageRoute(yard: "", bead: "yd-report")
+        // A kept page's address names a version (footplate-ios-az6p): the nth
+        // the Versions sheet numbers, taken at the visit's first read, so a pick
+        // after it stands through a read again from a sheet. One the page does
+        // not hold shows the newest, and a route with none is the newest too.
+        let linked = PageRoute(yard: "", bead: "yd-report", version: 1)
+        await model.open(linked)
+        XCTAssertEqual(model.version, 0)
+        XCTAssertEqual(model.html?.name, "first.html")
+        model.select(1)
+        await model.open(linked)
+        XCTAssertEqual(model.version, 1, "a read again keeps the pick")
+        await model.open(PageRoute(yard: "", bead: "yd-report", version: 9))
+        XCTAssertEqual(model.version, 1)
+        XCTAssertEqual(model.html?.name, "summary.htm")
+        await model.open(PageRoute(yard: "", bead: "yd-report", version: 2))
+        XCTAssertEqual(model.version, 1)
+        await model.open(linked)
+        XCTAssertEqual(model.version, 0, "a visit of its own opens at its own version")
         await model.open(route)
         XCTAssertTrue(model.read)
         XCTAssertEqual(model.originator, "jo")

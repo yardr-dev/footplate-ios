@@ -118,7 +118,15 @@ labels, description and notes, with its page in the web view one tap away
 for the rest; a yard the account is only a member of has none, the edge's
 web view being its owner's alone.
 The Pages tab, after Lines, lists the pages published for you in the yard
-shown; a conversation's chip for a page opens it there. The viewer draws
+shown; a conversation's chip for a page opens it there. So does a kept page's
+address (`https://p-<n>.<domain>/`, with `v/<n>/` after it for version n)
+tapped in a letter, in a bead's description or notes, or in a decision's
+question and context, where a paired yard lists that page for you: the phone
+asks each yard's pages at the tap, waiting three seconds at most, and opens the
+page of the yard that lists it, switching to that yard. Any other address, a
+stranger's page on the same domain among them, and a yard that fails or does
+not answer in time, open in the phone's browser as before, as do the links in
+a page and the words of a page's own comments and information. The viewer draws
 the shown version's HTML on iOS 18.6 and later, with scripts and network loads
 blocked. A tap on an HTTP or HTTPS link opens it in the phone's browser. A
 page with HTML fills the screen, its comments, versions and information in

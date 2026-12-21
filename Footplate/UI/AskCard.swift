@@ -592,6 +592,7 @@ struct InlineAskCard: View {
     var openPicture: (String) -> Void
     var saveFile: (String) -> Void
     var openInDecide: () -> Void
+    @Environment(\.pageLinks) private var pageLinks
 
     private var cardSurface: ThemeColor {
         inBubble ? .surfaceApp : .surfaceRaised
@@ -614,6 +615,8 @@ struct InlineAskCard: View {
                 linkedText(state.question)
                     .themeType(.section)
                     .foregroundStyle(ThemeColor.textPrimary.color)
+                    // The question names no chip, so only an address is a link.
+                    .environment(\.openURL, proseLinks(openBead: { _ in }, pages: pageLinks))
             }
             if let taken = state.taken {
                 AskTakenView(

@@ -111,6 +111,18 @@ Under `Footplate/`:
   `ConversationModel` puts each open one under the letter as a preview) stand beside them, and so does `Markdown`,
   which reads a letter's words into the blocks they are drawn as, as the
   desktop's `markdown.rs` does and over Unicode scalars as it does.
+  `PageLinks` opens a kept page's address, tapped in the app's own words (a
+  letter, a note, a card's question or description), in the page view where
+  a paired yard lists that page for this phone's user: `pageAddress` reads the
+  two shapes a page's host serves (`https://p-<n>.<domain>/`, the current
+  version, and `/v/<n>/`, version n), `resolve` asks each paired yard's
+  `pages()` at the tap, no list kept and 3 seconds at most, for the row whose
+  `host` is the address's (case ignored, an empty host never), and a hit
+  closes the open sheets, selects that yard and pushes the page
+  (`Nav.showPage`; its `PageRoute.version` is taken by `PagesModel.open` at a
+  visit's first read). Any other address, and a miss, a failed yard or a wait
+  that ran out, goes to Safari as before, as do a page's own links inside
+  `PageWebView` and the words of `PagesScreen`'s page info and comments.
   `ConversationModel` also holds the composer's dictation: the microphone's
   gate, a recording's state machine and the words it writes into the draft,
   over the `Speech/` seam.
@@ -126,6 +138,9 @@ Under `Footplate/`:
   `PagesScreen` (the Pages place, the fourth tab: the selected yard's pages
   list as the root of its own stack, and the page viewer pushed over it, its
   versions and comments; a conversation’s page chip opens the page there, and
+  so does a kept page's address tapped in any screen's words (`proseLinks`
+  reaches `PageLinks` through the `\.pageLinks` value `TabsView` sets from its
+  `links`, which `DemoTabs` gives the demo's own), and
   the yard switch sheet has no Pages button),
   `PageWebView` (the shown version's HTML, in WebKit with scripts off and
   a data-only content rule; a tapped HTTP(S) link opens in the browser),

@@ -56,6 +56,8 @@ final class AppServices {
     let decisionsModel: DecisionsModel
     let decisionModel: DecisionModel
     let lineModel: LineModel
+    /// The kept pages a web address in prose may open (footplate-ios-az6p).
+    let pageLinks: PageLinks
     let notifier: Notifier
     /// The relay's registrations and the stores the wakes share
     /// with the extension: the checkpoints and the wake landings in
@@ -135,10 +137,11 @@ final class AppServices {
         let conversation = ConversationModel(mailroom: mailroom, notePictures: notePictures)
         self.conversationModel = conversation
         self.decisionsModel = DecisionsModel(records: records, mailroom: mailroom, nav: nav)
-        self.decisionModel = DecisionModel(
+        let decision = DecisionModel(
             mailroom: mailroom, records: records, nav: nav, conversation: conversation,
             unlock: LAUnlockPrompt(), notePictures: notePictures
         )
+        self.decisionModel = decision
         self.inboxModel = InboxModel(pairer: pairer, records: records, followers: { [:] }, mailroom: mailroom, nav: nav)
         self.lineModel = LineModel(
             followers: { [:] }, records: records, pairer: pairer, nav: nav, conversation: conversation,
@@ -146,6 +149,14 @@ final class AppServices {
             origins: { [records, edge] name in
                 let own = records.kept.yards.first { $0.name == name }?.origin ?? ""
                 return own.isEmpty ? edge.origin : own
+            }
+        )
+        // A page opened by its address leaves the tab a sheet may stand over.
+        self.pageLinks = PageLinks(
+            records: records, nav: nav,
+            closeSheets: { [weak conversation, weak decision] in
+                conversation?.closeBeadSheet()
+                decision?.closeSheet()
             }
         )
         self.notifier = Notifier(
@@ -171,6 +182,7 @@ final class AppServices {
         UNUserNotificationCenter.current().delegate = delegate
         self.inboxModel.followers = { [weak self] in (self?.followers ?? [:]).mapValues { $0 as any Followed } }
         self.lineModel.followers = { [weak self] in (self?.followers ?? [:]).mapValues { $0 as any Followed } }
+        self.pageLinks.followers = { [weak self] in (self?.followers ?? [:]).mapValues { $0 as any Followed } }
         recordsObserver = records.observe { [weak self] kept in
             guard let self else { return }
             self.beginMigrationIfNeeded(session: kept.account?.session)
@@ -369,7 +381,8 @@ private struct FootplateScene: View {
                     line: services.lineModel,
                     pair: services.pairModel,
                     signIn: services.signInModel,
-                    notifier: services.notifier
+                    notifier: services.notifier,
+                    links: services.pageLinks
                 )
             }
         }

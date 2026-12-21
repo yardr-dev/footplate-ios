@@ -2035,6 +2035,12 @@ final class FakeFollowed: Followed {
 
     var publishedPages: [PageRow] = []
     var pagesRefuse: ApiError?
+    /// How many `pages` reads were asked; `holdNextPages` holds the next one
+    /// until `releasePages`, which answers it with the pages then published.
+    var pagesAsked = 0
+    var holdNextPages = false
+    private var pendingPages: CheckedContinuation<[PageRow], Never>?
+    var pagesHeld: Bool { pendingPages != nil }
     var notesAdded: [(String, String)] = []
     var holdNextNote = false
     private var pendingNote: CheckedContinuation<Void, Never>?
@@ -2046,8 +2052,16 @@ final class FakeFollowed: Followed {
     }
 
     func pages() async throws -> [PageRow] {
+        pagesAsked += 1
         if let pagesRefuse { throw pagesRefuse }
-        return publishedPages
+        guard holdNextPages else { return publishedPages }
+        holdNextPages = false
+        return await withCheckedContinuation { pendingPages = $0 }
+    }
+
+    func releasePages() {
+        pendingPages?.resume(returning: publishedPages)
+        pendingPages = nil
     }
 
     func addNote(bead: String, text: String) async throws {

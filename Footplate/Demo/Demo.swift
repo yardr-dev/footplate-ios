@@ -26,6 +26,10 @@ final class Demo {
     let decisions: DecisionsModel
     let decision: DecisionModel
     let line: LineModel
+    /// A web address in the demo's words that names a page the demo lists
+    /// opens it; the demo's pages carry no host, so none does but where a test
+    /// gave one (`DEMO_PAGE_HOST`).
+    let links: PageLinks
     // The tabs take these for the covers that pair another yard and sign
     // in, which a demo never shows: leaving it is what pairs a real yard.
     let pair: PairModel
@@ -71,15 +75,23 @@ final class Demo {
         let conversation = ConversationModel(mailroom: mailroom, pictures: pictures, notePictures: notePictures)
         self.conversation = conversation
         decisions = DecisionsModel(records: records, mailroom: mailroom, nav: nav)
-        decision = DecisionModel(
+        let decision = DecisionModel(
             mailroom: mailroom, records: records, nav: nav, conversation: conversation,
             unlock: LAUnlockPrompt(), notePictures: notePictures
         )
+        self.decision = decision
         inbox = InboxModel(pairer: pairer, records: records, followers: { [:] }, mailroom: mailroom, nav: nav, leave: leave)
         // The demo's beads have no external web view address.
         line = LineModel(
             followers: { [:] }, records: records, pairer: pairer, nav: nav, conversation: conversation,
             notePictures: notePictures, origins: { _ in "" }
+        )
+        links = PageLinks(
+            records: records, nav: nav,
+            closeSheets: { [weak conversation, weak decision] in
+                conversation?.closeBeadSheet()
+                decision?.closeSheet()
+            }
         )
         pair = PairModel(pairer: pairer, records: records, nav: nav)
         signIn = SignInModel(pairer: pairer, records: records, nav: nav)
@@ -98,6 +110,7 @@ final class Demo {
         inbox.followers = { followed }
         inbox.providersModel.setFollowers { followed }
         line.followers = { followed }
+        links.followers = { followed }
         Task { await notifier.refresh() }
     }
 

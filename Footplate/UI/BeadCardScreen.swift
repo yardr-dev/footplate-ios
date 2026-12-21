@@ -19,6 +19,7 @@ struct BeadCardScreen: View {
     /// A preview opens its ask in Decide.
     var openAsk: ((String, Int64) -> Void)? = nil
     @Environment(\.openURL) private var openURL
+    @Environment(\.pageLinks) private var pageLinks
     /// The Media grid is pushed over the card.
     @State private var showMedia = false
 
@@ -227,10 +228,10 @@ struct BeadCardScreen: View {
         .padding(.top, 8)
     }
 
-    /// Links in the description: a chip opens its bead, and a web
-    /// address opens as before.
+    /// Links in the description: a chip opens its bead, a kept page's
+    /// address opens the page, and any other web address opens as before.
     private var beadLinks: OpenURLAction {
-        proseLinks(openBead: chipBead)
+        proseLinks(openBead: chipBead, pages: pageLinks)
     }
 
     /// A chip tapped: its bead opens, onto the stack or, over the chat,

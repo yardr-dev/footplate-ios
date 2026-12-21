@@ -194,6 +194,39 @@ final class TabsScreenshotTests: XCTestCase {
             }
         }
         XCTAssertEqual(nav.pagesPath, [])
+
+        // A kept page's address, tapped where the selected yard is not the
+        // page's (footplate-ios-az6p): the page's yard is selected and its page
+        // pushed in one go, and the close of the pages of the yard before,
+        // which the selection brings, leaves the page it opened.
+        let bytes = Data("<p>Winter.</p>".utf8)
+        var winter = publishedPage(firstHTML: bytes, latestHTML: bytes)
+        winter.id = "yd-plan"
+        winter.title = "The winter timetable"
+        home.beads["yd-plan"] = winter
+        home.blobs[sha256Hex(bytes)] = bytes
+        let links = PageLinks(followers: { ["": home, "laptop": laptop] }, records: records, nav: nav)
+        XCTAssertEqual(records.kept.selected, "laptop")
+        try await renderScreenshot(
+            TabsView(
+                nav: nav, inbox: inbox, records: records, conversation: conversation, decisions: decisions,
+                decision: decision, line: line, pair: pair, signIn: signIn, notifier: notifier, links: links),
+            scene: scene, size: phone, style: .light,
+            to: dir.appendingPathComponent("crew-page-address-iphone.png")
+        ) { _ in
+            try await Task.sleep(for: .milliseconds(300))
+            XCTAssertTrue(links.show(PageHit(yard: "", id: "yd-plan", version: 2)))
+            let opened = ContinuousClock.now + .seconds(10)
+            while !home.beadAsked.contains("yd-plan"), ContinuousClock.now <= opened {
+                try await Task.sleep(for: .milliseconds(10))
+            }
+            XCTAssertTrue(home.beadAsked.contains("yd-plan"), "the page stands on the Pages stack")
+            // The close of the pages of the yard before has had its turn.
+            try await Task.sleep(for: .milliseconds(300))
+        }
+        XCTAssertEqual(records.kept.selected, "")
+        XCTAssertEqual(nav.place, .pages)
+        XCTAssertEqual(nav.pagesPath, [.page(PageRoute(yard: "", bead: "yd-plan", version: 2))])
         line.leave()
     }
 

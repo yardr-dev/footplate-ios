@@ -47,10 +47,13 @@ struct BeadRoute: Hashable, Sendable {
     var bead: String
 }
 
-/// A published page in one paired yard.
+/// A published page in one paired yard, and the version of it that an
+/// address named (`/v/<n>/`): nil for the current one, as a row or a chip
+/// opens it.
 struct PageRoute: Hashable, Sendable {
     var yard: String
     var bead: String
+    var version: Int? = nil
 }
 
 /// A depot pushed onto the lines stack as its line: the depot
@@ -188,9 +191,10 @@ final class Nav {
         linesPath.append(route)
     }
 
-    /// Pushes the page, unless it is the one pushed already.
-    func openPage(yard: String, bead: String) {
-        let route = PagesRoute.page(PageRoute(yard: yard, bead: bead))
+    /// Pushes the page, unless it is the one pushed already. `version` is the
+    /// one a kept page's address named; nil for the current one.
+    func openPage(yard: String, bead: String, version: Int? = nil) {
+        let route = PagesRoute.page(PageRoute(yard: yard, bead: bead, version: version))
         guard pagesPath.last != route else { return }
         pagesPath.append(route)
     }
@@ -204,9 +208,9 @@ final class Nav {
     /// Opens the page from wherever the person stands: the tab switches to
     /// Pages, then the page is pushed over its list. A conversation left
     /// this way keeps its place on Crew's stack, for the way back to the tab.
-    func showPage(yard: String, bead: String) {
+    func showPage(yard: String, bead: String, version: Int? = nil) {
         showPages()
-        openPage(yard: yard, bead: bead)
+        openPage(yard: yard, bead: bead, version: version)
     }
 
     /// Pushes the depot's line, unless it is the one pushed already.

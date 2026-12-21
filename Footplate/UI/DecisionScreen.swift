@@ -237,6 +237,7 @@ struct DecisionScreen: View {
     @State private var saveTask: Task<Void, Never>? = nil
     @State private var saved: SavedAskFile? = nil
     @State private var moving: Bool = false
+    @Environment(\.pageLinks) private var pageLinks
 
     var body: some View {
         let state = model.state
@@ -349,6 +350,7 @@ struct DecisionScreen: View {
         linkedText(state.question)
             .themeType(.title)
             .foregroundStyle(ThemeColor.textPrimary.color)
+            .environment(\.openURL, detailLinks)
         if !state.context.isEmpty {
             contextLines(state)
         }
@@ -545,10 +547,11 @@ struct DecisionScreen: View {
         }
     }
 
-    /// Links in the context: a chip opens About at its bead, and a web
-    /// address opens as before.
+    /// Links in the question and the context: a chip opens About at its bead,
+    /// a kept page's address opens the page, and any other web address opens
+    /// as before.
     private var detailLinks: OpenURLAction {
-        proseLinks(openBead: openAbout)
+        proseLinks(openBead: openAbout, pages: pageLinks)
     }
 
     /// A chip tapped: the About sheet opens at its bead, where the card names
