@@ -1,16 +1,22 @@
 # App Store listing
 
 The store listing of footplate for iOS, as App Store Connect asks for it: five
-texts, two sets of six iPhone screenshots, and six iPad screenshots. Paste the
+texts, two sets of seven iPhone screenshots, and seven iPad screenshots. Paste the
 texts and upload the images as the table below says. The App Privacy form, the
 age rating, the price and the category are App Store Connect's own and stay
 yours. A draft of the App Privacy answers and the notes for App Review are at
 the end.
 
-Made on 30 Nov 2026. The shots come from footplate-ios@eaab142, the commit that
-holds the class that made them. The limits are those on App Store
-Connect Help that day, from the three pages named below. App Store Connect
-counts again when you paste, and nothing here checks it.
+Made on 30 Nov 2026. The limits are those on App Store Connect Help that day,
+from the three pages named below. App Store Connect counts again when you paste,
+and nothing here checks it. The shots were made again on 21 Dec 2026, over the
+app at footplate-ios@4d8e50d, which has the Pages tab, the one header with its
+yard drawer, and Chat. The three `02-ask.png` are the exception: they are as the
+test makes them today, which is wrong. The Decision card draws its title twice
+when it is opened before Decide has been shown, which is how the test opens it
+(footplate-ios-xnv8). The 6.9 inch one shows a large title where the app shows an
+inline one, and the other two show both, one over the card's first line. Do not
+upload them: they are made again once that is fixed.
 
 ## What goes where
 
@@ -24,9 +30,9 @@ The other fields are on the page of the iOS version.
 | `promotional-text.txt` | Version page, Promotional Text | 170 characters | 155 |
 | `description.txt` | Version page, Description | 4,000 characters, plain text | 2,149 |
 | `keywords.txt` | Version page, Keywords | 100 bytes, keywords of more than two characters | 90 |
-| `shots/iphone/` | Version page, iPhone screenshots, the 6.9 inch display | 1 to 10 files, `.jpeg`, `.jpg` or `.png`, no alpha, 1260 x 2736, 1290 x 2796 or 1320 x 2868 | 6, each 1320 x 2868, no alpha |
-| `shots/iphone-medium/` | Version page, iPhone screenshots, the required Dynamic Island medium display | 1 to 10 files, `.jpeg`, `.jpg` or `.png`, no alpha, 1179 x 2556 or 1206 x 2622 | 6, each 1206 x 2622, no alpha |
-| `shots/ipad/` | Version page, iPad screenshots, the 13 inch display | the same, 2064 x 2752 or 2048 x 2732 | 6, each 2064 x 2752, no alpha |
+| `shots/iphone/` | Version page, iPhone screenshots, the 6.9 inch display | 1 to 10 files, `.jpeg`, `.jpg` or `.png`, no alpha, 1260 x 2736, 1290 x 2796 or 1320 x 2868 | 7, each 1320 x 2868, no alpha |
+| `shots/iphone-medium/` | Version page, iPhone screenshots, the required Dynamic Island medium display | 1 to 10 files, `.jpeg`, `.jpg` or `.png`, no alpha, 1179 x 2556 or 1206 x 2622 | 7, each 1206 x 2622, no alpha |
+| `shots/ipad/` | Version page, iPad screenshots, the 13 inch display | the same, 2064 x 2752 or 2048 x 2732 | 7, each 2064 x 2752, no alpha |
 
 The counts leave out the final newline of each text file. Keywords are counted
 in bytes and these are all ASCII, so bytes and characters agree. The name is the
@@ -143,15 +149,11 @@ product code changes, and the demo transport opens no network connection.
 |---|---|
 | `01-decide.png` | The Decide tab lists the demo's question and its wait, above one answered. |
 | `02-ask.png` | The demo's question with its context, three options and costs, the recommended one marked, and Pick, Later, Decline and Ask about this. |
-| `03-crew.png` | The demo's yardmaster, signalman and shunter, with the newest letter from each. |
-| `04-conversation.png` | The demo's yardmaster thread, with formatted notes, code and bead links. |
+| `03-crew.png` | Chat on the demo's yardmaster, with the crew sheet open from the right: the yardmaster, signalman and shunter with the newest letter from each, and on its foot the person's notes to self and the yard's row. |
+| `04-conversation.png` | Chat: the demo's yardmaster thread under the header, with the crew member's state word and the crew button with its dot, and formatted notes, code and bead links. |
 | `05-lines.png` | The demo's timetable line, with two flows, stages and beads moving through them. |
-| `06-yards.png` | The yard switch with the demo yard and its Pair a real yard button, over the Crew tab. |
-
-These files were made before the Pages tab, the one header and Chat, which has
-no Crew tab. `StoreShotsTests` now makes 03-crew as the crew sheet over Chat,
-04-conversation as Chat and 06-yards as the yard drawer over Chat; the files
-and this table are made again by hand in footplate-ios-y0xr.
+| `06-yards.png` | The yard drawer from the left over Chat: the demo yard's row and its Pair a real yard button, and on its foot the Providers entry and the Shell cards switch. The demo banner stands above the drawer. |
+| `07-pages.png` | The Pages tab on the demo's list: its one page, Weekend timetable, with its version, author and time. |
 
 The class draws the real demo banner and tabs with the window draw of
 `DemoScreenshotTests`, which now lives in `FootplateTests/Demo/ScreenshotRender.swift`
@@ -164,33 +166,50 @@ one. The 6.9 inch iPhone set is a window of 440 x 956 points at scale 3,
 alpha channel. The device's idiom picks the group, so a phone makes both iPhone
 sets and skips the iPad one, and an iPad simulator does the reverse.
 
-Make them again with these two commands, from the repository root. The path is
-absolute because the simulator's working directory is not the repository. The
-iPhone run writes both iPhone size groups under the output directory.
+Each set is made on the device whose screen is its window, because a window the
+size of the screen has the safe areas a person's phone has and another size does
+not. The 6.9 inch set is made on the iPhone 17 Pro Max (440 x 956), the medium
+iPhone set on the iPhone 17 Pro (402 x 874) and the iPad set on the iPad Pro
+13-inch (M5) (1032 x 1376). An iPhone run writes both iPhone groups, and you keep
+the one that fits the phone. The iPhone 17 Pro clips the glass tab bar's lower
+edge in the 440 x 956 window. The Pro Max, in the 402 x 874 window, draws the
+crew sheet's and the drawer's foot almost on the window's bottom edge, with no
+room under it for a home indicator. The iPad set needs an iPad simulator because
+the idiom and size class come from the device and not from the window.
 
-    TEST_RUNNER_STORE_SHOTS_DIR=$PWD/docs/appstore/shots xcodebuild test \
+Make them again with these three runs, from the repository root. The output
+directory is absolute because the simulator's working directory is not the
+repository, and it is a scratch one because an iPhone run writes both groups.
+The middle run is the gate's own, on the iPhone 17 Pro, with its ticket and the
+simulator's lock.
+
+    S=$(mktemp -d)
+
+    TEST_RUNNER_STORE_SHOTS_DIR=$S/promax xcodebuild test \
       -project Footplate.xcodeproj -scheme Footplate \
       -destination 'platform=iOS Simulator,name=iPhone 17 Pro Max' \
       -only-testing:FootplateTests/StoreShotsTests
 
-    TEST_RUNNER_STORE_SHOTS_DIR=$PWD/docs/appstore/shots xcodebuild test \
+    TEST_RUNNER_STORE_SHOTS_DIR=$S/pro sh .yardr/test StoreShotsTests
+
+    TEST_RUNNER_STORE_SHOTS_DIR=$S/ipad xcodebuild test \
       -project Footplate.xcodeproj -scheme Footplate \
       -destination 'platform=iOS Simulator,name=iPad Pro 13-inch (M5)' \
       -only-testing:FootplateTests/StoreShotsTests
 
-Each runs on a simulator the gate does not use, so it takes no lock: run one at a
-time on a simulator. xcodebuild boots a simulator that is shut down and shuts it
-down after, and leaves one that was running. Then read the files as App Store
-Connect does:
+    cp $S/promax/iphone/*.png docs/appstore/shots/iphone/
+    cp $S/pro/iphone-medium/*.png docs/appstore/shots/iphone-medium/
+    cp $S/ipad/ipad/*.png docs/appstore/shots/ipad/
+
+The two xcodebuild runs are on simulators the gate does not use, so they take no
+lock: run one at a time on a simulator. xcodebuild boots a simulator that is shut
+down and shuts it down after, and leaves one that was running. Then read the
+files as App Store Connect does:
 
     sips -g pixelWidth -g pixelHeight -g hasAlpha docs/appstore/shots/*/*.png
 
-The iPhone sets are made on the iPhone 17 Pro Max, which fits the 440 x 956
-window and can also render the 402 x 874 window. The gate's iPhone 17 Pro clips
-the glass tab bar's lower edge on the larger window, so its run writes to the
-temporary directory. The iPad set needs an iPad simulator because the idiom and
-size class come from the device and not from the window. The gate runs the class
-on its phone and checks the dimensions and alpha; the iPad test skips there.
+The gate runs the class on its phone, the iPhone 17 Pro, and checks the
+dimensions and alpha of what it writes; the iPad test skips there.
 `sh .yardr/test StoreShotsTests` runs just that.
 
 What the shots leave out:
@@ -205,8 +224,7 @@ What the shots leave out:
 ## App Privacy, drafted
 
 A help for the form, in Apple's terms. It reads the app at footplate-ios@444bbce
-(the product code is the same at the commit of the shots) on 30 Nov 2026,
-against Apple's page on app privacy details
+on 30 Nov 2026, against Apple's page on app privacy details
 (`https://developer.apple.com/app-store/app-privacy-details/`, which shows no
 date). The app sends nothing to a tracker and has no analytics, crash reporter or
 other SDK: the project has no external dependency (`AGENTS.md`). So every row

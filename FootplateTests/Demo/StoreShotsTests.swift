@@ -158,6 +158,11 @@ final class StoreShotsTests: XCTestCase {
             nav.showYards()
             try await shoot("06-yards")
             nav.yardListShown = false
+
+            // Pages stands on the yard's list, the demo's one page. The list is
+            // read by the screen's own model, so the shot's settle is the wait.
+            nav.showPages()
+            try await shoot("07-pages")
         }
     }
 
