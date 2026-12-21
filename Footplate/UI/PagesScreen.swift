@@ -79,6 +79,7 @@ struct PageView: View {
     var route: PageRoute
     var openBead: (String) -> Void
     @Environment(\.openURL) private var openURL
+    @Environment(\.pageLinks) private var pageLinks
     /// Comments, versions and information, one at a time.
     @State private var sheet: PageSheet?
     @State private var copied = false
@@ -186,18 +187,30 @@ struct PageView: View {
         switch which {
         case .comments:
             PageComments(model: model, headed: false)
+                .environment(\.openURL, sheetLinks)
         case .versions:
             PageVersions(model: model, headed: false) { index in
                 model.select(index)
                 sheet = nil
             }
         case .information:
-            // The bead opens under this sheet, so the sheet goes first.
-            PageInfo(model: model) { bead in
-                sheet = nil
-                openBead(bead)
-            }
+            PageInfo(model: model, openBead: openBeadFromSheet)
+                .environment(\.openURL, sheetLinks)
         }
+    }
+
+    /// A bead opens under a sheet, so the sheet goes first.
+    private func openBeadFromSheet(_ bead: String) {
+        sheet = nil
+        openBead(bead)
+    }
+
+    /// The words of a sheet. A kept page's address shuts the sheet when its
+    /// page opens: the sheet is this view's own state, which `PageLinks` cannot
+    /// reach, and left up it would stand over the page the tap opened, or over
+    /// the one it was already on.
+    private var sheetLinks: OpenURLAction {
+        proseLinks(openBead: openBeadFromSheet, pages: pageLinks, closing: { sheet = nil })
     }
 
     private var scrolling: some View {
@@ -207,8 +220,10 @@ struct PageView: View {
                 if let page = model.page {
                     Text(page.title).themeType(.title).accessibilityAddTraits(.isHeader)
                     PageInfo(model: model, openBead: openBead)
+                        .environment(\.openURL, scrollingLinks)
                     PageVersions(model: model, headed: true) { model.select($0) }
                     PageComments(model: model, headed: true)
+                        .environment(\.openURL, scrollingLinks)
                 } else if model.pageError == nil {
                     ProgressView()
                 }
@@ -218,6 +233,11 @@ struct PageView: View {
         }
         .navigationTitle(route.bead)
         .refreshable { await model.open(route) }
+    }
+
+    /// The words of the `scrolling` layout, which draws no sheet of its own.
+    private var scrollingLinks: OpenURLAction {
+        proseLinks(openBead: openBead, pages: pageLinks)
     }
 
     /// Why the page could not be read, at the top of what is pulled, so a

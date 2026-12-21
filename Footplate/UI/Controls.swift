@@ -89,15 +89,21 @@ func linkedText(_ line: String, beads: Set<String> = []) -> Text {
 /// chip opens its bead through `openBead`; a web address of a kept page's
 /// shape is `pages`' to look for in the paired yards' pages, and opens in the
 /// page view or, where none lists it, in the browser; any other address opens
-/// as before, by the system.
+/// as before, by the system. `closing` is for a screen whose words stand in a
+/// sheet of its own state, which `pages` cannot shut: it runs when a kept
+/// page's address opens its page, and for no other tap.
 @MainActor
-func proseLinks(openBead: @escaping (String) -> Void, pages: PageLinks? = nil) -> OpenURLAction {
+func proseLinks(
+    openBead: @escaping (String) -> Void,
+    pages: PageLinks? = nil,
+    closing: @escaping @MainActor () -> Void = {}
+) -> OpenURLAction {
     OpenURLAction { url in
         if let id = chippedBead(url) {
             openBead(id)
             return .handled
         }
-        return pages?.open(url) == true ? .handled : .systemAction
+        return pages?.open(url, closing: closing) == true ? .handled : .systemAction
     }
 }
 

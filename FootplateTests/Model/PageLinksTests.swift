@@ -152,14 +152,16 @@ final class PageLinksTests: XCTestCase {
         let slow = yard([PageRow(id: "yd-summary", host: host)])
         slow.holdNextPages = true
         var browser: [URL] = []
+        var closed = 0
         let address = url("https://\(host)/")
         let links = makeLinks(["laptop": slow], clock: clock, external: { browser.append($0) })
-        let waiting = Task { await links.follow(address) }
+        let waiting = Task { await links.follow(address, closing: { closed += 1 }) }
         try await until("the lookup to wait") { slow.pagesHeld && !clock.pending().isEmpty }
         XCTAssertEqual(clock.pending(), [.seconds(3)])
         clock.advance(.seconds(3))
         await waiting.value
         XCTAssertEqual(browser, [address], "a lookup past the wait opens the address in the browser")
+        XCTAssertEqual(closed, 0, "and shuts nothing the tap stands in")
         slow.releasePages()
 
         // One yard is out, another has the page: it opens at once, with the wait unspent.
@@ -180,8 +182,9 @@ final class PageLinksTests: XCTestCase {
             ["south": failing, "laptop": yard([])], clock: clock,
             external: { failedBrowser.append($0) }
         )
-        await down.follow(address)
+        await down.follow(address, closing: { closed += 1 })
         XCTAssertEqual(failedBrowser, [address], "failed and unlisted yards open the address in the browser")
+        XCTAssertEqual(closed, 0, "and shut nothing the tap stands in")
     }
 
     /// The hit's page opens on the Pages tab, in its yard.
@@ -190,41 +193,47 @@ final class PageLinksTests: XCTestCase {
         let nav = Nav()
         nav.place = .crew
         var shut = 0
+        // What `shut` stood at when each `closing` ran: after the sheets, once per hit.
+        var closedAfter: [Int] = []
         let links = makeLinks([:], records: records, nav: nav, closeSheets: { shut += 1 })
         XCTAssertEqual(records.kept.selected, "south")
-        XCTAssertTrue(links.show(PageHit(yard: "laptop", id: "yd-report", version: 2)))
+        XCTAssertTrue(links.show(PageHit(yard: "laptop", id: "yd-report", version: 2), closing: { closedAfter.append(shut) }))
         XCTAssertEqual(records.kept.selected, "laptop")
         XCTAssertEqual(nav.place, .pages)
         XCTAssertEqual(nav.pagesPath, [.page(PageRoute(yard: "laptop", bead: "yd-report", version: 2))])
         XCTAssertEqual(shut, 1)
         // The yard already selected stays, the current version is none in particular.
-        XCTAssertTrue(links.show(PageHit(yard: "laptop", id: "yd-plan", version: nil)))
+        XCTAssertTrue(links.show(PageHit(yard: "laptop", id: "yd-plan", version: nil), closing: { closedAfter.append(shut) }))
         XCTAssertEqual(records.kept.selected, "laptop")
         XCTAssertEqual(nav.pagesPath, [.page(PageRoute(yard: "laptop", bead: "yd-plan"))])
         // A yard forgotten since the lookup is none to open.
         nav.place = .decide
-        XCTAssertFalse(links.show(PageHit(yard: "gone", id: "yd-plan", version: nil)))
+        XCTAssertFalse(links.show(PageHit(yard: "gone", id: "yd-plan", version: nil), closing: { closedAfter.append(shut) }))
         XCTAssertEqual(nav.place, .decide)
         XCTAssertEqual(shut, 2)
+        XCTAssertEqual(closedAfter, [1, 2], "closing runs once for each page shown, after the sheets, and not for a yard gone")
     }
 
     func testAFollowedAddressOpensThePageOrTheBrowser() async {
         let records = records()
         let nav = Nav()
         var browser: [URL] = []
+        var closed = 0
         let laptop = yard([PageRow(id: "yd-summary", host: host)])
         let links = makeLinks(["laptop": laptop, "ghost": yard([PageRow(id: "yd-ghost", host: "p-7.yardr.page")])],
                           records: records, nav: nav, external: { browser.append($0) })
-        await links.follow(url("https://\(host)/v/2/"))
+        await links.follow(url("https://\(host)/v/2/"), closing: { closed += 1 })
         XCTAssertEqual(nav.pagesPath, [.page(PageRoute(yard: "laptop", bead: "yd-summary", version: 2))])
         XCTAssertEqual(browser, [])
+        XCTAssertEqual(closed, 1, "the page shown shuts what the tap stands in, once")
         // A stranger's page of the same domain, and a yard followed that is paired no more.
         let stranger = url("https://p-99.yardr.page/")
-        await links.follow(stranger)
+        await links.follow(stranger, closing: { closed += 1 })
         let ghost = url("https://p-7.yardr.page/")
-        await links.follow(ghost)
+        await links.follow(ghost, closing: { closed += 1 })
         XCTAssertEqual(browser, [stranger, ghost])
         XCTAssertEqual(nav.pagesPath.count, 1)
+        XCTAssertEqual(closed, 1, "an address that goes to the browser shuts nothing")
     }
 
     /// The tap itself: an address of a page's shape is taken and looked for,
@@ -239,14 +248,16 @@ final class PageLinksTests: XCTestCase {
         }
         XCTAssertEqual(laptop.pagesAsked, 0)
         laptop.holdNextPages = true
-        XCTAssertTrue(links.open(url("https://\(host)/")))
-        XCTAssertTrue(links.open(url("https://\(host)/")))
+        var closed: [String] = []
+        XCTAssertTrue(links.open(url("https://\(host)/"), closing: { closed.append("first") }))
+        XCTAssertTrue(links.open(url("https://\(host)/"), closing: { closed.append("second") }))
         try await until("the lookup") { laptop.pagesHeld }
         XCTAssertEqual(laptop.pagesAsked, 1)
         laptop.releasePages()
         try await until("the page") { nav.place == .pages }
         XCTAssertEqual(nav.pagesPath, [.page(PageRoute(yard: "laptop", bead: "yd-summary"))])
         XCTAssertEqual(browser, [])
+        XCTAssertEqual(closed, ["first"], "the second tap is dropped, its closing with it")
         // Looked for again once it is done.
         nav.place = .crew
         XCTAssertTrue(links.open(url("https://\(host)/")))
@@ -262,7 +273,8 @@ final class PageLinksTests: XCTestCase {
         let links = makeLinks(["laptop": laptop], nav: nav)
         var beads: [String] = []
         var taken: [Bool] = []
-        let action = proseLinks(openBead: { beads.append($0) }, pages: links)
+        var closed = 0
+        let action = proseLinks(openBead: { beads.append($0) }, pages: links, closing: { closed += 1 })
         action(beadURL("yd-gate")!) { taken.append($0) }
         action(url("https://\(host)/")) { taken.append($0) }
         try await until("both taps to be taken") { taken.count == 2 }
@@ -270,6 +282,7 @@ final class PageLinksTests: XCTestCase {
         XCTAssertEqual(taken, [true, true])
         try await until("the page") { nav.place == .pages }
         XCTAssertEqual(nav.pagesPath, [.page(PageRoute(yard: "laptop", bead: "yd-summary"))])
+        XCTAssertEqual(closed, 1, "the address shuts what it stands in once its page shows, the chip nothing")
     }
 
     /// A demo's pages carry no host, so none of its words opens one.

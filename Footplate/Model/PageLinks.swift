@@ -73,6 +73,11 @@ private func versionNamed(by path: String) -> Int? {
 /// system's `open`, so that a yard that is away delays a link by that wait at
 /// most. A row with no host (a page the edge gave none yet, and the demo's)
 /// never matches.
+///
+/// A page that opens shuts what stands over the tab it leaves (`closeSheets`)
+/// and, through the tap's `closing`, what the tapping screen holds itself,
+/// where `closeSheets` cannot reach: a sheet kept in that screen's own state.
+/// An address that ends in the browser shuts neither.
 @MainActor
 final class PageLinks {
     /// The followed yards by name at the edge; set by the app once its
@@ -112,11 +117,14 @@ final class PageLinks {
     /// A tap on `url` in prose: true where this takes it over, an address of
     /// a kept page's shape, which is then looked for and opened as a page or
     /// in the browser; false where the system opens it, as it always did.
-    func open(_ url: URL) -> Bool {
+    /// `closing` shuts what the tapping screen holds itself (a sheet of its own
+    /// state): it runs once the page is shown, never for the browser. A second
+    /// tap on an address still being looked for is dropped, its `closing` too.
+    func open(_ url: URL, closing: @escaping @MainActor () -> Void = {}) -> Bool {
         guard pageAddress(url) != nil else { return false }
         if looking.insert(url).inserted {
             Task {
-                await follow(url)
+                await follow(url, closing: closing)
                 looking.remove(url)
             }
         }
@@ -124,9 +132,9 @@ final class PageLinks {
     }
 
     /// Opens `url` as the page view's page where a yard lists it, else in the
-    /// browser.
-    func follow(_ url: URL) async {
-        if let hit = await resolve(url), show(hit) { return }
+    /// browser. `closing` runs only for the page.
+    func follow(_ url: URL, closing: @MainActor () -> Void = {}) async {
+        if let hit = await resolve(url), show(hit, closing: closing) { return }
         external(url)
     }
 
@@ -179,11 +187,13 @@ final class PageLinks {
     /// Opens the hit's page on the Pages tab, over its list, at the version
     /// the address named. The yard is selected where another was (as a
     /// notification's tap selects it), and what stands over the tab the person
-    /// leaves is shut. False for a yard paired no more.
+    /// leaves is shut, then what `closing` shuts. False for a yard paired no
+    /// more, which shuts nothing.
     @discardableResult
-    func show(_ hit: PageHit) -> Bool {
+    func show(_ hit: PageHit, closing: @MainActor () -> Void = {}) -> Bool {
         guard records.kept.yards.contains(where: { $0.name == hit.yard }) else { return false }
         closeSheets()
+        closing()
         if records.kept.selected != hit.yard {
             records.select(hit.yard)
         }

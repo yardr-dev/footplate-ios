@@ -112,17 +112,20 @@ Under `Footplate/`:
   which reads a letter's words into the blocks they are drawn as, as the
   desktop's `markdown.rs` does and over Unicode scalars as it does.
   `PageLinks` opens a kept page's address, tapped in the app's own words (a
-  letter, a note, a card's question or description), in the page view where
+  letter, a note, a card's question or description, a page's comments and
+  version note), in the page view where
   a paired yard lists that page for this phone's user: `pageAddress` reads the
   two shapes a page's host serves (`https://p-<n>.<domain>/`, the current
   version, and `/v/<n>/`, version n), `resolve` asks each paired yard's
   `pages()` at the tap, no list kept and 3 seconds at most, for the row whose
   `host` is the address's (case ignored, an empty host never), and a hit
-  closes the open sheets, selects that yard and pushes the page
-  (`Nav.showPage`; its `PageRoute.version` is taken by `PagesModel.open` at a
-  visit's first read). Any other address, and a miss, a failed yard or a wait
-  that ran out, goes to Safari as before, as do a page's own links inside
-  `PageWebView` and the words of `PagesScreen`'s page info and comments.
+  closes the open sheets, runs the tap's `closing`, selects that yard and
+  pushes the page (`Nav.showPage`; its `PageRoute.version` is taken by
+  `PagesModel.open` at a visit's first read). `closing` shuts what the tapping
+  screen holds in its own state, out of the open sheets' reach: `PageView`'s
+  sheet, for the words of its comments and information. Any other address, and
+  a miss, a failed yard or a wait that ran out, goes to Safari as before, the
+  sheet staying up, as do a page's own links inside `PageWebView`.
   `ConversationModel` also holds the composer's dictation: the microphone's
   gate, a recording's state machine and the words it writes into the draft,
   over the `Speech/` seam.
