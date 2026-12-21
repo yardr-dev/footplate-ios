@@ -122,14 +122,14 @@ final class Nav {
     /// Pair another yard, over the tabs. The Pair root, shown while no
     /// yard is paired, is the records', not this.
     var pairing: Bool
-    /// The paired-yards sheet, opened by a wake with no usable target.
+    /// The yard drawer, a `SidePanel` over the tabs: opened by a place's
+    /// burger and by a wake with no usable target.
     var yardListShown: Bool
     /// The operator's Providers sheet.
     var providersShown: Bool
-    /// Forget this yard's confirmation, asked after the switch
-    /// sheet shuts.
+    /// Forget this yard's confirmation, asked after the drawer shuts.
     var confirmingForget: Bool
-    /// Rename this yard's prompt, asked after the switch sheet shuts.
+    /// Rename this yard's prompt, asked after the drawer shuts.
     var renaming: Bool
     /// Sign in, over the Pair screen or the tabs.
     var signIn: SignInRequest?
@@ -253,7 +253,7 @@ final class Nav {
         signIn = SignInRequest(again: again)
     }
 
-    /// A wake without a usable target opens the paired-yards list,
+    /// A wake without a usable target opens the yard drawer over Crew,
     /// clearing any stale row the person had open.
     func showYardList() {
         place = .crew

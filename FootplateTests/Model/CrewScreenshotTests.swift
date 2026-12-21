@@ -16,13 +16,14 @@ import XCTest
 // conversation naming bead ids, a chip's
 // bead as a sheet over the chat, letters naming open asks, each with its
 // preview and its Open card, a conversation with a party of a
-// linked yard, and the yard switch with two yards,
+// linked yard, and the yard drawer with two yards,
 // one away, at the default text size and at two
 // large ones, with a yard of its own beside the edge's, and with a yard
 // of another account's the account is a member of, and with a yard of each
-// way its channel can stand (footplate-ios-ja7d), and the yard switch of an
+// way its channel can stand (footplate-ios-ja7d), and the yard drawer of an
 // operator's device with its Shell cards row off, on and from before the
-// switch (footplate-ios-m49h). Hand-run for the bead
+// switch (footplate-ios-m49h; the drawer is footplate-ios-dvqk's, and the
+// shots still carry the names of the sheet it replaced). Hand-run for the bead
 // note; the gate runs it too, and it only asserts that each screen
 // renders non-empty at phone size.
 // PNGs land in `TEST_RUNNER_CREW_SHOTS_DIR`, or the temporary
@@ -1095,7 +1096,7 @@ final class CrewScreenshotTests: XCTestCase {
         pageLine.leave()
     }
 
-    /// The yard switch with the edge's own yard and a yard of its own
+    /// The yard drawer with the edge's own yard and a yard of its own
     /// beside it, the second called by its address (footplate-ios-hj6s).
     func testYardSwitchNamesAYardOfItsOwnByItsAddress() async throws {
         let scene = try XCTUnwrap(
@@ -1147,7 +1148,7 @@ final class CrewScreenshotTests: XCTestCase {
         )
     }
 
-    /// The yard switch with the account's own yard and one of another
+    /// The yard drawer with the account's own yard and one of another
     /// account's it is a member of, which says so beside its name
     /// (footplate-ios-n0vs), and the Shell cards row of the operator's
     /// device (footplate-ios-m49h).
@@ -1203,7 +1204,7 @@ final class CrewScreenshotTests: XCTestCase {
             }
         }
         // The operator sees the switch off, then on only after the unlock
-        // and the yard's answer. Capture the same yard switch in each state
+        // and the yard's answer. Capture the same yard drawer in each state
         // and appearance.
         XCTAssertEqual(inbox.state.shellCards, ShellCardsRow(on: false))
         try await shoot("off")
@@ -1231,11 +1232,11 @@ final class CrewScreenshotTests: XCTestCase {
         )
     }
 
-    /// The yard switch with yards the person named themselves: an edge
+    /// The yard drawer with yards the person named themselves: an edge
     /// yard and a yard of its own under the names given them, a yard of
     /// another account with its note beside the name given, and one
     /// never named, called as it was (footplate-ios-jyh8). Rename this
-    /// yard stands under the rows beside Forget this yard.
+    /// yard and Forget this yard are the current row's menu.
     func testYardSwitchShowsTheNamesAPersonGaveTheirYards() async throws {
         let scene = try XCTUnwrap(
             UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }.first,
@@ -1290,7 +1291,7 @@ final class CrewScreenshotTests: XCTestCase {
         try await render(YardSwitchView(state: inbox.state), scene: scene, to: dir.appendingPathComponent("switch-named.png"))
     }
 
-    /// The yard switch with a yard of each way a channel can stand
+    /// The yard drawer with a yard of each way a channel can stand
     /// (footplate-ios-ja7d): sealed in place, with the line that lasts and
     /// the offer to pair again by QR; sealed by a pairing; one that refused
     /// its key, which could not be sealed; and two that say nothing, a key
@@ -1353,8 +1354,11 @@ final class CrewScreenshotTests: XCTestCase {
     }
 
     /// A person with a dozen yards (footplate-ios-jyh8): their rows are
-    /// taller than the sheet, so the switch scrolls, and what it holds
-    /// takes in the buttons under the rows, Rename this yard among them.
+    /// taller than the drawer, so its list scrolls, and what it holds takes
+    /// in the Pair another yard row under the rows. Rename and Forget are the
+    /// current row's menu now (footplate-ios-dvqk), and the foot, Providers
+    /// and the Shell cards switch, stands pinned under the list: it is in
+    /// view whatever the list's offset.
     func testYardSwitchOfThirteenYardsScrollsToItsButtons() async throws {
         let scene = try XCTUnwrap(
             UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }.first,
@@ -1380,12 +1384,12 @@ final class CrewScreenshotTests: XCTestCase {
             if let scroll = view as? UIScrollView { found.append(scroll) }
             return found
         }
-        let scroll = try XCTUnwrap(scrollViews(in: window).first, "the switch does not scroll")
-        // Thirteen rows of 64 and three buttons of 48 are more than the
+        let scroll = try XCTUnwrap(scrollViews(in: window).first, "the drawer's list does not scroll")
+        // Thirteen rows of 64 and the add row of 48 are more than the
         // window is tall, and all of it is in what scrolls.
-        XCTAssertGreaterThan(scroll.contentSize.height, 13 * 64 + 3 * 48)
+        XCTAssertGreaterThan(scroll.contentSize.height, 13 * 64 + 48)
         XCTAssertGreaterThan(scroll.contentSize.height, scroll.bounds.height)
-        // Scrolled to its end, the buttons stand in view.
+        // Scrolled to its end, the add row stands in view.
         scroll.contentOffset.y = scroll.contentSize.height - scroll.bounds.height + scroll.adjustedContentInset.bottom
         try await Task.sleep(for: .milliseconds(300))
         window.layoutIfNeeded()
@@ -1397,6 +1401,26 @@ final class CrewScreenshotTests: XCTestCase {
         let png = try XCTUnwrap(image.pngData(), "the rendered screen has no PNG")
         try png.write(to: dir.appendingPathComponent("switch-thirteen-end.png"))
         XCTAssertGreaterThan(png.count, 10000, "the rendered screen looks blank")
+        XCTAssertTrue(try words(in: image).contains("Pair another yard"), "the end of the list has the add row")
+        window.isHidden = true
+
+        // The operator's foot is pinned under the list: at the top of a
+        // list of thirteen it is in view, and it is the list's end that
+        // is not.
+        var operators = InboxState(head: "Yard 4 · jo", yards: rows)
+        operators.providers = true
+        operators.shellCards = ShellCardsRow(on: false)
+        let pinned = try await renderWindow(
+            YardSwitchView(state: operators), scene: scene, to: dir.appendingPathComponent("switch-thirteen-foot.png")
+        )
+        defer { pinned.isHidden = true }
+        let top = UIGraphicsImageRenderer(bounds: pinned.bounds, format: format).image { _ in
+            pinned.drawHierarchy(in: pinned.bounds, afterScreenUpdates: true)
+        }
+        let shown = try words(in: top)
+        XCTAssertTrue(shown.contains("Providers"), "the foot stands in view over a long list: \(shown)")
+        XCTAssertTrue(shown.contains("Shell cards"), "the foot stands in view over a long list: \(shown)")
+        XCTAssertFalse(shown.contains("Pair another yard"), "the add row is the list's end, below the fold")
     }
 
     private func render(_ view: some View, scene: UIWindowScene, to file: URL) async throws {

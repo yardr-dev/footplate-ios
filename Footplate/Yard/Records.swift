@@ -272,7 +272,7 @@ struct PairedYard: Equatable, Sendable {
     /// this phone for a yard paired before the channel and waits
     /// for the yard to take its registration (yardr-n9d2). Nil
     /// where no key stands. The words are the record's, as the
-    /// yard will keep them; the yard switch says them once the
+    /// yard will keep them; the yard drawer says them once the
     /// yard's key stands beside the device's (`channelNote`).
     var sealedHow: String? = nil
 
@@ -290,7 +290,7 @@ struct PairedYard: Equatable, Sendable {
     /// so the label follows the call, not the record.
     private var callsSealed: Bool { origin.isEmpty && channel != nil }
 
-    /// What the yard switch says of the channel, which is what the
+    /// What the yard drawer says of the channel, which is what the
     /// yard's calls do: `sealed (paired)` or `sealed (in place)`
     /// where they go sealed, by how the key came to stand, and
     /// nothing where they go plain: a yard of its own, a pairing

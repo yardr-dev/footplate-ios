@@ -509,7 +509,14 @@ final class InboxModelTests: XCTestCase {
             home.state.status = status
             let state = await waitFor("\(status)", state: { model.state }) { $0.word == word }
             XCTAssertEqual(state.action, action, "\(status)")
+            // The header's yard line takes the word in the user's place; the
+            // yard and the user are the model's, and stay whatever the word.
+            XCTAssertEqual(state.headYard, "south", "\(status)")
+            XCTAssertEqual(state.headUser, "jo", "\(status)")
         }
+        // Where no row is selected the whole head is the yard.
+        XCTAssertEqual(InboxState(head: "laptop · jo").headYard, "laptop · jo")
+        XCTAssertNil(InboxState(head: "laptop · jo").headUser)
     }
 
     func testAYardOfItsOwnIsNeverSignedOut() {
@@ -609,7 +616,7 @@ final class InboxModelTests: XCTestCase {
         home.up(loaded())
         laptop.state.status = .down(words: "The yard is away: the edge cannot reach it.", short: "yard away")
         let model = inbox()
-        // The switch sheet and Forget's confirmation stand open.
+        // The yard drawer and Forget's confirmation stand open.
         XCTAssertFalse(nav.yardListShown)
         XCTAssertFalse(nav.confirmingForget)
         nav.yardListShown = true
@@ -618,6 +625,8 @@ final class InboxModelTests: XCTestCase {
         let south = state.yards.first { $0.name == "" }!
         XCTAssertEqual(south.waiting, "2 to decide")
         XCTAssertEqual(state.waiting, 2)
+        // The drawer's head counts the yards paired.
+        XCTAssertEqual(state.yardsCount, "2 paired")
         // An ask the yard will take the default of is no wait: beside the two
         // that wait it changes no count and calls no one, and its asker is not
         // `waiting on you` for it. Where the yard drops the default it is the
@@ -663,7 +672,8 @@ final class InboxModelTests: XCTestCase {
         XCTAssertEqual(nav.linesPath, [])
         XCTAssertEqual(nav.pagesPath, [])
         XCTAssertEqual(records.kept.yards.map(\.name), [""])
-        // Yards stand: the switch and its confirmation are untouched.
+        XCTAssertEqual(model.state.yardsCount, "1 paired")
+        // Yards stand: the drawer and its confirmation are untouched.
         XCTAssertTrue(nav.yardListShown)
         XCTAssertTrue(nav.confirmingForget)
 
@@ -684,7 +694,7 @@ final class InboxModelTests: XCTestCase {
             "The edge did not end the session: The edge is down: the account service did not answer."
         )
         XCTAssertNil(records.kept.account)
-        // The tabs go with it: the switch and its confirmation shut.
+        // The tabs go with it: the drawer and its confirmation shut.
         XCTAssertFalse(nav.yardListShown)
         XCTAssertFalse(nav.confirmingForget)
 
@@ -746,7 +756,7 @@ final class InboxModelTests: XCTestCase {
         XCTAssertEqual(model.state.head, "laptop · jo")
     }
 
-    // The Shell cards row of the yard switch (yardr-dstz): offered to the
+    // The Shell cards row of the yard drawer (yardr-dstz): offered to the
     // device that is the yard's operator's and to no other; off while the
     // yard says nothing of it; and turned on only after the phone's unlock,
     // with `weighed`, once; off at once, with none. A change that does not
@@ -758,12 +768,17 @@ final class InboxModelTests: XCTestCase {
         // A yard not read has no row; nor has one whose operator is another
         // user (a member's device), or that names none, whatever it sends.
         XCTAssertNil(model.state.shellCards)
+        // The drawer's foot says nothing of whose they are until the yard is
+        // read: an operator's device cannot be told from a member's before.
+        XCTAssertFalse(model.state.notOperator)
         laptop.up(loaded(operator: "alice", shellCards: "true"))
         XCTAssertNil(model.state.shellCards, "a member's device is offered none")
         XCTAssertFalse(model.state.providers)
+        XCTAssertTrue(model.state.notOperator, "the foot says whose they are")
         laptop.up(loaded(operator: "", shellCards: "true"))
         XCTAssertNil(model.state.shellCards, "a yard with no operator has no operator's device")
         XCTAssertFalse(model.state.providers)
+        XCTAssertTrue(model.state.notOperator)
         // A member's device is told no moves of it either, and sends nothing.
         laptop.up(loaded(operator: "alice"))
         laptop.event(event(152, "setting_changed", "alice", ["key": .string("shell_cards"), "value": .string("true")]))
@@ -777,6 +792,7 @@ final class InboxModelTests: XCTestCase {
         laptop.up(loaded(operator: "jo", shellCards: "false"))
         XCTAssertEqual(model.state.shellCards, ShellCardsRow(on: false))
         XCTAssertTrue(model.state.providers)
+        XCTAssertFalse(model.state.notOperator, "the operator's foot has the entries, not the line")
         laptop.up(loaded(operator: "jo"))
         XCTAssertEqual(model.state.shellCards, ShellCardsRow(on: false))
         laptop.up(loaded(operator: "jo", shellCards: "false"))

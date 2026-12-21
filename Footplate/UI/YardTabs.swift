@@ -4,8 +4,8 @@ import UserNotifications
 
 // The four places as tabs (design 3.5): Crew, Decide with the waiting
 // count as its badge, Lines and Pages, each a NavigationStack. The yard
-// switch is one sheet over the tabs, since a sheet in every place on
-// the one flag opens on no first tap, with Forget's confirmation and
+// drawer is one `SidePanel` over the tabs, bars and all, on the one flag the
+// burgers and a wake with no target set, with Forget's confirmation and
 // Rename's prompt after it; Pair another yard and Sign in are covers
 // over the tabs; the notification permission is asked once the tabs
 // open.
@@ -70,39 +70,41 @@ struct TabsView: View {
         .fullScreenCover(isPresented: tabsSignIn) {
             signInScreen
         }
-        .sheet(isPresented: $nav.yardListShown) {
-            YardSwitchView(
-                state: inbox.state,
-                onSelect: { name in
-                    inbox.select(name)
-                    nav.yardListShown = false
-                },
-                onPairAnother: {
-                    nav.yardListShown = false
-                    inbox.pairAnother()
-                },
-                onPairAgainByQR: {
-                    nav.yardListShown = false
-                    inbox.pairAnother()
-                },
-                onRename: {
-                    nav.yardListShown = false
-                    newName = inbox.renaming()?.given ?? ""
-                    nav.renaming = true
-                },
-                onForget: {
-                    nav.yardListShown = false
-                    nav.confirmingForget = true
-                },
-                // The sheet stays: the row says how the change came out.
-                onShellCards: { on in
-                    Task { await inbox.turnShellCards(on) }
-                },
-                onProviders: {
-                    nav.yardListShown = false
-                    nav.providersShown = true
-                }
-            )
+        .overlay {
+            SidePanel(edge: .leading, isPresented: $nav.yardListShown) {
+                YardSwitchView(
+                    state: inbox.state,
+                    onSelect: { name in
+                        inbox.select(name)
+                        nav.yardListShown = false
+                    },
+                    onPairAnother: {
+                        nav.yardListShown = false
+                        inbox.pairAnother()
+                    },
+                    onPairAgainByQR: {
+                        nav.yardListShown = false
+                        inbox.pairAnother()
+                    },
+                    onRename: {
+                        nav.yardListShown = false
+                        newName = inbox.renaming()?.given ?? ""
+                        nav.renaming = true
+                    },
+                    onForget: {
+                        nav.yardListShown = false
+                        nav.confirmingForget = true
+                    },
+                    // The drawer stays: the row says how the change came out.
+                    onShellCards: { on in
+                        Task { await inbox.turnShellCards(on) }
+                    },
+                    onProviders: {
+                        nav.yardListShown = false
+                        nav.providersShown = true
+                    }
+                )
+            }
         }
         .sheet(isPresented: $nav.providersShown) {
             ProvidersScreen(model: inbox.providersModel, onClose: {

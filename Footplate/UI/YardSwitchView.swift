@@ -1,15 +1,22 @@
 import SwiftUI
 
-// The yard switch (design 3.5): each paired yard by its name (the name
-// the person gave it, else the account's own by the yard's own, a yard
-// of its own by its address's host and port) with its waiting count as
-// words or its follow's word, the selected one marked by the rust yard
-// line at its left; an unreachable yard stays selectable. A row's second
-// line says the user and, where the yard's calls go sealed, how its key
-// came to stand (`sealed (in place)` with the line that lasts under it),
-// or that it could not be sealed. Pair another yard, Rename this yard
-// and Forget this yard stand under the rows, and under them the Shell
-// cards switch of the selected yard, for the device that is its operator's.
+// The yard drawer (the one-header design, 3.3), which `SidePanel` carries over
+// the places. Its head says `Yards` and how many are paired, or in a demo how
+// many are the demo's. Under it stands each paired yard by its name (the name
+// the person gave it, else the account's own by the yard's own, a yard of its
+// own by its address's host and port) with its waiting count as words or its
+// follow's word, the selected one marked by the rust yard line at its left; an
+// unreachable yard stays selectable. A row's second line says the user and,
+// where the yard's calls go sealed, how its key came to stand (`sealed (in
+// place)` with the line that lasts under it), or that it could not be sealed.
+// The selected yard's row has a chevron and opens a menu of Rename this yard
+// and Forget this yard; the demo's has neither, since it is nothing to rename
+// or forget. Pair another yard, which in a demo is Pair a real yard, is the
+// list's last row.
+// Under the list, pinned to the panel's foot on the sunken surface, stands the
+// selected yard's own: its name, and for the device that is its operator's the
+// Providers entry and the Shell cards switch, for any other one line that says
+// whose they are.
 struct YardSwitchView: View {
     var state: InboxState
     var onSelect: (String) -> Void = { _ in }
@@ -19,67 +26,67 @@ struct YardSwitchView: View {
     var onForget: () -> Void = {}
     var onShellCards: (Bool) -> Void = { _ in }
     var onProviders: () -> Void = {}
+    @Environment(\.dynamicTypeSize) private var dynamicTypeSize
 
-    // The rows and the buttons under them scroll together: a person with
-    // a dozen yards has more rows than the sheet is tall, and the buttons
-    // would stand below its edge.
+    // The rows scroll: a person with a dozen yards has more rows than the
+    // panel is tall, and Pair another yard is the last of them. The selected
+    // yard's own stays pinned below the list while it fits. At accessibility
+    // sizes the list and foot scroll together, so the words in the foot are
+    // reachable when they need more room than the panel has.
     var body: some View {
-        ScrollView {
-            content
+        VStack(spacing: 0) {
+            head
+            if dynamicTypeSize.isAccessibilitySize {
+                ScrollView {
+                    VStack(spacing: 0) {
+                        list
+                        foot
+                    }
+                }
+                .scrollBounceBehavior(.basedOnSize)
+            } else {
+                ScrollView {
+                    list
+                }
+                .scrollBounceBehavior(.basedOnSize)
+                foot
+            }
         }
-        .scrollBounceBehavior(.basedOnSize)
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
         .background(ThemeColor.surfaceApp.color.ignoresSafeArea())
         .foregroundStyle(ThemeColor.textPrimary.color)
     }
 
-    private var content: some View {
+    private var hairline: some View {
+        Rectangle()
+            .fill(ThemeColor.borderSubtle.color)
+            .frame(height: 1)
+    }
+
+    private var head: some View {
+        VStack(spacing: 0) {
+            HStack(alignment: .firstTextBaseline, spacing: 12) {
+                Text("Yards")
+                    .themeType(.section)
+                    .foregroundStyle(ThemeColor.textPrimary.color)
+                    .accessibilityAddTraits(.isHeader)
+                Spacer(minLength: 0)
+                Text(state.yardsCount)
+                    .themeType(.meta)
+                    .foregroundStyle(ThemeColor.textSecondary.color)
+            }
+            .padding(.horizontal, 20)
+            .padding(.top, 14)
+            .padding(.bottom, 8)
+            hairline
+        }
+    }
+
+    private var list: some View {
         VStack(alignment: .leading, spacing: 0) {
             ForEach(state.yards, id: \.name) { yard in
                 VStack(alignment: .leading, spacing: 0) {
-                    Button {
-                        onSelect(yard.name)
-                    } label: {
-                        HStack(spacing: 0) {
-                            Rectangle()
-                                .fill(yard.selected ? ThemeColor.accent.color : ThemeColor.surfaceApp.color)
-                                .frame(width: 3)
-                            VStack(alignment: .leading, spacing: 2) {
-                                // A yard of its own is called by its address,
-                                // and a long host loses its middle, not the
-                                // port that tells two on one host apart.
-                                Text(yard.title)
-                                    .themeType(.label)
-                                    .foregroundStyle(ThemeColor.textPrimary.color)
-                                    .lineLimit(1)
-                                    .truncationMode(.middle)
-                                Text(yard.channelNote.map { "\(yard.user) · \($0)" } ?? yard.user)
-                                    .themeType(.meta)
-                                    .foregroundStyle(ThemeColor.textSecondary.color)
-                            }
-                            .padding(.horizontal, 17)
-                            Spacer()
-                            if let waiting = yard.waiting {
-                                Text(waiting)
-                                    .themeType(.meta)
-                                    .foregroundStyle(ThemeColor.textAccent.color)
-                                    .padding(.trailing, 20)
-                            } else if let word = yard.word {
-                                Text(word)
-                                    .themeType(.meta)
-                                    .foregroundStyle(ThemeColor.textSecondary.color)
-                                    .padding(.trailing, 20)
-                            }
-                        }
-                        // At least 64, and as tall as its two lines need. The
-                        // yard line takes any height it is offered, so the
-                        // row is fixed to its own height, not left a share
-                        // of the screen.
-                        .frame(minHeight: 64)
-                        .fixedSize(horizontal: false, vertical: true)
-                        .contentShape(Rectangle())
-                    }
-                    .buttonStyle(.plain)
+                    yardButton(yard)
                     // The line that lasts beside `sealed (in place)`, whole:
                     // it is two sentences, so it wraps and is never cut.
                     if let caveat = yard.channelCaveat {
@@ -99,42 +106,168 @@ struct YardSwitchView: View {
                             .padding(.leading, 20)
                             .buttonStyle(.plain)
                     }
+                    hairline
                 }
             }
-            VStack(alignment: .leading, spacing: 12) {
-                // The demo yard is nothing to rename or forget, and
-                // pairing is what leaving it is for.
-                if state.demo {
-                    Button("Pair a real yard") { onPairAnother() }
-                        .buttonStyle(FootplateButtonStyle(primary: false))
-                } else {
-                    Button("Pair another yard") { onPairAnother() }
-                        .buttonStyle(FootplateButtonStyle(primary: false))
-                    Button("Rename this yard") { onRename() }
-                        .buttonStyle(FootplateButtonStyle(primary: false))
-                    Button("Forget this yard") { onForget() }
-                        .buttonStyle(FootplateButtonStyle(primary: false))
+            // The next yard to come. The demo yard is nothing to pair
+            // another beside, and pairing a real one is what leaving it is
+            // for.
+            Button(action: onPairAnother) {
+                HStack(spacing: 10) {
+                    Image(systemName: "plus")
+                        .font(.system(size: 16, weight: .semibold))
+                        .foregroundStyle(ThemeColor.textAccent.color)
+                        .accessibilityHidden(true)
+                    Text(state.demo ? "Pair a real yard" : "Pair another yard")
+                        .themeType(.label)
+                        .foregroundStyle(ThemeColor.textPrimary.color)
+                    Spacer(minLength: 0)
+                }
+                .padding(.horizontal, 20)
+                .frame(maxWidth: .infinity, minHeight: 48, alignment: .leading)
+                .contentShape(Rectangle())
+            }
+            .buttonStyle(.plain)
+            if let error = state.error {
+                Text(error)
+                    .themeType(.body)
+                    .foregroundStyle(ThemeColor.textError.color)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .padding(.horizontal, 20)
+                    .padding(.vertical, 12)
+            }
+        }
+        .frame(maxWidth: .infinity, alignment: .leading)
+    }
+
+    /// A tap on a yard selects it, and the drawer shuts; on the selected one
+    /// it opens what can be done to it. The demo's is the selected yard of
+    /// nothing to do, so it only shuts.
+    @ViewBuilder
+    private func yardButton(_ yard: YardRow) -> some View {
+        if yard.selected, !state.demo {
+            Menu {
+                Button("Rename this yard", action: onRename)
+                Button("Forget this yard", role: .destructive, action: onForget)
+            } label: {
+                label(of: yard, chevron: true)
+            }
+            .buttonStyle(.plain)
+            .accessibilityAddTraits(.isSelected)
+            .accessibilityHint("Rename or forget this yard")
+        } else {
+            Button {
+                onSelect(yard.name)
+            } label: {
+                label(of: yard, chevron: false)
+            }
+            .buttonStyle(.plain)
+            // The rust line says which yard is current to the eyes; this
+            // says it to VoiceOver, and to the by-hand UI tests.
+            .accessibilityAddTraits(yard.selected ? .isSelected : [])
+        }
+    }
+
+    private func label(of yard: YardRow, chevron: Bool) -> some View {
+        HStack(spacing: 0) {
+            Rectangle()
+                .fill(yard.selected ? ThemeColor.accent.color : ThemeColor.surfaceApp.color)
+                .frame(width: 3)
+            VStack(alignment: .leading, spacing: 2) {
+                HStack(spacing: 6) {
+                    // A yard of its own is called by its address, and a long
+                    // host loses its middle, not the port that tells two on
+                    // one host apart.
+                    Text(yard.title)
+                        .themeType(.label)
+                        .foregroundStyle(ThemeColor.textPrimary.color)
+                        .lineLimit(1)
+                        .truncationMode(.middle)
+                    if chevron {
+                        Image(systemName: "chevron.down")
+                            .font(.system(size: 12, weight: .semibold))
+                            .foregroundStyle(ThemeColor.textSecondary.color)
+                            .accessibilityHidden(true)
+                    }
+                }
+                Text(yard.channelNote.map { "\(yard.user) · \($0)" } ?? yard.user)
+                    .themeType(.meta)
+                    .foregroundStyle(ThemeColor.textSecondary.color)
+            }
+            .padding(.horizontal, 17)
+            Spacer()
+            if let waiting = yard.waiting {
+                Text(waiting)
+                    .themeType(.meta)
+                    .foregroundStyle(ThemeColor.textAccent.color)
+                    .padding(.trailing, 20)
+            } else if let word = yard.word {
+                Text(word)
+                    .themeType(.meta)
+                    .foregroundStyle(ThemeColor.textSecondary.color)
+                    .padding(.trailing, 20)
+            }
+        }
+        // At least 64, and as tall as its two lines need. The yard line takes
+        // any height it is offered, so the row is fixed to its own height, not
+        // left a share of the screen.
+        .frame(minHeight: 64)
+        .fixedSize(horizontal: false, vertical: true)
+        .contentShape(Rectangle())
+    }
+
+    /// The selected yard's own: nothing where the yard is not read, since
+    /// until then its operator's device cannot be told from a member's.
+    @ViewBuilder
+    private var foot: some View {
+        if state.providers || state.shellCards != nil || state.notOperator {
+            VStack(alignment: .leading, spacing: 0) {
+                Text(state.headYard)
+                    .themeType(.meta)
+                    .foregroundStyle(ThemeColor.textSecondary.color)
+                    .lineLimit(1)
+                    .truncationMode(.middle)
+                    .padding(.top, 12)
+                    .padding(.bottom, 4)
+                if state.providers {
+                    Button(action: onProviders) {
+                        HStack(spacing: 8) {
+                            Text("Providers")
+                                .themeType(.label)
+                                .foregroundStyle(ThemeColor.textPrimary.color)
+                            Spacer(minLength: 0)
+                            Image(systemName: "chevron.right")
+                                .font(.system(size: 13, weight: .semibold))
+                                .foregroundStyle(ThemeColor.textSecondary.color)
+                                .accessibilityHidden(true)
+                        }
+                        .frame(maxWidth: .infinity, minHeight: 48, alignment: .leading)
+                        .contentShape(Rectangle())
+                    }
+                    .buttonStyle(.plain)
                 }
                 if let row = state.shellCards {
                     ShellCardsSwitch(row: row, onChange: onShellCards)
-                }
-                if state.providers {
-                    Button("Providers", action: onProviders)
-                        .buttonStyle(FootplateButtonStyle(primary: false))
-                }
-                if let error = state.error {
-                    Text(error)
-                        .themeType(.body)
-                        .foregroundStyle(ThemeColor.textError.color)
+                        .padding(.bottom, 8)
+                } else if state.notOperator {
+                    Text(operatorsOnlyLine)
+                        .themeType(.meta)
+                        .foregroundStyle(ThemeColor.textSecondary.color)
+                        .fixedSize(horizontal: false, vertical: true)
+                        .padding(.bottom, 12)
                 }
             }
             .padding(.horizontal, 20)
-            .padding(.vertical, 12)
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .background(ThemeColor.surfaceSunken.color.ignoresSafeArea(edges: .bottom))
+            .overlay(alignment: .top) { hairline }
         }
-        .padding(.top, 16)
-        .frame(maxWidth: .infinity, alignment: .leading)
     }
 }
+
+/// What the foot says to a device that is no operator's, in place of the two
+/// entries it is not offered.
+let operatorsOnlyLine = "Providers and Shell cards are the operator's"
 
 /// The Shell cards switch (yardr-dstz): the platform's switch in yardr's
 /// accent, rust when on as the design's Switch is, with its label and the

@@ -445,7 +445,7 @@ extension RecordsTests {
     }
 }
 
-// What the yard switch says of a yard that refused the registration of
+// What the yard drawer says of a yard that refused the registration of
 // its key in place (footplate-ios-ja7d): `could not be sealed` for the
 // launch and for the record whose key was refused, set where the yard
 // refuses and gone by itself where the record is taken, paired again,
@@ -464,7 +464,7 @@ extension RecordsTests {
         return yard
     }
 
-    /// What the yard switch says of the yard named so, as the model reads it.
+    /// What the yard drawer says of the yard named so, as the model reads it.
     private func note(_ records: Records, of name: String = "") -> String? {
         records.kept.yards.first { $0.name == name }.flatMap { $0.channelNote(refused: records.keyRefused($0)) }
     }

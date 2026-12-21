@@ -53,7 +53,7 @@ final class PageLinkScreenTests: XCTestCase {
 
             // Back is the Pages list, on the Pages tab; the conversation stays on Crew.
             title.buttons.element(boundBy: 0).tap()
-            XCTAssertTrue(app.navigationBars["Pages"].waitForExistence(timeout: 5))
+            XCTAssertTrue(app.placeTitle("Pages").waitForExistence(timeout: 5))
             XCTAssertTrue(app.tabBars.buttons["Pages"].isSelected)
             app.tabBars.buttons["Crew"].tap()
             XCTAssertTrue(field.waitForExistence(timeout: 5), "the conversation stands where it was")
@@ -79,7 +79,7 @@ final class PageLinkScreenTests: XCTestCase {
         let pages = app.tabBars.buttons["Pages"]
         XCTAssertTrue(pages.waitForExistence(timeout: 10))
         pages.tap()
-        XCTAssertTrue(app.navigationBars["Pages"].waitForExistence(timeout: 5))
+        XCTAssertTrue(app.placeTitle("Pages").waitForExistence(timeout: 5))
         let title = app.navigationBars["Weekend timetable"]
         let html = app.descendants(matching: .any)["page-html"]
 
@@ -99,7 +99,7 @@ final class PageLinkScreenTests: XCTestCase {
             shoot(app, "comments-page-\(word)")
 
             title.buttons.element(boundBy: 0).tap()
-            XCTAssertTrue(app.navigationBars["Pages"].waitForExistence(timeout: 5), "one step back is the list")
+            XCTAssertTrue(app.placeTitle("Pages").waitForExistence(timeout: 5), "one step back is the list")
             XCTAssertTrue(app.tabBars.buttons["Pages"].isSelected)
         }
 

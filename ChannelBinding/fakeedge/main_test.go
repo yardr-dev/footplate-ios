@@ -333,7 +333,10 @@ func TestFakeEdgeYardServesASealedCall(t *testing.T) {
 		t.Fatal(err)
 	}
 	call, run := sealInnerCall(t, session, "POST", "/user/call/Flows", map[string][]string{"Content-Type": {"application/json"}}, []byte(`{}`))
-	status, header, sealed := postBytes(t, server.URL+"/user/e2e", map[string]string{"X-Edge-E2E-Call": enc.EncodeToString(call)}, run)
+	status, header, sealed := postBytes(t, server.URL+"/user/e2e", map[string]string{
+		"X-Edge-E2E-Call": enc.EncodeToString(call),
+		"X-Edge-Yard":     "alice/lab",
+	}, run)
 	if status != http.StatusOK || header.Get("X-Edge-E2E") != "sealed" {
 		t.Fatalf("the enveloped call answered %d %v", status, header)
 	}
@@ -362,6 +365,11 @@ func TestFakeEdgeYardServesASealedCall(t *testing.T) {
 	}
 	if forwarded.Get("Content-Type") != "application/json" {
 		t.Errorf("the upstream was asked with headers %v", forwarded)
+	}
+	// The yard the outer request names goes on, for the upstream that plays
+	// every yard to answer by (Settings, for another account's).
+	if forwarded.Get("X-Edge-Yard") != "alice/lab" {
+		t.Errorf("the upstream was told the yard %q, want alice/lab", forwarded.Get("X-Edge-Yard"))
 	}
 
 	// A key no pairing pinned founds no channel.

@@ -3,17 +3,18 @@ import Foundation
 // The crew place's model (design 3.5, after Android's
 // model/InboxModel.kt): the head line with the selected yard's
 // follow, the selected yard's rows from its `Board`, and the yard
-// switch's rows, each with its waiting count or its follow's word,
+// drawer's rows, each with its waiting count or its follow's word,
 // with Pair another yard, Rename this yard and Forget this yard, and
-// under them, for a device that is the yard's operator's, the Shell cards
-// row (yardr-dstz). The selection is the records', so the app opens on it.
+// on its foot, for a device that is the yard's operator's, the Providers
+// entry and the Shell cards row (yardr-dstz). The selection is the records',
+// so the app opens on it.
 
 /// What tapping the head line's word does, where it does anything.
 enum HeadAction: Equatable, Sendable {
     case signInAgain, pairAgain
 }
 
-/// One row of the yard switch.
+/// One row of the yard drawer.
 struct YardRow: Equatable, Sendable {
     var name: String
     var title: String
@@ -39,7 +40,7 @@ struct YardRow: Equatable, Sendable {
     var canPairAgainByQR: Bool = false
 }
 
-/// The Shell cards row of the yard switch: whether the yardmaster may file
+/// The Shell cards row of the yard drawer: whether the yardmaster may file
 /// a card that runs one shell command on the yard's machine, which only the
 /// yard's operator turns on or off.
 struct ShellCardsRow: Equatable, Sendable {
@@ -89,7 +90,7 @@ struct InboxState: Equatable, Sendable {
     /// In place of the rows, for a yard not read yet since the app
     /// came to the front: `Nothing from laptop yet: yard away`.
     var nothing: String? = nil
-    /// Why the last forgetting said something, under the switch.
+    /// Why the last forgetting said something, under the drawer's rows.
     var error: String? = nil
     /// The one sentence of a yard that left on its own: its owner
     /// removed the account's access.
@@ -97,17 +98,32 @@ struct InboxState: Equatable, Sendable {
     /// The selected yard's asks that wait on the person, the Decide tab's
     /// count; an ask the yard will take the default of is not one.
     var waiting: Int = 0
-    /// The yard is the demo's: the switch offers the way out in place of
-    /// pairing another yard or forgetting this one.
+    /// The yard is the demo's: the drawer offers the way out in place of
+    /// pairing another yard, and nothing to rename or forget.
     var demo: Bool = false
     /// The selected yard's Shell cards row; nil where the device is no
-    /// operator's (a member's) or the yard is not read, and the switch
+    /// operator's (a member's) or the yard is not read, and the drawer
     /// draws none.
     var shellCards: ShellCardsRow? = nil
     /// The selected yard offers the operator's Providers entry. Board
     /// shellCards is also the operator-only yard setting, so this gate
     /// keeps provider controls away from a member's device.
     var providers: Bool = false
+    /// The selected yard is read and the device is no operator's there: the
+    /// drawer's foot says what the operator has, in place of the Providers
+    /// row and the Shell cards switch. A yard not read yet says nothing,
+    /// since its operator's device cannot be told from a member's before the
+    /// yard's settings are in.
+    var notOperator: Bool = false
+
+    /// The selected yard as its row names it, the head line's first part;
+    /// the whole head where no row is selected.
+    var headYard: String { yards.first(where: \.selected)?.title ?? head }
+    /// The user of the head line's second part, nil where no row is selected.
+    var headUser: String? { yards.first(where: \.selected)?.user }
+    /// What the drawer's head says beside `Yards`: how many are paired, or in
+    /// a demo that the one yard is the demo's, which is not paired.
+    var yardsCount: String { "\(yards.count) \(demo ? "demo" : "paired")" }
 }
 
 /// A change of the Shell cards switch, underway or refused, and the yard
@@ -359,7 +375,8 @@ final class InboxModel {
                     return ShellCardsRow(on: on, turning: turn?.turning, said: turn?.said)
                 }
             },
-            providers: board?.shellCards != nil
+            providers: board?.shellCards != nil,
+            notOperator: board != nil && board?.shellCards == nil
         )
     }
 }

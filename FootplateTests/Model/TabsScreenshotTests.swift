@@ -8,11 +8,13 @@ import XCTest
 // Pages tabs, one pushed conversation and one pushed route map, the backlog
 // shut and open, and the bead cards pushed from it (a worked bead on
 // its line, one held in Elsewhere, the Ask landing in the
-// yardmaster's conversation), at phone and pad size. Hand-run for
-// the bead note; the gate runs it too, and it only asserts that each
-// tab renders non-empty at each size. PNGs land in
-// `TEST_RUNNER_NAV_SHOTS_DIR`, or the temporary directory's `nav-shots`
-// where that names none.
+// yardmaster's conversation), at phone and pad size, and the yard drawer
+// over a place (the one-header design, 3.3) with two yards, with one, and
+// with a device that is no operator's. Hand-run for the bead note; the gate
+// runs it too, and it asserts that each tab renders non-empty at each size,
+// that each place's header says its name and its yard, and what the drawer
+// says. PNGs land in `TEST_RUNNER_NAV_SHOTS_DIR`, or the temporary
+// directory's `nav-shots` where that names none.
 @MainActor
 final class TabsScreenshotTests: XCTestCase {
     private let phone = CGSize(width: 402, height: 874)
@@ -91,14 +93,25 @@ final class TabsScreenshotTests: XCTestCase {
             ?? FileManager.default.temporaryDirectory.appendingPathComponent("nav-shots")
         try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
 
+        // Each place has the one header: its name beside the burger, and the
+        // yard under it.
         nav.place = .crew
-        try await render(tabs(), scene: scene, size: phone, to: dir.appendingPathComponent("crew-iphone.png"))
+        try assertHeader(
+            await render(tabs(), scene: scene, size: phone, to: dir.appendingPathComponent("crew-iphone.png")),
+            title: "Crew", yard: "south"
+        )
         try await render(tabs(), scene: scene, size: pad, to: dir.appendingPathComponent("crew-ipad.png"))
         nav.place = .decide
-        try await render(tabs(), scene: scene, size: phone, to: dir.appendingPathComponent("decide-iphone.png"))
+        try assertHeader(
+            await render(tabs(), scene: scene, size: phone, to: dir.appendingPathComponent("decide-iphone.png")),
+            title: "Decide", yard: "south"
+        )
         try await render(tabs(), scene: scene, size: pad, to: dir.appendingPathComponent("decide-ipad.png"))
         nav.place = .lines
-        try await render(tabs(), scene: scene, size: phone, to: dir.appendingPathComponent("lines-iphone.png"))
+        try assertHeader(
+            await render(tabs(), scene: scene, size: phone, to: dir.appendingPathComponent("lines-iphone.png")),
+            title: "Lines", yard: "south"
+        )
         try await render(tabs(), scene: scene, size: pad, to: dir.appendingPathComponent("lines-ipad.png"))
         // One line pushed: its route map with the backlog shut, then open.
         nav.openLine(yard: "", depot: "yard", flow: "default")
@@ -174,8 +187,73 @@ final class TabsScreenshotTests: XCTestCase {
         // Pages, the fourth tab: the selected yard's pages are the root of
         // its own stack, with the other three tabs beside it.
         nav.place = .pages
-        try await render(tabs(), scene: scene, size: phone, to: dir.appendingPathComponent("pages-iphone.png"))
+        try assertHeader(
+            await render(tabs(), scene: scene, size: phone, to: dir.appendingPathComponent("pages-iphone.png")),
+            title: "Pages", yard: "south"
+        )
         try await render(tabs(), scene: scene, size: pad, to: dir.appendingPathComponent("pages-ipad.png"))
+
+        // The yard drawer over Decide (the one-header design, 3.3): two yards,
+        // the second away, and the foot of the selected one, whose device is
+        // its operator's. The place stays under the scrim.
+        var operators = loaded()
+        operators.settings = Settings(operator: "jo", shellCards: "false")
+        home.up(operators)
+        nav.place = .decide
+        nav.yardListShown = true
+        XCTAssertEqual(inbox.state.yardsCount, "2 paired")
+        XCTAssertTrue(inbox.state.providers)
+        XCTAssertFalse(inbox.state.notOperator)
+        try await render(tabs(), scene: scene, size: phone, to: dir.appendingPathComponent("drawer-iphone.png"))
+        try await render(tabs(), scene: scene, size: pad, to: dir.appendingPathComponent("drawer-ipad.png"))
+        // The foot remains pinned below the scrolling rows at the largest
+        // accessibility text size.
+        let accessibilityDrawer = try await render(
+            tabs().environment(\.dynamicTypeSize, .accessibility5),
+            scene: scene, size: phone, to: dir.appendingPathComponent("drawer-ax-iphone.png")
+        )
+        let accessibilityWords = try words(in: accessibilityDrawer)
+        XCTAssertTrue(accessibilityWords.contains("Providers"), "the operator's foot stays visible at an accessibility text size: \(accessibilityWords)")
+        XCTAssertTrue(accessibilityWords.contains("Shell cards"), "the operator's foot stays visible at an accessibility text size: \(accessibilityWords)")
+        // The list and the foot scroll together at the largest size, so the
+        // end of the Shell cards explanation is reachable instead of clipped.
+        let accessibilityFoot = try await renderScrolledToBottom(
+            YardSwitchView(state: inbox.state).environment(\.dynamicTypeSize, .accessibility5),
+            scene: scene, size: phone, to: dir.appendingPathComponent("drawer-ax-foot-iphone.png")
+        )
+        let accessibilityFootWords = try words(in: accessibilityFoot)
+        XCTAssertTrue(accessibilityFootWords.contains("does"), "the Shell cards explanation reaches its last line after scrolling: \(accessibilityFootWords)")
+        // The device is no operator's of this yard: its foot says whose the
+        // two entries are.
+        home.up(loaded())
+        XCTAssertTrue(inbox.state.notOperator)
+        XCTAssertNil(inbox.state.shellCards)
+        try await render(tabs(), scene: scene, size: phone, to: dir.appendingPathComponent("drawer-member-iphone.png"))
+        nav.yardListShown = false
+
+        // A yard that is away says so in the place of its user, in the
+        // header of every place; the yard is read, so the drawer stays as the
+        // operator's yard had it.
+        records.select("laptop")
+        nav.place = .lines
+        XCTAssertEqual(inbox.state.word, "yard away")
+        try assertHeader(
+            await render(tabs(), scene: scene, size: phone, to: dir.appendingPathComponent("lines-away-iphone.png")),
+            title: "Lines", yard: "laptop"
+        )
+        records.select("")
+        home.up(operators)
+
+        // One yard: the count says so, and Pair another yard is the row
+        // right under it. The yard before is forgotten for it, and the rest
+        // of this test goes on with the one.
+        records.forgetYard("laptop")
+        XCTAssertEqual(inbox.state.yardsCount, "1 paired")
+        nav.yardListShown = true
+        try await render(tabs(), scene: scene, size: phone, to: dir.appendingPathComponent("drawer-one-iphone.png"))
+        nav.yardListShown = false
+        records.keepYard(PairedYard(name: "laptop", yard: "laptop", user: "jo", device: "pixel", token: "yardr-dev-laptop-1"))
+        records.select("")
 
         // A yard switched to takes the pages of the yard before away, from
         // whichever tab the switch is made on: here Crew, with Pages shown
@@ -230,7 +308,8 @@ final class TabsScreenshotTests: XCTestCase {
         line.leave()
     }
 
-    private func render(_ view: some View, scene: UIWindowScene, size: CGSize, to file: URL) async throws {
+    @discardableResult
+    private func render(_ view: some View, scene: UIWindowScene, size: CGSize, to file: URL) async throws -> UIImage {
         let hosting = UIHostingController(rootView: AnyView(view))
         let window = UIWindow(windowScene: scene)
         window.frame = CGRect(origin: .zero, size: size)
@@ -250,6 +329,61 @@ final class TabsScreenshotTests: XCTestCase {
         try png.write(to: file)
         XCTAssertGreaterThan(png.count, 10000, "the rendered screen looks blank")
         window.isHidden = true
+        return image
+    }
+
+    /// The accessibility-size drawer puts its list and foot in one scroll
+    /// view; show the bottom to prove the foot's last line is reachable.
+    private func renderScrolledToBottom(
+        _ view: some View, scene: UIWindowScene, size: CGSize, to file: URL
+    ) async throws -> UIImage {
+        let hosting = UIHostingController(rootView: AnyView(view))
+        let window = UIWindow(windowScene: scene)
+        window.frame = CGRect(origin: .zero, size: size)
+        window.rootViewController = hosting
+        window.makeKeyAndVisible()
+        hosting.view.frame = window.bounds
+        try await Task.sleep(for: .milliseconds(1500))
+        window.layoutIfNeeded()
+        func scrolls(in view: UIView) -> [UIScrollView] {
+            var found = view.subviews.flatMap { scrolls(in: $0) }
+            if let scroll = view as? UIScrollView { found.append(scroll) }
+            return found
+        }
+        let scroll = try XCTUnwrap(scrolls(in: window).first, "the drawer content does not scroll")
+        scroll.contentOffset.y = max(0, scroll.contentSize.height - scroll.bounds.height + scroll.adjustedContentInset.bottom)
+        try await Task.sleep(for: .milliseconds(300))
+        window.layoutIfNeeded()
+        let format = UIGraphicsImageRendererFormat()
+        format.scale = 3
+        let image = UIGraphicsImageRenderer(bounds: window.bounds, format: format).image { _ in
+            window.drawHierarchy(in: window.bounds, afterScreenUpdates: true)
+        }
+        let png = try XCTUnwrap(image.pngData(), "the rendered screen has no PNG")
+        XCTAssertEqual(image.size, size)
+        try png.write(to: file)
+        XCTAssertGreaterThan(png.count, 10000, "the rendered screen looks blank")
+        window.isHidden = true
+        return image
+    }
+
+    /// The words in the top of a drawn place, where its header stands: the
+    /// place's name is also a tab's label at the foot, so the whole screen
+    /// would say it whether or not the header did.
+    private func headerWords(of image: UIImage) throws -> String {
+        let band = CGRect(x: 0, y: 0, width: image.size.width * image.scale, height: 150 * image.scale)
+        let top = try XCTUnwrap(image.cgImage?.cropping(to: band), "no header to read")
+        return try words(in: UIImage(cgImage: top))
+    }
+
+    /// The header of a place says its name and the yard it shows, and no
+    /// system bar stands over it.
+    private func assertHeader(
+        _ image: UIImage, title: String, yard: String, file: StaticString = #filePath, line: UInt = #line
+    ) throws {
+        let seen = try headerWords(of: image)
+        XCTAssertTrue(seen.contains(title), "\(title) is not in the header: \(seen)", file: file, line: line)
+        XCTAssertTrue(seen.contains(yard), "\(yard) is not in the header: \(seen)", file: file, line: line)
     }
 
     /// The canned board with what the route map draws besides: a range

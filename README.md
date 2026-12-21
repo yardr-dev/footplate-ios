@@ -14,11 +14,28 @@ paired with. The protocol is yardr's `/user/*` API; the yard runs as it
 does. No code is shared with the other footplates: this one is Swift drawn
 with SwiftUI on the same protocol.
 
+Crew, Decide, Lines and Pages each open on one header: a burger at the left,
+the place's name beside it, and under the name one line, the yard and the
+user (`south · jo`). Where the yard is not up, the word of where its follow
+stands takes the user's place, in the accent; where signing in again or
+pairing again would put it right, a tap on the word opens that screen. The
+burger opens the yard drawer, which comes in over the place from the left, and is
+shut by a tap outside it, by Back, by a swipe toward the left or by choosing a
+yard; nothing opens it from the screen's edge, where the system's back is. The
+drawer lists the paired yards under a head that counts them (`2 paired`; `1
+demo` in the demo). A tap on another yard selects it, shuts the drawer and
+leaves the person in the place they were in. The current yard's row is a menu
+with Rename this yard and Forget this yard, and Pair another yard is the last
+row. Under the list, on its own surface, stands what is the selected yard's: on
+a device that is its operator's the Providers entry and the Shell cards
+switch, and on a member's one line, that Providers and Shell cards are the
+operator's.
+
 A person has one account, and a yard another person owns and made them a
 member of pairs beside their own, signed in as themselves: from a scanned
 pairing QR that names it `owner/yard`, or from the code the yard's pairing page
-shows as text, typed with the yard's name as `owner/yard`. The head line and
-the yard switch call it `lab — member of alice's yard`. When its owner removes
+shows as text, typed with the yard's name as `owner/yard`. The header and
+the yard drawer call it `lab — member of alice's yard`. When its owner removes
 the membership, the yard leaves the phone with one sentence that says so. A
 member's code came through the yard's web page, which the edge carries, so the
 edge could read it: before Pair the phone says so, and that the pairing is as
@@ -39,7 +56,7 @@ own address. The PAKE is the yard's own `spake2-go`, bound the way `flynn/noise`
 is (`ChannelBinding/`). It states it has had no formal audit, and nothing here
 claims one.
 
-The yard switch says how each yard's calls go. A yard paired through its
+The yard drawer says how each yard's calls go. A yard paired through its
 channel key, or through a typed code's PAKE, reads `sealed (paired)`. A yard
 paired before the channel gets a key made on this phone, registered under its
 token by one call that crosses the edge plain; once the yard has taken it the
@@ -53,15 +70,15 @@ whose key is still waiting to be registered.
 
 A paired yard can be given a name of the person's own, since the name the
 edge gives it, or its address's host and port, tells few yards apart. Rename
-this yard, on the yard switch beside Forget this yard, sets it for the
-selected yard, and clearing it brings the old name back. The head line, the
-switch and the notifications that name a yard show it, and a yard of another
-account keeps its `member of …'s yard` note beside it. The name stays on the
-phone: no yard is told it.
+this yard, in the menu of the current yard's row in the drawer beside Forget
+this yard, sets it for the selected yard, and clearing it brings the old name
+back. The header, the drawer and the notifications that name a yard show it,
+and a yard of another account keeps its `member of …'s yard` note beside it.
+The name stays on the phone: no yard is told it.
 
 The yard's operator can let the yardmaster file a card that runs one shell
-command on the yard's machine. The Shell cards switch stands on the yard switch
-under Forget this yard, for the selected yard, on a device that is its
+command on the yard's machine. The Shell cards switch stands in the yard
+drawer's foot, for the selected yard, on a device that is its
 operator's and on no other (a member's has none), with the app's own sentence
 under it: the yardmaster may ask you to run a shell command on this yard's
 machine, you see the whole command before you approve it, and the yard cannot
@@ -169,7 +186,7 @@ yard's reason; the ones that wait are cards of their own in the Decide list.
 An ask may name a default and a time: if nobody answers by then, the yard takes
 that option as its own answer, and the agent that asked goes on with it. Such
 an ask is no wait. It is not a card among the ones that wait, it is in no count
-that calls you (the Decide tab's, a yard's `N to decide` in the switch, a crew
+that calls you (the Decide tab's, a yard's `N to decide` in the drawer, a crew
 member's `waiting on you`) and it makes no notification; a default the yard
 drops, which leaves a plain wait, is all of those again. The Decide list keeps
 these asks in two quiet groups of rows under the cards. `Will take their
@@ -268,7 +285,11 @@ pairs through the PAKE and a paired device calls sealed, as through a
 yard: that half is the Go yard-helper (`ChannelBinding/fakeedge/`, over
 the channel binding), which the script starts with `go run` and routes
 `/user/pair` PAKE bodies and all of `/user/e2e` to; the board stays in
-Python, which the helper forwards opened inner calls back to. Go must be
+Python, which the helper forwards opened inner calls back to, with the
+yard the outer call names in `X-Edge-Yard`. A yard the app names
+`owner/yard`, which the same code pairs when typed as `alice/lab`, answers
+Settings with that owner as its operator, so the phone is a member there and
+its drawer's foot is the member's line. Go must be
 on `PATH` (`brew install go`); without it the stand-in refuses to run.
 It prints its URL, for the build's `EDGE_URL`, and every request to
 standard error:
@@ -280,8 +301,8 @@ stay data, that the asks queue is answered whole (`UserAsks`) and open-only
 (`UserOpenAsks`) as `Canned.swift` names them, and that PAKE bodies and the
 channel route to the yard half. The gate does not run the yard half's own
 test, which needs Go on the runner: run `go test ./fakeedge/` from
-`ChannelBinding/` by hand to check the yard half pairs a typed code and serves
-a sealed call.
+`ChannelBinding/` by hand to check the yard half pairs a typed code, serves
+a sealed call and tells the upstream which yard asked.
 
 ```sh
 edge_dir=$(mktemp -d)

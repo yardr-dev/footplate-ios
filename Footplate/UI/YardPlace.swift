@@ -1,10 +1,12 @@
 import SwiftUI
 
-// The chrome the places share (design 3.5): the place's title in the
-// navigation bar, the yard switch as its leading button, the follow's
-// word at its trailing end. The switch sheet and Forget's alert stand
-// once over the tabs, not here. The tab bar and the back button are
-// the system's own.
+// The chrome the places share (the one-header design, 3.2): `PlaceHeader`, the
+// burger that opens the yard drawer, the place's name and the yard line, over
+// the notice and the forget error, in place of the navigation bar. The drawer,
+// Forget's alert and Rename's prompt stand once over the tabs, not here. The
+// tab bar is the system's own, and so is the back button of what a place
+// pushes: the root keeps its title for the pushed screen's back button to
+// name, and hides its bar.
 struct YardPlace: ViewModifier {
     @Bindable var inbox: InboxModel
     @Bindable var nav: Nav
@@ -13,6 +15,11 @@ struct YardPlace: ViewModifier {
     func body(content: Content) -> some View {
         let state = inbox.state
         VStack(spacing: 0) {
+            PlaceHeader(
+                state: state, title: title,
+                onYards: { nav.yardListShown = true },
+                onAct: { inbox.act() }
+            )
             if let notice = state.notice {
                 NoticeRow(text: notice) { inbox.dismissNotice() }
                     .padding(.horizontal, 20)
@@ -29,36 +36,8 @@ struct YardPlace: ViewModifier {
             content
         }
         .navigationTitle(title)
-        .toolbar {
-            ToolbarItem(placement: .topBarLeading) {
-                Button {
-                    nav.yardListShown = true
-                } label: {
-                    HStack(spacing: 6) {
-                        Text(state.head)
-                            .themeType(.body)
-                            .lineLimit(1)
-                        Image(systemName: "chevron.down")
-                            .font(.system(size: 13, weight: .semibold))
-                    }
-                    .foregroundStyle(ThemeColor.textPrimary.color)
-                }
-                .accessibilityLabel("Switch yard")
-            }
-            if let word = state.word {
-                ToolbarItem(placement: .topBarTrailing) {
-                    if state.action != nil {
-                        Button(word) { inbox.act() }
-                            .themeType(.meta)
-                            .foregroundStyle(ThemeColor.textAccent.color)
-                    } else {
-                        Text(word)
-                            .themeType(.meta)
-                            .foregroundStyle(ThemeColor.textSecondary.color)
-                    }
-                }
-            }
-        }
+        .navigationBarTitleDisplayMode(.inline)
+        .toolbar(.hidden, for: .navigationBar)
     }
 }
 

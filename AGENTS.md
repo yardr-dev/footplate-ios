@@ -68,7 +68,7 @@ Under `Footplate/`:
   notification that calls the person reads `Board.waitingAsks`, never
   `Board.open`; `DecisionsModel` draws such asks, and the ones the yard took,
   as two quiet groups, and `DecisionModel` says a default on a card.
-  The yard switch's Shell cards row (`InboxState.shellCards`, a `ShellCardsRow`)
+  The yard drawer's Shell cards row (`InboxState.shellCards`, a `ShellCardsRow`)
   stands for the device that is its yard's operator's: `Board.shellCards` is
   nil for any other, a member's among them, and off where an operator's yard
   tells none (one from before the key), moved by the yard's `setting_changed`
@@ -76,7 +76,13 @@ Under `Footplate/`:
   off at once, on only after the phone's unlock and then with `weighed`, which
   a cancelled unlock never sends and a phone with no screen lock cannot give.
   A yard that refuses the call as one it does not have says footplate's
-  old-yard sentence (`shellCardsWords`).
+  old-yard sentence (`shellCardsWords`). The drawer's foot is the selected
+  yard's: an operator's has the Providers entry (`InboxState.providers`) and
+  that row; a yard that is read and has this device no operator's
+  (`InboxState.notOperator`) has one line in their place, and a yard not yet
+  read neither, since until then the two cannot be told apart. The header's
+  yard line and the drawer's count read `InboxState.headYard`, `headUser` and
+  `yardsCount`.
   A card's `follows` are commands that run with it: `DecisionModel` draws
   each, numbered, below the card's command or under the option whose pick
   runs it, and an approval or a pick says how many it drew as `shown`, which
@@ -134,17 +140,29 @@ Under `Footplate/`:
   Conversation, and the Lines place's Lines, Route map, Bead card and
   Media, the grid of a bead's note pictures with its full-size pager),
   the tabs (`YardTabs`, and `DemoTabs` with the demo's banner) and the
-  chrome the places share (`YardPlace`, `YardSwitchView`, which carries the
-  Shell cards switch under Forget this yard), the shared
-  controls (`NoteFiles` among them: a note's pictures and files under its
-  words; a letter's file rows, with their Save, are `ConversationScreen`'s),
+  chrome the places share: `YardPlace` stands the one header (`PlaceHeader`,
+  with the `BurgerShape` burger) over each place's root and hides that root's
+  navigation bar, since a system bar cannot hold the title over the yard line
+  (a view pushed on a place keeps its own bar and back button);
+  `SidePanel`, one overlay over the tabs that takes the edge it comes from
+  (leading for the yard drawer, trailing for the crew sheet when Crew becomes
+  Chat), at 85 per cent of the width and at most 360 points over a scrim, which
+  a scrim tap, Back (Escape or the accessibility escape) or a swipe toward its
+  edge shuts and nothing opens from the screen's edge, where the system's back
+  is; and `YardSwitchView`, the yard drawer `YardTabs` puts in it (the file
+  keeps the name of the sheet it replaced): the yards, the current one's row a
+  menu with Rename this yard and Forget this yard, Pair another yard last, and
+  a foot pinned under the list with the Providers entry and the Shell cards
+  switch. The shared controls (`NoteFiles` among them: a note's pictures and
+  files under its words; a letter's file rows, with their Save, are
+  `ConversationScreen`'s),
   `PagesScreen` (the Pages place, the fourth tab: the selected yard's pages
   list as the root of its own stack, and the page viewer pushed over it, its
   versions and comments; a conversation’s page chip opens the page there, and
   so does a kept page's address tapped in any screen's words (`proseLinks`
   reaches `PageLinks` through the `\.pageLinks` value `TabsView` sets from its
   `links`, which `DemoTabs` gives the demo's own), and
-  the yard switch sheet has no Pages button),
+  the yard drawer has no Pages button),
   `PageWebView` (the shown version's HTML, in WebKit with scripts off and
   a data-only content rule; a tapped HTTP(S) link opens in the browser),
   `PairingQR` (the QR screen of an approved pairing, its QR drawn

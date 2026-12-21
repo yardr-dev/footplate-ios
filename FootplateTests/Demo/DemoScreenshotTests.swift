@@ -5,8 +5,8 @@ import XCTest
 
 // Try a demo rendered in the simulator (the bead's screenshots): the Pair
 // screen a person with no yard sees, with the button, and the demo's tabs
-// under their banner with the data the yard makes up, in the system's dark
-// and light, at phone and pad size. Hand-run for the bead note; the gate
+// under their banner with the data the yard makes up and its yard drawer, in
+// the system's dark and light, at phone and pad size. Hand-run for the bead note; the gate
 // runs it too, and it only asserts that each screen renders non-empty and
 // that the demo has data to draw. PNGs land in
 // `TEST_RUNNER_DEMO_SHOTS_DIR`, or the temporary directory's `demo-shots`
@@ -84,13 +84,18 @@ final class DemoScreenshotTests: XCTestCase {
         try await render(tabs(), scene: scene, size: phone, style: .dark, to: dir.appendingPathComponent("bead-iphone-dark.png"))
         demo.nav.linesPath = []
 
-        // The yard switch: the demo yard, and the way out in place of
-        // pairing another yard or forgetting this one.
+        // The yard drawer over the demo's tabs (the one-header design, 3.7):
+        // the demo yard counted as a demo, since it is not paired, with no
+        // chevron and nothing to rename or forget, the way out in place of
+        // pairing another yard, and the operator's foot. The banner stands
+        // above the header and the drawer.
         XCTAssertTrue(demo.inbox.state.demo)
-        try await render(
-            YardSwitchView(state: demo.inbox.state), scene: scene, size: phone, style: .dark,
-            to: dir.appendingPathComponent("switch-iphone-dark.png")
-        )
+        XCTAssertEqual(demo.inbox.state.yardsCount, "1 demo")
+        demo.nav.place = .crew
+        demo.nav.yardListShown = true
+        try await render(tabs(), scene: scene, size: phone, style: .dark, to: dir.appendingPathComponent("drawer-iphone-dark.png"))
+        try await render(tabs(), scene: scene, size: phone, style: .light, to: dir.appendingPathComponent("drawer-iphone-light.png"))
+        demo.nav.yardListShown = false
 
         // The yardmaster's conversation, and the question's card.
         demo.nav.place = .crew

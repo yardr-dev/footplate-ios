@@ -1,8 +1,9 @@
 import SwiftUI
 
-// The tabs over the demo yard (Try a demo): the same three places, under a
+// The tabs over the demo yard (Try a demo): the same four places, under a
 // banner on every screen that says plainly the yard is made up, with the
-// way out to pairing beside it.
+// way out to pairing beside it. The banner stands above the places' headers
+// and above the yard drawer too, which opens over the tabs alone.
 struct DemoTabs: View {
     var demo: Demo
     var onLeave: () -> Void

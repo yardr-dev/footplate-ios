@@ -93,9 +93,16 @@ final class DemoTests: XCTestCase {
         XCTAssertNil(crew.word)
         XCTAssertNil(crew.nothing)
         XCTAssertEqual(crew.yards.map(\.name), ["demo"])
-        // The demo's device is its operator's, so the switch has its Shell
-        // cards row, off as a yard starts.
+        // The drawer's head counts the demo, which is not paired, and the
+        // header's yard line names it.
+        XCTAssertEqual(crew.yardsCount, "1 demo")
+        XCTAssertEqual(crew.headYard, "demo")
+        XCTAssertEqual(crew.headUser, "guest")
+        // The demo's device is its operator's, so the drawer's foot has the
+        // Providers entry and its Shell cards row, off as a yard starts.
         XCTAssertEqual(crew.shellCards, ShellCardsRow(on: false))
+        XCTAssertTrue(crew.providers)
+        XCTAssertFalse(crew.notOperator)
         // The crew first, the person's own notes and the yard's row at the foot.
         XCTAssertEqual(crew.rows.map(\.name), ["yardmaster", "signalman", "shunter", "guest", "yard"])
         XCTAssertEqual(crew.sections.notes?.name, "guest")
@@ -336,7 +343,7 @@ final class DemoTests: XCTestCase {
         try await until("the question is answered") { first.decisions.state.open.isEmpty }
         first.decision.leave()
 
-        // The yard switch's way out and the banner's are one: leave for
+        // The yard drawer's way out and the banner's are one: leave for
         // the Pair screen.
         first.inbox.pairAnother()
         XCTAssertNil(services.demo)

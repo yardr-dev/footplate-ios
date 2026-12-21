@@ -1,17 +1,20 @@
 #!/usr/bin/env python3
-# A stand-in edge for the by-hand UI tests: Kratos's sign-in and
-# logout, one account's pairing, /user/me, every /user/call/<Method>
-# answered from FootplateTests/FakeYard/Canned.swift's board, the
-# /user/events stream with a heartbeat every 25 seconds, a page per
-# bead, and three pictures (/user/blobs/<hash>) that the notes of yd-gate
-# carry, for the Media grid. It checks no credentials and serves loopback
-# alone. A typed code pairs through the PAKE and a paired device calls
-# sealed, as through a yard; that half is the Go yard-helper beside the
-# channel binding (ChannelBinding/fakeedge/), which this script starts
-# with `go run` and routes to: a /user/pair body holding "pake", and
-# all of /user/e2e. The board stays here: the helper forwards the
-# inner calls its envelopes open back here as plain HTTP. Go must be
-# on PATH (brew install go); without it the stand-in refuses to run.
+# A stand-in edge for the by-hand UI tests: Kratos's sign-in and logout, one
+# account's pairing, /user/me, every /user/call/<Method> answered from
+# FootplateTests/FakeYard/Canned.swift's board, the /user/events stream with a
+# heartbeat every 25 seconds, a page per bead, and three pictures
+# (/user/blobs/<hash>) that the notes of yd-gate carry, for the Media grid. A
+# yard the app names `owner/yard` (another account's, which a typed code
+# pairs) answers Settings with that owner as its operator, so the device is a
+# member there; a sealed call tells it the yard as the yard half passes the
+# outer call's `X-Edge-Yard` on. It checks no credentials and serves loopback
+# alone. A typed code pairs through the PAKE and a paired device calls sealed,
+# as through a yard; that half is the Go yard-helper beside the channel
+# binding (ChannelBinding/fakeedge/), which this script starts with `go run`
+# and routes to: a /user/pair body holding "pake", and all of /user/e2e. The
+# board stays here: the helper forwards the inner calls its envelopes open
+# back here as plain HTTP. Go must be on PATH (brew install go); without it
+# the stand-in refuses to run.
 #
 #   scripts/fake-edge [port]   # 0 or left out: a free loopback port
 #
@@ -170,6 +173,23 @@ def bead_page(bead, yard):
         f"<body><h1>{bead_text}</h1>"
         f"<p>yard {yard_text}, from the stand-in edge</p></body></html>\n"
     )
+
+
+def settings_for(answer, yard):
+    """The Settings a yard answers a device that is no operator's: another
+    account's yard is named `owner/yard` at the edge, and its operator is that
+    owner, never the user (jo) this stand-in pairs, so the phone is a member
+    there. A yard tells `shell_cards` to its operator's devices alone. The
+    account's own yard and a yard of its own hold no slash, and answer as
+    they are canned."""
+    if not answer or "/" not in (yard or ""):
+        return answer
+    reply = json.loads(answer)
+    result = reply.get("result")
+    if isinstance(result, dict):
+        result["operator"] = yard.split("/", 1)[0]
+        result.pop("shell_cards", None)
+    return json.dumps(reply, sort_keys=True, separators=(",", ":"))
 
 
 def open_only(queue):
@@ -363,6 +383,8 @@ class StandIn(BaseHTTPRequestHandler):
             if not isinstance(bead, str):
                 bead = None
             answer = (BEADS.get(bead) if bead else None) or REPLIES.get(method)
+            if method == "Settings":
+                answer = settings_for(answer, self.headers.get("X-Edge-Yard"))
             if answer is None:
                 self._json_value(200, {"error": {"code": "error", "message": f"no such method {method}"}})
             else:

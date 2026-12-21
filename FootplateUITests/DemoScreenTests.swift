@@ -4,10 +4,12 @@ import XCTest
 // On a fresh install with no yard paired, as PairScreenTests wants, and with no
 // stand-in edge: the demo answers in the app. From the first screen a person
 // with no yard sees, Try a demo opens the demo yard under its banner with no
-// permission asked; the yard switch offers the way out in place of pairing
-// another yard, with the Shell cards switch under it, off, which a simulator
-// with no screen lock cannot turn on (its row says so and the switch stays
-// off), on the first tap in a place visited for the first time too;
+// permission asked; the yard drawer, opened by the header's burger, counts
+// the demo and offers the way out in place of pairing another yard, with the
+// Providers entry and the Shell cards switch in its foot, the switch off,
+// which a simulator with no screen lock cannot turn on (its row says so and
+// the switch stays off), on the first tap in a place visited for the first
+// time too;
 // the crew's mail, the composer's box (its arrow dim while the field is
 // empty, its plus's menu, three pictures picked at once from the library,
 // each with its own cross, enabling the arrow on their own, taken back
@@ -17,7 +19,7 @@ import XCTest
 // alone on the pasteboard, the one question answered and
 // the line are walked; and Pair a real yard leaves for the first screen with
 // no place of the tabs left, to enter a demo as new, its question open again,
-// and leave by the yard switch. The gate never runs it.
+// and leave by the yard drawer. The gate never runs it.
 final class DemoScreenTests: XCTestCase {
     @MainActor
     func testTheDemoFromTheFirstScreenAndBack() {
@@ -48,16 +50,20 @@ final class DemoScreenTests: XCTestCase {
         XCTAssertTrue(row(app, "shunter").exists)
         attach(app, "Demo crew")
 
-        // The yard switch: the demo yard and the way out, and nothing to
-        // pair another yard with, to rename or to forget.
-        app.buttons["Switch yard"].tap()
+        // The yard drawer: the demo yard, counted as a demo, and the way out,
+        // and nothing to pair another yard with, to rename or to forget.
+        XCTAssertTrue(app.placeTitle("Crew").exists)
+        XCTAssertTrue(app.yardLine.label.hasPrefix("demo"))
+        app.openDrawer()
         XCTAssertTrue(yardSwitchLeave(app).waitForExistence(timeout: 5))
+        XCTAssertTrue(app.staticTexts["1 demo"].exists)
         XCTAssertFalse(app.buttons["Pair another yard"].exists)
         XCTAssertFalse(app.buttons["Rename this yard"].exists)
         XCTAssertFalse(app.buttons["Forget this yard"].exists)
-        attach(app, "Demo yard switch")
-        // The demo's device is its yard's operator, so the Shell cards switch
-        // stands under the way out, off, with the app's own sentence. Turning
+        attach(app, "Demo yard drawer")
+        // The demo's device is its yard's operator, so the foot has the
+        // Providers entry and the Shell cards switch, off, with the app's own
+        // sentence. Turning
         // it on takes the phone's unlock: a simulator with no screen lock
         // cannot give it, and the row says so; one that has one asks in the
         // system's own prompt, which the row waits on with the switch still
@@ -70,12 +76,12 @@ final class DemoScreenTests: XCTestCase {
         XCTAssertTrue(app.staticTexts.matching(NSPredicate(format: "label BEGINSWITH 'The yardmaster may ask you to run a shell command'")).firstMatch.exists)
         let noLock = app.staticTexts.matching(NSPredicate(format: "label BEGINSWITH 'This phone has no screen lock'")).firstMatch
         let turning = app.staticTexts["Turning on…"]
-        shellCards.tap()
+        shellCards.tapTheSwitch()
         XCTAssertTrue(waitFor { noLock.exists || turning.exists })
         XCTAssertEqual(shellCards.value as? String, "0")
         // The whole screen, the system's prompt with it where there is one.
         let unlocking = XCTAttachment(screenshot: XCUIScreen.main.screenshot())
-        unlocking.name = "Demo yard switch, Shell cards: tapped"
+        unlocking.name = "Demo yard drawer, Shell cards: tapped"
         unlocking.lifetime = .keepAlways
         add(unlocking)
         if turning.exists {
@@ -87,18 +93,18 @@ final class DemoScreenTests: XCTestCase {
         }
         XCTAssertEqual(shellCards.value as? String, "0")
         XCTAssertTrue(shellCards.isEnabled)
-        attach(app, "Demo yard switch, Shell cards after the unlock")
-        app.swipeDown(velocity: .fast)
+        attach(app, "Demo yard drawer, Shell cards after the unlock")
+        app.closeDrawerBySwipe()
         XCTAssertTrue(waitFor { !self.yardSwitchLeave(app).exists })
 
-        // The switch opens on the first tap in a place visited for the
+        // The drawer opens on the first tap in a place visited for the
         // first time too, tapped straight after the tab change.
         app.tabBars.buttons["Decide"].tap()
-        XCTAssertTrue(app.buttons["Switch yard"].waitForExistence(timeout: 10))
-        app.buttons["Switch yard"].tap()
+        XCTAssertTrue(app.placeTitle("Decide").waitForExistence(timeout: 10))
+        app.openDrawer()
         XCTAssertTrue(yardSwitchLeave(app).waitForExistence(timeout: 5))
-        attach(app, "Demo switch in first-visited Decide")
-        app.swipeDown(velocity: .fast)
+        attach(app, "Demo drawer in first-visited Decide")
+        app.closeDrawerBySwipe()
         XCTAssertTrue(waitFor { !self.yardSwitchLeave(app).exists })
         app.tabBars.buttons["Crew"].tap()
         XCTAssertTrue(master.waitForExistence(timeout: 10))
@@ -276,10 +282,9 @@ final class DemoScreenTests: XCTestCase {
         XCTAssertFalse(banner.exists)
         attach(app, "First screen again")
 
-        // The yard switch's way out leaves as well.
+        // The yard drawer's way out leaves as well.
         app.buttons["Try a demo"].tap()
-        XCTAssertTrue(app.buttons["Switch yard"].waitForExistence(timeout: 10))
-        app.buttons["Switch yard"].tap()
+        app.openDrawer()
         XCTAssertTrue(yardSwitchLeave(app).waitForExistence(timeout: 5))
         yardSwitchLeave(app).tap()
         XCTAssertTrue(app.buttons["Try a demo"].waitForExistence(timeout: 10))
@@ -340,7 +345,7 @@ final class DemoScreenTests: XCTestCase {
         XCTAssertEqual(board.frame.height, 8, accuracy: 1, "the 8x8 picture stands at its natural height")
     }
 
-    /// The yard switch's way out, apart from the banner's.
+    /// The yard drawer's way out, apart from the banner's.
     @MainActor
     private func yardSwitchLeave(_ app: XCUIApplication) -> XCUIElement {
         app.buttons.matching(NSPredicate(format: "label == 'Pair a real yard' AND identifier != 'demo-leave'")).firstMatch

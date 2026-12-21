@@ -9,6 +9,8 @@ import XCTest
 // the list. Shots of the page,
 // the comments sheet and the open menu, in light and in dark, land in
 // PAGE_SHOTS_DIR when the runner is given TEST_RUNNER_PAGE_SHOTS_DIR.
+// A place's root has no navigation bar, its name is in the one header
+// (footplate-ios-dvqk): a pushed page or card keeps its bar and back button.
 // The gate never runs it.
 final class PageScreenTests: XCTestCase {
     @MainActor
@@ -63,13 +65,13 @@ final class PageScreenTests: XCTestCase {
             XCTAssertTrue(app.navigationBars["yd-2c5d"].waitForExistence(timeout: 5), "the card stands on the Lines tab")
             XCTAssertTrue(waitFor { !app.tabBars.firstMatch.exists }, "a pushed card hides the tab bar")
             app.navigationBars["yd-2c5d"].buttons.element(boundBy: 0).tap()
-            XCTAssertTrue(app.navigationBars["Lines"].waitForExistence(timeout: 5), "back from the card is the Lines overview")
+            XCTAssertTrue(app.placeTitle("Lines").waitForExistence(timeout: 5), "back from the card is the Lines overview")
             app.tabBars.buttons["Pages"].tap()
             XCTAssertTrue(app.navigationBars["Weekend timetable"].waitForExistence(timeout: 5), "the page stands where it was")
             XCTAssertTrue(waitFor { !app.tabBars.firstMatch.exists }, "inside a page the tab bar is hidden")
 
             app.navigationBars["Weekend timetable"].buttons.element(boundBy: 0).tap()
-            XCTAssertTrue(app.navigationBars["Pages"].waitForExistence(timeout: 5))
+            XCTAssertTrue(app.placeTitle("Pages").waitForExistence(timeout: 5))
             XCTAssertTrue(app.tabBars.buttons["Pages"].waitForExistence(timeout: 5), "the list is a root, with the bar")
         }
 
@@ -117,7 +119,7 @@ final class PageScreenTests: XCTestCase {
         let pages = app.tabBars.buttons["Pages"]
         XCTAssertTrue(pages.waitForExistence(timeout: 10))
         pages.tap()
-        XCTAssertTrue(app.navigationBars["Pages"].waitForExistence(timeout: 5))
+        XCTAssertTrue(app.placeTitle("Pages").waitForExistence(timeout: 5))
         let row = app.staticTexts["Weekend timetable"]
         XCTAssertTrue(row.waitForExistence(timeout: 10))
         row.tap()

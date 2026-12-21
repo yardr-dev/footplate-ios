@@ -457,7 +457,7 @@ func (y *yard) e2eCall(w http.ResponseWriter, r *http.Request, run []byte) {
 func (y *yard) e2eWhole(w http.ResponseWriter, r *http.Request, session *channel.Session, call []byte, marker string, asked e2eRequestHead, innerBody []byte) {
 	ctx, cancel := context.WithTimeout(r.Context(), wholeCallTimeout)
 	defer cancel()
-	upstream, err := y.forward(ctx, asked, innerBody)
+	upstream, err := y.forward(ctx, r.Header, asked, innerBody)
 	if err != nil {
 		http.Error(w, http.StatusText(http.StatusBadGateway), http.StatusBadGateway)
 		return
@@ -476,7 +476,7 @@ func (y *yard) e2eWhole(w http.ResponseWriter, r *http.Request, session *channel
 // head travels in the first record, sealed, and the outer head shows
 // the envelope's alone.
 func (y *yard) e2eStream(w http.ResponseWriter, r *http.Request, session *channel.Session, call []byte, marker string, asked e2eRequestHead, innerBody []byte) {
-	upstream, err := y.forward(r.Context(), asked, innerBody)
+	upstream, err := y.forward(r.Context(), r.Header, asked, innerBody)
 	if err != nil {
 		http.Error(w, http.StatusText(http.StatusBadGateway), http.StatusBadGateway)
 		return
@@ -546,8 +546,9 @@ func (y *yard) e2eStream(w http.ResponseWriter, r *http.Request, session *channe
 // forward sends an opened inner call to the upstream edge as the
 // plain call it is there. The channel is the credential: a token
 // sealed inside is read by nobody, and the envelope's own headers
-// name the outer call, never the inner one.
-func (y *yard) forward(ctx context.Context, asked e2eRequestHead, body []byte) (*http.Response, error) {
+// name the outer call, never the inner one, but for the yard the
+// outer request names.
+func (y *yard) forward(ctx context.Context, outer http.Header, asked e2eRequestHead, body []byte) (*http.Response, error) {
 	upstream, err := http.NewRequestWithContext(ctx, asked.Method, y.upstream+asked.Path, bytes.NewReader(body))
 	if err != nil {
 		return nil, err
@@ -561,6 +562,14 @@ func (y *yard) forward(ctx context.Context, asked e2eRequestHead, body []byte) (
 		for _, value := range values {
 			upstream.Header.Add(name, value)
 		}
+	}
+	// The edge routes a call by the yard its outer request names, and the
+	// inner head, sealed, does not say it. The upstream is the one board of
+	// every yard this stand-in plays, and answers a few things by which yard
+	// asked (Settings, for the yard of another account's, where the device is
+	// a member), so the name goes on as the plain header it reads.
+	if name := outer.Get("X-Edge-Yard"); name != "" && upstream.Header.Get("X-Edge-Yard") == "" {
+		upstream.Header.Set("X-Edge-Yard", name)
 	}
 	return y.client.Do(upstream)
 }
