@@ -13,10 +13,11 @@ import SwiftUI
 // and Forget this yard; the demo's has neither, since it is nothing to rename
 // or forget. Pair another yard, which in a demo is Pair a real yard, is the
 // list's last row.
-// Under the list, pinned to the panel's foot on the sunken surface, stands the
-// selected yard's own: its name, and for the device that is its operator's the
-// Providers entry and the Shell cards switch, for any other one line that says
-// whose they are.
+// Under the list, on the sunken surface, stands the selected yard's own: its
+// name, and for the device that is its operator's the Providers entry and the
+// Shell cards switch, for any other one line that says whose they are. At the
+// standard text sizes it is pinned to the panel's foot; at accessibility sizes
+// it follows the rows in their scroll, so the rows are never pushed out.
 struct YardSwitchView: View {
     var state: InboxState
     var onSelect: (String) -> Void = { _ in }
@@ -29,10 +30,13 @@ struct YardSwitchView: View {
     @Environment(\.dynamicTypeSize) private var dynamicTypeSize
 
     // The rows scroll: a person with a dozen yards has more rows than the
-    // panel is tall, and Pair another yard is the last of them. The selected
-    // yard's own stays pinned below the list while it fits. At accessibility
-    // sizes the list and foot scroll together, so the words in the foot are
-    // reachable when they need more room than the panel has.
+    // panel is tall, and Pair another yard is the last of them. At the
+    // standard sizes the selected yard's own is pinned below the list, so the
+    // operator's entries stay in reach at any scroll. At accessibility sizes
+    // the foot's sentence alone takes most of the panel, and a pinned foot
+    // leaves the rows no room (at the largest, none): the foot follows them in
+    // the one scroll instead, the rows first, then Pair another yard, then the
+    // foot.
     var body: some View {
         VStack(spacing: 0) {
             head

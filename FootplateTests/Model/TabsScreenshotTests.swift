@@ -9,8 +9,9 @@ import XCTest
 // shut and open, and the bead cards pushed from it (a worked bead on
 // its line, one held in Elsewhere, the Ask landing in the
 // yardmaster's conversation), at phone and pad size, and the yard drawer
-// over a place (the one-header design, 3.3) with two yards, with one, and
-// with a device that is no operator's. Hand-run for the bead note; the gate
+// over a place (the one-header design, 3.3) with two yards, at two
+// accessibility text sizes too, with one, and with a device that is no
+// operator's. Hand-run for the bead note; the gate
 // runs it too, and it asserts that each tab renders non-empty at each size,
 // that each place's header says its name and its yard, and what the drawer
 // says. PNGs land in `TEST_RUNNER_NAV_SHOTS_DIR`, or the temporary
@@ -206,23 +207,32 @@ final class TabsScreenshotTests: XCTestCase {
         XCTAssertFalse(inbox.state.notOperator)
         try await render(tabs(), scene: scene, size: phone, to: dir.appendingPathComponent("drawer-iphone.png"))
         try await render(tabs(), scene: scene, size: pad, to: dir.appendingPathComponent("drawer-ipad.png"))
-        // The foot remains pinned below the scrolling rows at the largest
-        // accessibility text size.
-        let accessibilityDrawer = try await render(
-            tabs().environment(\.dynamicTypeSize, .accessibility5),
-            scene: scene, size: phone, to: dir.appendingPathComponent("drawer-ax-iphone.png")
-        )
-        let accessibilityWords = try words(in: accessibilityDrawer)
-        XCTAssertTrue(accessibilityWords.contains("Providers"), "the operator's foot stays visible at an accessibility text size: \(accessibilityWords)")
-        XCTAssertTrue(accessibilityWords.contains("Shell cards"), "the operator's foot stays visible at an accessibility text size: \(accessibilityWords)")
-        // The list and the foot scroll together at the largest size, so the
-        // end of the Shell cards explanation is reachable instead of clipped.
-        let accessibilityFoot = try await renderScrolledToBottom(
-            YardSwitchView(state: inbox.state).environment(\.dynamicTypeSize, .accessibility5),
-            scene: scene, size: phone, to: dir.appendingPathComponent("drawer-ax-foot-iphone.png")
-        )
-        let accessibilityFootWords = try words(in: accessibilityFoot)
-        XCTAssertTrue(accessibilityFootWords.contains("does"), "the Shell cards explanation reaches its last line after scrolling: \(accessibilityFootWords)")
+        // The drawer's width to a whole point, which a drawn image is made of.
+        let drawerSize = CGSize(width: SidePanel<EmptyView>.width(in: phone.width).rounded(.down), height: phone.height)
+        // At the accessibility text sizes the foot's sentence alone takes most
+        // of the panel, so the foot follows the rows in their scroll and never
+        // pushes them out (the standard sizes, above, pin it). As it opens the
+        // drawer shows its head, its rows and Pair another yard: "laptop" is a
+        // word only a row says, since the foot repeats the current yard's
+        // name. Scrolled from its top to its end, the foot's two entries and
+        // the last line of its sentence come into view too.
+        for (textSize, shot) in [(DynamicTypeSize.accessibility3, "drawer-ax3"), (.accessibility5, "drawer-ax")] {
+            let opened = try await render(
+                tabs().environment(\.dynamicTypeSize, textSize),
+                scene: scene, size: phone, to: dir.appendingPathComponent("\(shot)-iphone.png")
+            )
+            let seen = try words(in: opened)
+            for word in ["Yards", "laptop", "south", "Pair another"] {
+                XCTAssertTrue(seen.contains(word), "\(word) is not in the drawer as it opens at \(textSize): \(seen)")
+            }
+            let scrolled = try await wordsScrollingThrough(
+                YardSwitchView(state: inbox.state).environment(\.dynamicTypeSize, textSize),
+                scene: scene, size: drawerSize, to: dir.appendingPathComponent("\(shot)-foot-iphone.png")
+            )
+            for word in ["Providers", "Shell cards", "does"] {
+                XCTAssertTrue(scrolled.contains(word), "\(word) is out of reach by scrolling at \(textSize): \(scrolled)")
+            }
+        }
         // The device is no operator's of this yard: its foot says whose the
         // two entries are.
         home.up(loaded())
@@ -332,16 +342,21 @@ final class TabsScreenshotTests: XCTestCase {
         return image
     }
 
-    /// The accessibility-size drawer puts its list and foot in one scroll
-    /// view; show the bottom to prove the foot's last line is reachable.
-    private func renderScrolledToBottom(
+    /// The words a view's one scroll shows from its top to its end, as one text:
+    /// a screen at a time, each sharing a quarter of its height with the next,
+    /// and the last screen written to `file`. At an accessibility size the
+    /// drawer's foot is taller than the panel, so no one screen shows all that
+    /// scrolling reaches. `size` is the drawer's width, since the sentence in
+    /// the foot wraps by it.
+    private func wordsScrollingThrough(
         _ view: some View, scene: UIWindowScene, size: CGSize, to file: URL
-    ) async throws -> UIImage {
+    ) async throws -> String {
         let hosting = UIHostingController(rootView: AnyView(view))
         let window = UIWindow(windowScene: scene)
         window.frame = CGRect(origin: .zero, size: size)
         window.rootViewController = hosting
         window.makeKeyAndVisible()
+        defer { window.isHidden = true }
         hosting.view.frame = window.bounds
         try await Task.sleep(for: .milliseconds(1500))
         window.layoutIfNeeded()
@@ -351,20 +366,30 @@ final class TabsScreenshotTests: XCTestCase {
             return found
         }
         let scroll = try XCTUnwrap(scrolls(in: window).first, "the drawer content does not scroll")
-        scroll.contentOffset.y = max(0, scroll.contentSize.height - scroll.bounds.height + scroll.adjustedContentInset.bottom)
-        try await Task.sleep(for: .milliseconds(300))
-        window.layoutIfNeeded()
+        let end = max(0, scroll.contentSize.height - scroll.bounds.height + scroll.adjustedContentInset.bottom)
+        let step = scroll.bounds.height * 3 / 4
+        guard step > 0 else {
+            XCTFail("the drawer's scroll has no height")
+            return ""
+        }
         let format = UIGraphicsImageRendererFormat()
         format.scale = 3
-        let image = UIGraphicsImageRenderer(bounds: window.bounds, format: format).image { _ in
-            window.drawHierarchy(in: window.bounds, afterScreenUpdates: true)
+        var seen: [String] = []
+        var last = UIImage()
+        for stop in Array(stride(from: CGFloat(0), to: end, by: step)) + [end] {
+            scroll.contentOffset.y = stop
+            try await Task.sleep(for: .milliseconds(300))
+            window.layoutIfNeeded()
+            last = UIGraphicsImageRenderer(bounds: window.bounds, format: format).image { _ in
+                window.drawHierarchy(in: window.bounds, afterScreenUpdates: true)
+            }
+            seen.append(try words(in: last))
         }
-        let png = try XCTUnwrap(image.pngData(), "the rendered screen has no PNG")
-        XCTAssertEqual(image.size, size)
+        let png = try XCTUnwrap(last.pngData(), "the rendered screen has no PNG")
+        XCTAssertEqual(last.size, size)
         try png.write(to: file)
         XCTAssertGreaterThan(png.count, 10000, "the rendered screen looks blank")
-        window.isHidden = true
-        return image
+        return seen.joined(separator: "\n")
     }
 
     /// The words in the top of a drawn place, where its header stands: the

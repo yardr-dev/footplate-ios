@@ -152,10 +152,11 @@ Under `Footplate/`:
   is; and `YardSwitchView`, the yard drawer `YardTabs` puts in it (the file
   keeps the name of the sheet it replaced): the yards, the current one's row a
   menu with Rename this yard and Forget this yard, Pair another yard last, and
-  a foot pinned under the list with the Providers entry and the Shell cards
-  switch. The shared controls (`NoteFiles` among them: a note's pictures and
-  files under its words; a letter's file rows, with their Save, are
-  `ConversationScreen`'s),
+  a foot with the Providers entry and the Shell cards switch, pinned under the
+  list at the standard text sizes and after the rows, in their scroll, at
+  accessibility sizes. The shared controls (`NoteFiles` among them: a note's
+  pictures and files under its words; a letter's file rows, with their Save,
+  are `ConversationScreen`'s),
   `PagesScreen` (the Pages place, the fourth tab: the selected yard's pages
   list as the root of its own stack, and the page viewer pushed over it, its
   versions and comments; a conversation’s page chip opens the page there, and
