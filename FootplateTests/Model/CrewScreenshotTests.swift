@@ -25,7 +25,8 @@ import XCTest
 // switch (footplate-ios-m49h; the drawer is footplate-ios-dvqk's, and the
 // shots still carry the names of the sheet it replaced). Hand-run for the bead
 // note; the gate runs it too, and it only asserts that each screen
-// renders non-empty at phone size.
+// renders non-empty at phone size, and, of a conversation, that an older page
+// leaves the reader on the letters they were reading (footplate-ios-sc5e).
 // PNGs land in `TEST_RUNNER_CREW_SHOTS_DIR`, or the temporary
 // directory's `crew-shots` where that names none. A letter sent to
 // a linked yard's party stands in its bubble with no refusal under
@@ -902,11 +903,134 @@ final class CrewScreenshotTests: XCTestCase {
         conversation.leave()
     }
 
+    /// An older page stands above the reader, who stays on the letters they
+    /// were reading (footplate-ios-sc5e): with the offset at the top, the
+    /// distance from there to the end of the content is what it was once the
+    /// older letters are in. One arrival at the top reads one page, leaving
+    /// the top and coming back reads the next, and a letter arriving while
+    /// the reader is up the thread moves them nowhere.
+    func testAnOlderPageLeavesTheReaderOnTheirLetters() async throws {
+        let scene = try XCTUnwrap(
+            UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }.first,
+            "no window scene to render in"
+        )
+        // Four pages: the newest 30 open, three older ones wait behind them.
+        let thread: [Letter] = (1...120).map { (seq: Int) -> Letter in
+            let mine = seq % 3 == 0
+            let long = "the late train is in, the points are greased, and the night shift has the key to the shed until morning."
+            let words: String = "Letter \(seq): " + (seq % 4 == 0 ? long : "all quiet.")
+            return Letter(
+                seq: Int64(seq), at: "2026-10-08T09:30:00Z",
+                from: mine ? "jo" : "yardmaster", to: mine ? "yardmaster" : "jo", text: words
+            )
+        }
+        func page(before: Int64) -> Page {
+            let older = before > 0 ? thread.filter { $0.seq < before } : thread
+            let slice = Array(older.suffix(30))
+            return Page(letters: slice, more: older.count > slice.count)
+        }
+        var yard: FakeFollowed?
+        let (conversation, line) = try await openConversation(page(before: 0).letters, boardAsks: false, prepare: { home in
+            yard = home
+            for before: Int64 in [0, 91, 61, 31] { home.pages["yardmaster|\(before)"] = page(before: before) }
+        })
+        let home = try XCTUnwrap(yard)
+        let dir = try shotsDirectory()
+        let window = try await renderWindow(
+            ConversationScreen(model: conversation, line: line, yard: "", with: "yardmaster"),
+            scene: scene, to: dir.appendingPathComponent("conversation-older-page-foot.png")
+        )
+        defer { window.isHidden = true }
+        let scroll = try XCTUnwrap(verticalScroll(in: window), "the conversation's scroll view")
+        let top = -scroll.adjustedContentInset.top
+        // The foot as the screen counts it: within the last row's padding.
+        try await waitFor("the first page at its foot") {
+            let foot = scroll.contentSize.height - scroll.bounds.height + scroll.adjustedContentInset.bottom
+            return scroll.contentSize.height > scroll.bounds.height && scroll.contentOffset.y >= foot - 64
+        }
+        // The screen has heard it is at the foot, so the top is an arrival.
+        try await Task.sleep(for: .milliseconds(200))
+
+        // Every offset written while the pages load lies within the content
+        // the scroll view knows of at that moment. A shift written before it
+        // has the grown size is beyond its foot, and under a dragging finger
+        // UIKit's pan rubber-bands it back from there, some 570 points.
+        var beyond: [CGFloat] = []
+        let watching = scroll.observe(\.contentOffset) { view, _ in
+            MainActor.assumeIsolated {
+                let foot = view.contentSize.height - view.bounds.height + view.adjustedContentInset.bottom
+                if view.contentOffset.y > foot + 1 { beyond.append(view.contentOffset.y - foot) }
+            }
+        }
+
+        for count in [60, 90] {
+            // Away from the top first, so that coming to it is an arrival; from
+            // the foot it is one already.
+            if count > 60 {
+                scroll.contentOffset.y = top + 400
+                try await Task.sleep(for: .milliseconds(200))
+            }
+            scroll.contentOffset.y = top
+            let height = scroll.contentSize.height
+            let toEnd = height - top
+            try snapshot(window, to: dir.appendingPathComponent("conversation-older-page-\(count)-before.png"))
+            try await waitFor("\(count) letters") { conversation.state.letters.count == count }
+            try await waitFor("the older page laid out") { scroll.contentSize.height > height + 100 }
+            try await Task.sleep(for: .milliseconds(400))
+            try snapshot(window, to: dir.appendingPathComponent("conversation-older-page-\(count)-after.png"))
+            XCTAssertEqual(conversation.state.letters.count, count, "one arrival at the top reads one page")
+            XCTAssertEqual(
+                scroll.contentSize.height - scroll.contentOffset.y, toEnd, accuracy: 2,
+                "with \(count) letters in, the reader stays on the letters they were reading"
+            )
+        }
+        watching.invalidate()
+        XCTAssertEqual(beyond, [], "nothing is written before the scroll view knows the grown content")
+        XCTAssertEqual(home.asked.map(\.1), [0, 91, 61])
+
+        // A letter arriving at the foot moves a reader who is up the thread
+        // nowhere: only an older page does.
+        let at = scroll.contentOffset.y
+        var later = loaded()
+        later.asks.open = []
+        later.head += 1
+        later.inbox = Inbox(mail: [
+            Letter(seq: 121, at: "2026-10-08T09:31:00Z", from: "yardmaster", to: "jo", text: "Letter 121: the first train is out."),
+        ])
+        home.up(later)
+        try await waitFor("the new letter") { conversation.state.letters.last?.seq == 121 }
+        // Past the time a followed letter is scrolled to.
+        try await Task.sleep(for: .milliseconds(600))
+        XCTAssertEqual(scroll.contentOffset.y, at, accuracy: 2, "a letter arriving moves a reader up the thread nowhere")
+
+        // Their own letter is still followed to the foot, from where the page
+        // left them.
+        later.head += 1
+        later.inbox.mail.append(Letter(seq: 122, at: "2026-10-08T09:32:00Z", from: "jo", to: "yardmaster", text: "Letter 122: seen."))
+        home.up(later)
+        try await waitFor("their own letter followed to the foot") {
+            scroll.contentOffset.y >= scroll.contentSize.height - scroll.bounds.height + scroll.adjustedContentInset.bottom - 64
+        }
+        conversation.leave()
+    }
+
+    private func waitFor(_ what: String, _ match: () -> Bool) async throws {
+        let deadline = ContinuousClock.now + .seconds(10)
+        while !match() {
+            if ContinuousClock.now > deadline {
+                XCTFail("timed out waiting for \(what)")
+                throw TestTimeout(what: what)
+            }
+            try await Task.sleep(for: .milliseconds(10))
+        }
+    }
+
     /// A conversation with the yardmaster holding `letters`, open and read,
-    /// on a board that holds `moreAsks` open beside the fixture's own;
+    /// on a board that holds `moreAsks` open beside the fixture's own, which
+    /// `boardAsks` false leaves out;
     /// `prepare` is handed the fake yard before the conversation opens.
     private func openConversation(
-        _ letters: [Letter], moreAsks: [OpenAsk] = [], moreDecided: [DecidedAsk] = [],
+        _ letters: [Letter], moreAsks: [OpenAsk] = [], moreDecided: [DecidedAsk] = [], boardAsks: Bool = true,
         unlock: any UnlockPrompt = FakeUnlock(), prepare: (FakeFollowed) -> Void = { _ in }
     ) async throws -> (ConversationModel, LineModel) {
         let fake = FakeYard()
@@ -922,6 +1046,7 @@ final class CrewScreenshotTests: XCTestCase {
         // page's where their seqs meet.
         var quiet = loaded()
         quiet.inbox = Inbox()
+        if !boardAsks { quiet.asks.open = [] }
         quiet.asks.open += moreAsks
         quiet.asks.decided = (quiet.asks.decided ?? []) + moreDecided
         home.up(quiet)
@@ -939,9 +1064,10 @@ final class CrewScreenshotTests: XCTestCase {
             now: { now }, zone: { TimeZone(secondsFromGMT: 0)! }
         )
         conversation.open(yard: "", with: "yardmaster")
+        let named: Set<String> = boardAsks ? ["yd-links", "yd-map"] : []
         let deadline = ContinuousClock.now + .seconds(10)
         while conversation.state.letters.count < letters.count
-            || !conversation.state.knownBeads.isSuperset(of: ["yd-links", "yd-map"]),
+            || !conversation.state.knownBeads.isSuperset(of: named),
             ContinuousClock.now <= deadline {
             try await Task.sleep(for: .milliseconds(10))
         }

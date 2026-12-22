@@ -208,11 +208,13 @@ final class ConversationPerfTests: XCTestCase {
         start.press(forDuration: 0.05, thenDragTo: end)
     }
 
-    /// One drag back toward the foot.
+    /// One drag back toward the foot. It starts above the composer, whose box
+    /// reaches up to 0.8 of the window over the tab bar: a drag begun there
+    /// moves nothing.
     @MainActor
     private func dragToFoot(_ app: XCUIApplication) {
-        let start = app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.8))
-        let end = app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.3))
+        let start = app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.7))
+        let end = app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.2))
         start.press(forDuration: 0.05, thenDragTo: end)
     }
 

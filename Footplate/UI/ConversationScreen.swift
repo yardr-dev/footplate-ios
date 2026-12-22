@@ -57,6 +57,52 @@ struct ConversationScrollTracking: Equatable {
     }
 }
 
+/// Keeps the reader on their letters when an older page lands above them
+/// (footplate-ios-sc5e). The offset stays where it was, which would leave them
+/// at the top of the page just put over them, so it moves down by what the
+/// content grew. It is moved on the UIScrollView, and only once that knows the
+/// new size. A finger is often still dragging then: SwiftUI's `ScrollPosition`
+/// was written over by the drag, and an offset moved ahead of the size was
+/// pulled back by UIKit's pan. Keyed on the oldest letter, not the first row: a
+/// card standing first by itself can move under an older letter that names it.
+private struct KeepingPlace: UIViewRepresentable {
+    var oldest: Int64?
+
+    func makeUIView(context: Context) -> Keeper {
+        let keeper = Keeper()
+        keeper.isUserInteractionEnabled = false
+        return keeper
+    }
+
+    func updateUIView(_ keeper: Keeper, context: Context) {
+        keeper.oldest = oldest
+    }
+
+    final class Keeper: UIView {
+        /// Set by the update that brings an older page in, ahead of its layout.
+        var oldest: Int64? {
+            didSet {
+                if let was = oldValue, let oldest, oldest < was { pageAbove = true }
+            }
+        }
+        private var pageAbove = false
+        private var observation: NSKeyValueObservation?
+
+        override func didMoveToWindow() {
+            super.didMoveToWindow()
+            var above = superview
+            while let view = above, !(view is UIScrollView) { above = view.superview }
+            observation = (above as? UIScrollView)?.observe(\.contentSize, options: [.old, .new]) { [weak self] scroll, change in
+                MainActor.assumeIsolated {
+                    guard let self, self.pageAbove, let was = change.oldValue?.height, let now = change.newValue?.height, now > was else { return }
+                    self.pageAbove = false
+                    scroll.contentOffset.y += now - was
+                }
+            }
+        }
+    }
+}
+
 // One conversation (design 3.5), the root of the Chat tab: the name and its
 // state word stand in the place's header (`ChatScreen`), over the tabs; the
 // letters oldest first with the newest at the foot, the correspondent's the
@@ -71,7 +117,8 @@ struct ConversationScrollTracking: Equatable {
 // round arrow that sends. A recording puts a strip in the place of the plus
 // and the microphone: a cross that drops it, the sound, and a stop that
 // keeps its words in the field (footplate-ios-tedd).
-// Scrolling to the oldest letter reads the page before it. The
+// Scrolling to the oldest letter reads the page before it, which stands above
+// the letters on screen, leaving the reader on them. The
 // yard's notices are drawn the same way, with no field. A chip
 // tapped opens its bead as a sheet over the conversation, with an
 // Open on the line under the card; a bead that is a page is not shown
@@ -164,6 +211,9 @@ struct ConversationScreen: View {
                         }
                         .padding(.horizontal, 16)
                         .padding(.vertical, 16)
+                        .background(alignment: .top) {
+                            KeepingPlace(oldest: state.letters.first?.seq).frame(width: 0, height: 0)
+                        }
                     }
                     // The foot is where a conversation stands when it
                     // opens (footplate-ios-g0jx): the scrolls to it wait
