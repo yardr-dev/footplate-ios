@@ -1,4 +1,8 @@
 #!/bin/sh
+# scripts/sims-down <bead> [<udid>...]
+# Once no other footplate-ios session is running, shut down the gate's simulator
+# and the ones named after the bead. The script cannot tell who booted a device,
+# so the caller names any other it booted; the rest may be another depot's.
 
 if ! command -v yardr >/dev/null 2>&1; then
   echo "sims-down: no yardr on PATH"
@@ -9,6 +13,7 @@ running=$(yardr session list --running 2>/dev/null) || exit 0
 bead_col=$(printf '%s\n' "$running" |
   awk 'NR == 1 { for (i = 1; i <= NF; i++) if ($i == "BEAD") print i }')
 caller=${1:-}
+[ "$#" -eq 0 ] || shift
 other=$(printf '%s\n' "$running" |
   awk -v col="$bead_col" -v caller="$caller" '
     NR > 1 && $col ~ /^footplate-ios-/ && $col != caller {
@@ -22,14 +27,33 @@ if [ -n "$other" ]; then
 fi
 
 lock="$(getconf DARWIN_USER_TEMP_DIR)footplate-ios-sim.lock"
-devices=$(xcrun simctl list devices booted 2>/dev/null) || devices=
-udids=$(printf '%s\n' "$devices" |
-  awk '{ for (i = 1; i <= NF; i++) if ($i == "(Booted)") {
-    udid = $(i - 1); gsub(/[()]/, "", udid); print udid
-  }}')
+# The gate's simulator, sim= in .yardr/test: keep the two in step.
+sim=7EC91353-EDF5-4E93-B644-46A44BA6CFCB
+
+# The booted devices' UDIDs, one a line; fails where they cannot be listed.
+booted() {
+  devices=$(xcrun simctl list devices booted 2>/dev/null) || return
+  printf '%s\n' "$devices" |
+    awk '{ for (i = 1; i <= NF; i++) if ($i == "(Booted)") {
+      udid = $(i - 1); gsub(/[()]/, "", udid); print udid
+    }}'
+}
+
+udids=$(booted) || udids=
 
 if [ -n "$udids" ]; then
   printf '%s\n' "$udids" | sort -u | while IFS= read -r udid; do
+    named=no
+    for allowed in "$sim" "$@"; do
+      if [ "$udid" = "$allowed" ]; then
+        named=yes
+        break
+      fi
+    done
+    if [ "$named" != yes ]; then
+      echo "sims-down: left $udid: not named"
+      continue
+    fi
     if flock -n "$lock" xcrun simctl shutdown "$udid" >/dev/null 2>&1; then
       echo "sims-down: shut down $udid"
     else
@@ -38,6 +62,8 @@ if [ -n "$udids" ]; then
   done
 fi
 
-if pgrep -x Simulator >/dev/null 2>&1; then
+# A device left booted may be on screen in the app, so quit it only when a fresh
+# listing succeeds and is empty.
+if remaining=$(booted) && [ -z "$remaining" ] && pgrep -x Simulator >/dev/null 2>&1; then
   osascript -e 'quit app "Simulator"'
 fi
