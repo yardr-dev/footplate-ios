@@ -198,7 +198,10 @@ Under `Footplate/`:
   are `ConversationScreen`'s),
   `PagesScreen` (the Pages place, the fourth tab: the selected yard's pages
   list as the root of its own stack, and the page viewer pushed over it, its
-  versions and comments; a conversation’s page chip opens the page there, and
+  versions and comments; a comment may point at one slide or frame of a
+  version (`CommentPage`; `PagesModel` holds the "Comment on" choice and marks
+  the place by appending `pageMarkStyle` to the page after its hash check,
+  read at the element's fragment); a conversation’s page chip opens the page there, and
   so does a kept page's address tapped in any screen's words (`proseLinks`
   reaches `PageLinks` through the `\.pageLinks` value `TabsView` sets from its
   `links`, which `DemoTabs` gives the demo's own), and
@@ -206,6 +209,8 @@ Under `Footplate/`:
   `PageWebView` (the shown version's HTML, in WebKit with a data-only content
   rule, and scripts off unless the yard sends the page a scripted policy; a
   tapped HTTP(S) link opens in the browser),
+  `BoardFit` (a page the yard names a board: it opens zoomed out to its width,
+  and pans and zooms natively),
   `DeckBar` (a page the yard names a deck, `BlobRef.pageKind`: the bar under
   it, Present over it, in landscape by `PushAppDelegate`'s one flag, and Save
   as PDF through the web view's print formatter; `Deck` scrolls that web view a

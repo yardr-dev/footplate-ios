@@ -313,6 +313,13 @@ final class YardClient: Sendable {
         _ = try await call(method: "AddNote", args: ["bead": bead, "text": text, "actor": actor])
     }
 
+    /// A comment on one slide or frame of a page: `at` is `<file hash>#<id>`,
+    /// the file of one of its versions and an `id` that file lists. A yard
+    /// from before it has no such method.
+    func commentPage(bead: String, text: String, at: String, actor: String) async throws {
+        _ = try await call(method: "CommentPage", args: ["bead": bead, "text": text, "at": at, "actor": actor])
+    }
+
     /// The flows view: the depots as lines with the open beads on
     /// each. A device's viewer is its user, which the yard reads from
     /// the token and fills in where the call leaves it out, so none is

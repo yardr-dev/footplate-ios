@@ -364,6 +364,32 @@ struct BlobRef: Equatable, Sendable {
     /// What a page declares itself: `deck` or `board`; empty for a document
     /// and for a file that is no page.
     var pageKind: String = ""
+    /// The slides of a deck or the frames of a board a comment can point at,
+    /// in file order: the yard lists the first 200. Empty on every other
+    /// file, and from a yard from before it listed them.
+    var anchors: [PageAnchor] = []
+    /// How many the file has where that is more than `anchors` lists; 0
+    /// otherwise.
+    var anchorsTotal: Int64 = 0
+}
+
+/// One slide or frame of a page file: its `id` and its first heading, empty
+/// where it has none.
+struct PageAnchor: Equatable, Sendable {
+    var id: String = ""
+    var heading: String = ""
+}
+
+/// Where a comment on a page points: a slide or a frame of one version, as
+/// that version has it. `hash` is the version's file.
+struct PageAt: Equatable, Sendable {
+    var hash: String = ""
+    var id: String = ""
+    var heading: String = ""
+    var version: Int64 = 0
+
+    /// As every view of the yard says it.
+    var says: String { "on \(heading.isEmpty ? id : heading), version \(version)" }
 }
 
 /// A file mail carries, by the hash `PutBlob` answered and the base name
@@ -706,6 +732,9 @@ struct BeadNote: Equatable, Sendable {
     /// The files the note carries, as a letter's `files`; absent on a
     /// note without any.
     var files: [BlobRef] = []
+    /// The slide or frame a comment on a page points at; nil on every other
+    /// note. The yard's `at` of a note is its time, so this is `on`.
+    var on: PageAt? = nil
 }
 
 struct PageRow: Equatable, Sendable {
@@ -1093,9 +1122,10 @@ extension CrewMember: Codable {
 
 extension BlobRef: Codable {
     enum CodingKeys: String, CodingKey {
-        case hash, bytes, name
+        case hash, bytes, name, anchors
         case kind = "type"
         case pageKind = "page_kind"
+        case anchorsTotal = "anchors_total"
     }
     init(from decoder: Decoder) throws {
         let box = try decoder.container(keyedBy: CodingKeys.self)
@@ -1104,6 +1134,28 @@ extension BlobRef: Codable {
         bytes = box.int64(.bytes)
         name = box.string(.name)
         pageKind = box.string(.pageKind)
+        anchors = box.list(.anchors, of: PageAnchor.self)
+        anchorsTotal = box.int64(.anchorsTotal)
+    }
+}
+
+extension PageAnchor: Codable {
+    enum CodingKeys: String, CodingKey { case id, heading }
+    init(from decoder: Decoder) throws {
+        let box = try decoder.container(keyedBy: CodingKeys.self)
+        id = box.string(.id)
+        heading = box.string(.heading)
+    }
+}
+
+extension PageAt: Codable {
+    enum CodingKeys: String, CodingKey { case hash, id, heading, version }
+    init(from decoder: Decoder) throws {
+        let box = try decoder.container(keyedBy: CodingKeys.self)
+        hash = box.string(.hash)
+        id = box.string(.id)
+        heading = box.string(.heading)
+        version = box.int64(.version)
     }
 }
 
@@ -1407,7 +1459,7 @@ extension BeadAsk: Codable {
 }
 
 extension BeadNote: Codable {
-    enum CodingKeys: String, CodingKey { case seq, kind, author, text, at, files }
+    enum CodingKeys: String, CodingKey { case seq, kind, author, text, at, files, on }
     init(from decoder: Decoder) throws {
         let box = try decoder.container(keyedBy: CodingKeys.self)
         seq = box.int64(.seq)
@@ -1416,6 +1468,7 @@ extension BeadNote: Codable {
         text = box.string(.text)
         at = box.string(.at)
         files = box.list(.files, of: BlobRef.self)
+        on = box.optional(.on, of: PageAt.self)
     }
 }
 

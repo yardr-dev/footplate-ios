@@ -112,8 +112,10 @@ struct PageView: View {
         let web = PageHTML(file: html, origin: model.pageOrigin(on: route),
                            name: model.pageName(on: route), bead: route.bead,
                            scriptedPolicy: page.scriptedPolicy, fill: true,
-                           deck: isDeck ? deck : nil) { await model.readHTML(html, on: route) }
-            .id([route.yard, route.bead, html.hash])
+                           deck: isDeck ? deck : nil,
+                           anchor: model.marked?.id) { await model.readHTML(html, on: route) }
+            // A tap on a comment's place reads the page again, marked there.
+            .id([route.yard, route.bead, html.hash, model.marked?.tap.uuidString ?? ""])
             .accessibilityIdentifier("page-html")
         return Group {
             if isDeck {
@@ -203,8 +205,11 @@ struct PageView: View {
     private func sheetBody(_ which: PageSheet) -> some View {
         switch which {
         case .comments:
-            PageComments(model: model, headed: false)
-                .environment(\.openURL, sheetLinks)
+            PageComments(model: model, headed: false, deck: model.html?.pageKind == "deck" ? deck : nil) { place in
+                model.show(place)
+                sheet = nil
+            }
+            .environment(\.openURL, sheetLinks)
         case .versions:
             PageVersions(model: model, headed: false) { index in
                 model.select(index)
@@ -239,7 +244,7 @@ struct PageView: View {
                     PageInfo(model: model, openBead: openBead)
                         .environment(\.openURL, scrollingLinks)
                     PageVersions(model: model, headed: true) { model.select($0) }
-                    PageComments(model: model, headed: true)
+                    PageComments(model: model, headed: true) { model.show($0) }
                         .environment(\.openURL, scrollingLinks)
                 } else if model.pageError == nil {
                     ProgressView()
@@ -344,10 +349,20 @@ private struct PageVersions: View {
     }
 }
 
-/// The comments, the field and the send button.
+/// The comments, what the next one is on, the field and the send button.
 private struct PageComments: View {
     @Bindable var model: PagesModel
     var headed: Bool
+    /// The deck being read, whose slide in view the comment starts on.
+    var deck: Deck? = nil
+    /// Opens the slide or frame a comment is on.
+    var open: (PageAt) -> Void
+
+    /// What the next comment is on: a slide's or frame's id, "" the whole
+    /// page.
+    private var choice: String {
+        model.picked ?? deck.flatMap { model.slideAnchor($0.slide, of: $0.count) } ?? ""
+    }
 
     var body: some View {
         VStack(alignment: .leading, spacing: 12) {
@@ -358,20 +373,65 @@ private struct PageComments: View {
                 VStack(alignment: .leading, spacing: 4) {
                     Text([note.author, dayClock(note.at, now: Date(), zone: .current)].filter { !$0.isEmpty }.joined(separator: " · "))
                         .themeType(.meta).foregroundStyle(ThemeColor.textSecondary.color)
+                    if let place = note.on { placeLine(place) }
                     MessageText(text: note.text, beads: [])
                 }
             }
+            if let file = model.html, !file.anchors.isEmpty { commentOn(file) }
             TextField("Comment on this page…", text: $model.draft, axis: .vertical)
                 .themeType(.body).lineLimit(2...6)
                 .padding(12)
                 .background(ThemeColor.surfaceSunken.color, in: RoundedRectangle(cornerRadius: 8))
             Button(model.sending ? "Sending…" : "Send comment") {
-                Task { await model.comment() }
+                let on = choice
+                Task { await model.comment(on: on) }
             }
             .buttonStyle(FootplateButtonStyle(primary: true))
             .disabled(!model.canSend)
             if let error = model.commentError {
                 Text(error).themeType(.body).foregroundStyle(ThemeColor.textError.color)
+            }
+        }
+    }
+
+    /// "on B: two steps, version 1": a button where the version it names is
+    /// here to open.
+    @ViewBuilder
+    private func placeLine(_ place: PageAt) -> some View {
+        if model.versionIndex(of: place) != nil {
+            Button { open(place) } label: {
+                Text(place.says).themeType(.meta).foregroundStyle(ThemeColor.textAccent.color)
+                    .frame(maxWidth: .infinity, minHeight: 48, alignment: .leading)
+                    .contentShape(Rectangle())
+            }
+            .buttonStyle(.plain)
+            .accessibilityIdentifier("comment-place")
+        } else {
+            Text(place.says).themeType(.meta).foregroundStyle(ThemeColor.textSecondary.color)
+        }
+    }
+
+    /// The whole page, or one slide or frame of the shown file, named by its
+    /// first heading.
+    private func commentOn(_ file: BlobRef) -> some View {
+        VStack(alignment: .leading, spacing: 4) {
+            HStack(spacing: 8) {
+                Text("Comment on").themeType(.label)
+                Picker("Comment on", selection: Binding(get: { choice }, set: { model.picked = $0 })) {
+                    Text("The whole page").tag("")
+                    ForEach(file.anchors, id: \.id) { anchor in
+                        Text(anchor.heading.isEmpty ? anchor.id : anchor.heading).tag(anchor.id)
+                    }
+                }
+                .pickerStyle(.menu)
+                .labelsHidden()
+                .tint(ThemeColor.textAccent.color)
+                .frame(minHeight: 48)
+                .accessibilityIdentifier("comment-on")
+            }
+            if file.anchorsTotal > 0 {
+                Text("first \(file.anchors.count) of \(file.anchorsTotal)")
+                    .themeType(.meta).foregroundStyle(ThemeColor.textSecondary.color)
             }
         }
     }

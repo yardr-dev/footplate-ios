@@ -255,6 +255,118 @@ final class PagesModelTests: XCTestCase {
         XCTAssertFalse(isHTML("image/svg+xml"))
         XCTAssertEqual(fileLine(BlobRef(kind: "TEXT/HTML; charset=utf-8")), "Page")
         XCTAssertEqual(fileLine(BlobRef(kind: "application/xhtml+xml")), "File")
+
+        // A deck and comments on its slides (footplate-ios-wcqx). The first
+        // version has three slides and a second page of its own, the next
+        // one drops the middle slide.
+        let threeSlides = Data("<section class=slide id=s1></section>".utf8)
+        let annex = Data("<section class=slide id=a1></section>".utf8)
+        let twoSlides = Data("<section class=slide id=s3></section>".utf8)
+        func deck(_ bytes: Data, _ ids: [String], total: Int64 = 0) -> BlobRef {
+            BlobRef(hash: sha256Hex(bytes), kind: "text/html", pageKind: "deck",
+                    anchors: ids.map { PageAnchor(id: $0) }, anchorsTotal: total)
+        }
+        func comment(_ seq: Int64, on bytes: Data, _ id: String, _ version: Int64) -> BeadNote {
+            BeadNote(seq: seq, author: "jo", text: "Too early.",
+                     on: PageAt(hash: sha256Hex(bytes), id: id, heading: "", version: version))
+        }
+        for bytes in [threeSlides, annex, twoSlides] { home.blobs[sha256Hex(bytes)] = bytes }
+        home.beads["yd-deck"] = Bead(id: "yd-deck", stage: "page", notes: [
+            BeadNote(seq: 1, files: [deck(threeSlides, ["s1", "s2", "s3"]), deck(annex, ["a1"])]),
+            comment(2, on: threeSlides, "s2", 1),
+            comment(3, on: annex, "a1", 1),
+            BeadNote(seq: 4, files: [deck(twoSlides, ["s1", "s3"])]),
+            comment(5, on: threeSlides, "s2", 2),
+        ])
+        let deckRoute = PageRoute(yard: "", bead: "yd-deck")
+        await model.open(deckRoute)
+        XCTAssertEqual(model.version, 1)
+        // The slide in view is a comment's default only where the view counts
+        // as many slides as the file has, `anchors_total` of them where it
+        // lists fewer.
+        XCTAssertEqual(model.slideAnchor(2, of: 2), "s3")
+        XCTAssertNil(model.slideAnchor(2, of: 3))
+        XCTAssertNil(model.slideAnchor(3, of: 2))
+        XCTAssertNil(model.slideAnchor(0, of: 0))
+        // A comment's place opens in the version it names, and is marked
+        // there; a version that has not got the file opens nothing.
+        let places = model.comments.compactMap(\.on)
+        XCTAssertEqual(places.map { model.versionIndex(of: $0) }, [0, 0, nil])
+        XCTAssertNil(model.marked)
+        model.show(places[0])
+        XCTAssertEqual(model.version, 0)
+        XCTAssertEqual(model.marked?.id, "s2")
+        let marked = await model.readHTML(try XCTUnwrap(model.html), on: deckRoute)
+        XCTAssertEqual(marked, "<section class=slide id=s1></section>" + pageMarkStyle("s2", board: false))
+        let tap = model.marked?.tap
+        model.show(places[0])
+        XCTAssertNotEqual(model.marked?.tap, tap, "a tap again reads the page again")
+        model.show(places[2])
+        XCTAssertEqual(model.version, 0)
+        XCTAssertEqual(model.marked?.id, "s2")
+        // Where the version has a second page and the comment is on it. A
+        // pick is for the file it was made on.
+        model.picked = "s1"
+        model.show(places[1])
+        XCTAssertEqual(model.html?.hash, sha256Hex(annex))
+        XCTAssertEqual(model.marked?.id, "a1")
+        XCTAssertNil(model.picked)
+        // Another version marks nothing, and going back marks nothing either.
+        model.select(1)
+        XCTAssertNil(model.marked)
+        let unmarked = await model.readHTML(try XCTUnwrap(model.html), on: deckRoute)
+        XCTAssertEqual(unmarked, "<section class=slide id=s3></section>")
+        model.select(0)
+        XCTAssertNil(model.marked)
+        XCTAssertEqual(model.html?.hash, sha256Hex(threeSlides))
+
+        // A choice goes with the comment, a slide by CommentPage and the whole
+        // page by AddNote. A refused one keeps its words and its choice.
+        model.select(1)
+        model.draft = "The total is last week's."
+        home.commentAtRefuses = .refused(code: "error", message: "no such method CommentPage")
+        await model.comment(on: "s3")
+        XCTAssertEqual(model.commentError, "This yard takes no comment on a slide or a frame yet.")
+        XCTAssertEqual(model.draft, "The total is last week's.")
+        XCTAssertEqual(model.picked, "s3")
+        home.commentAtRefuses = .refused(code: "error", message: "page yd-deck: at names no file of it")
+        await model.comment(on: "s3")
+        XCTAssertEqual(model.commentError, "page yd-deck: at names no file of it")
+        XCTAssertEqual(model.picked, "s3")
+        home.commentAtRefuses = nil
+        let notes = home.notesAdded.count
+        await model.comment(on: "s3")
+        XCTAssertEqual(home.commentsAt.map { "\($0.0) \($0.1) \($0.2)" },
+                       ["yd-deck The total is last week's. \(sha256Hex(twoSlides))#s3"])
+        XCTAssertEqual(home.notesAdded.count, notes)
+        XCTAssertNil(model.commentError)
+        XCTAssertEqual(model.draft, "")
+        XCTAssertNil(model.picked, "the default stands again after a send")
+        model.draft = "All of it."
+        await model.comment(on: "")
+        XCTAssertEqual(home.commentsAt.count, 1)
+        XCTAssertEqual(home.notesAdded.count, notes + 1)
+        // Another version starts the choice over, picked there or published.
+        model.picked = "s3"
+        model.select(1)
+        XCTAssertEqual(model.picked, "s3", "the same version")
+        model.select(0)
+        XCTAssertNil(model.picked)
+        model.draft = "A new one."
+        model.picked = "s2"
+        await model.open(deckRoute)
+        XCTAssertEqual(model.picked, "s2", "a read again of the same version keeps it")
+        await model.open(PageRoute(yard: "", bead: "yd-deck", version: 2))
+        XCTAssertNil(model.picked)
+
+        // The yard lists 200 of a long deck's slides.
+        home.beads["yd-long"] = Bead(id: "yd-long", stage: "page", notes: [
+            BeadNote(seq: 1, files: [deck(threeSlides, ["s1", "s2"], total: 5)]),
+        ])
+        await model.open(PageRoute(yard: "", bead: "yd-long"))
+        XCTAssertEqual(model.slideAnchor(2, of: 5), "s2")
+        XCTAssertNil(model.slideAnchor(2, of: 2))
+        XCTAssertNil(model.slideAnchor(3, of: 5), "not listed")
     }
 
     func testMissingAndLateReads() async throws {

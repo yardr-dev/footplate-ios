@@ -59,6 +59,8 @@ protocol Followed: AnyObject {
     /// One bead whole, with its asks' options, recommendation and state.
     func pages() async throws -> [PageRow]
     func addNote(bead: String, text: String) async throws
+    /// A comment on a slide or a frame of a page, `at` its `<file hash>#<id>`.
+    func commentPage(bead: String, text: String, at: String) async throws
 
     func bead(_ bead: String) async throws -> Bead
 

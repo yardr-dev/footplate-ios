@@ -17,6 +17,13 @@ final class PagesModel {
     var sending = false
     var commentError: String?
     var host: String = ""
+    /// What was picked for the next comment: a slide's or frame's id, "" the
+    /// whole page, nil while nothing was picked and the default stands. Held
+    /// while the comment is sent and after a refusal, and dropped when it is
+    /// sent or another version or file is shown.
+    var picked: String?
+    /// The slide or frame a comment opened from the list marks.
+    private var mark: PageMark?
     private var route: PageRoute?
     private var visit = UUID()
     private var commentVisit = UUID()
@@ -37,7 +44,16 @@ final class PagesModel {
         return selectedVersion.flatMap { versions.indices.contains($0) ? $0 : nil } ?? versions.indices.last
     }
     var shown: BeadNote? { version.map { versions[$0] } }
-    var html: BlobRef? { shown?.files.first(where: isPageHTML) }
+    var html: BlobRef? {
+        // A comment may be on the second page of a version that has two.
+        if let mark, mark.version == version,
+           let file = shown?.files.first(where: { $0.hash == mark.hash && isPageHTML($0) }) { return file }
+        return shown?.files.first(where: isPageHTML)
+    }
+    /// The version and the file shown, which a pick is for.
+    private var inView: (Int?, String?) { (version, html?.hash) }
+    /// The mark that shows: on the version and the file it was made on only.
+    var marked: PageMark? { mark.flatMap { $0.version == version && $0.hash == html?.hash ? $0 : nil } }
     var files: CardNote? {
         guard var shown else { return nil }
         if let html, let index = shown.files.firstIndex(of: html) { shown.files.remove(at: index) }
@@ -81,6 +97,8 @@ final class PagesModel {
             commentError = nil
             sending = false
             host = ""
+            picked = nil
+            mark = nil
         }
         self.route = route
         read = false
@@ -99,7 +117,10 @@ final class PagesModel {
             // so that a version picked afterwards, and a read again from a
             // sheet, stand. One the page does not hold shows the newest.
             if page == nil, let number = route.version { selectedVersion = number - 1 }
+            let before = inView
             page = answer
+            // A new version has its own slides and frames.
+            if inView != before { picked = nil }
             read = true
             if let shown { pictures.fetch([shown], from: followed) }
             // Bead does not carry the originator. Read the device's Pages
@@ -128,9 +149,37 @@ final class PagesModel {
         }
     }
 
+    /// Where a comment's place is read: the version it names, nil where that
+    /// version has not got its file.
+    func versionIndex(of on: PageAt) -> Int? {
+        let index = Int(on.version) - 1
+        return versions.indices.contains(index) && versions[index].files.contains { $0.hash == on.hash } ? index : nil
+    }
+
+    /// Opens the version a comment is on and marks its slide or frame there.
+    func show(_ on: PageAt) {
+        guard let index = versionIndex(of: on) else { return }
+        select(index)
+        let before = inView
+        mark = PageMark(version: index, hash: on.hash, id: on.id)
+        if inView != before { picked = nil }
+    }
+
+    /// The anchor of the nth slide of the shown deck, from 1; nil unless the
+    /// view counts as many slides as the file has, so that no slide is taken
+    /// for another.
+    func slideAnchor(_ slide: Int, of count: Int) -> String? {
+        guard let html, count == (html.anchorsTotal > 0 ? Int(html.anchorsTotal) : html.anchors.count),
+              html.anchors.indices.contains(slide - 1) else { return nil }
+        return html.anchors[slide - 1].id
+    }
+
     func select(_ index: Int) {
         guard versions.indices.contains(index) else { return }
+        let before = inView
+        mark = nil
         selectedVersion = index
+        if inView != before { picked = nil }
         if let route, let followed = followers()[route.yard], let shown {
             pictures.fetch([shown], from: followed)
         }
@@ -140,8 +189,10 @@ final class PagesModel {
         guard self.route == route, html?.hash == file.hash, let followed = followers()[route.yard] else { return nil }
         guard let bytes = try? await followed.blob(hash: file.hash),
               !Task.isCancelled, self.route == route, html?.hash == file.hash, followers()[route.yard] === followed,
-              holds(file.hash, bytes) else { return nil }
-        return String(validating: bytes, as: UTF8.self)
+              holds(file.hash, bytes), let text = String(validating: bytes, as: UTF8.self) else { return nil }
+        // After the hash check, which holds for the page as the yard has it.
+        guard let marked else { return text }
+        return text + pageMarkStyle(marked.id, board: file.pageKind == "board")
     }
 
     func pageOrigin(on route: PageRoute) -> String {
@@ -152,26 +203,65 @@ final class PagesModel {
         followers()[route.yard]?.name ?? route.yard
     }
 
-    func comment() async {
+    /// Sends the draft as a comment on `choice`, a slide's or frame's id of
+    /// the shown file, or on the whole page where it is "".
+    func comment(on choice: String = "") async {
         guard canSend, let route, let followed = followers()[route.yard] else { return }
         let text = draft
+        let at = choice.isEmpty ? nil : html.map { "\($0.hash)#\(choice)" }
         let sent = UUID()
         commentVisit = sent
         defer { if commentVisit == sent { sending = false } }
         sending = true
         commentError = nil
+        // The choice stands while the send is out, and after a refusal.
+        picked = choice
         do {
-            try await followed.addNote(bead: route.bead, text: text)
+            if let at {
+                try await followed.commentPage(bead: route.bead, text: text, at: at)
+            } else {
+                try await followed.addNote(bead: route.bead, text: text)
+            }
             guard commentVisit == sent, self.route == route, followers()[route.yard] === followed else { return }
             // The write succeeded even if the following read fails. Leaving
             // the words in the box would invite sending the comment twice.
             if draft == text { draft = "" }
+            if picked == choice { picked = nil }
             await open(route)
         } catch {
             guard commentVisit == sent, self.route == route else { return }
-            commentError = error.localizedDescription
+            if let api = error as? ApiError, api.isNoSuchMethod("CommentPage") {
+                commentError = "This yard takes no comment on a slide or a frame yet."
+            } else {
+                commentError = error.localizedDescription
+            }
         }
     }
+}
+
+/// The slide or frame marked on one version's file. A tap on a comment makes a
+/// new one, so that the page is read again and its place shown again.
+struct PageMark: Equatable {
+    var version: Int
+    var hash: String
+    var id: String
+    var tap = UUID()
+}
+
+/// A style rule that outlines the element with `id`, to be put after a page's
+/// text (yardr's design yardr-mpps, 3.3). The id is the page's author's words
+/// and may hold quotes or `</style>`, so every character of it that is not an
+/// ASCII letter or digit goes in as a CSS hex escape: nothing of it can end the
+/// string, the rule or the element. On screen only, so a deck saved as a PDF
+/// keeps no outline. A board is read zoomed out, so its outline is thicker.
+func pageMarkStyle(_ id: String, board: Bool) -> String {
+    let name = id.unicodeScalars.map { scalar in
+        scalar.isASCII && (scalar.properties.isAlphabetic || ("0"..."9").contains(scalar))
+            ? String(scalar) : "\\" + String(scalar.value, radix: 16) + " "
+    }.joined()
+    let width = board ? 12 : 4
+    // yardr's accent (`--accent`), as the page frames write it.
+    return "<style>@media screen{[id=\"\(name)\"]{outline:\(width)px solid #D3602F!important;outline-offset:-\(width)px!important}}</style>"
 }
 
 /// The first file a page draws. A published page's file has no name: it

@@ -133,6 +133,18 @@ final class DeckBarTests: XCTestCase {
         sheet.completionWithItemsHandler?(nil, false, nil, nil)
         XCTAssertFalse(FileManager.default.fileExists(atPath: saved.path))
         sheet.dismiss(animated: false)
+
+        // A comment's slide (footplate-ios-wcqx): a deck read at its id opens
+        // on it, the frame's snapping and the bar's number with it.
+        window.isHidden = true
+        let marked = Deck()
+        let (second, _) = try shown(marked, """
+        section{height:100dvh;scroll-snap-align:start;scroll-snap-stop:always}
+        """, anchor: "s3")
+        defer { second.isHidden = true }
+        try await until("opened on the third slide", marked) {
+            $0.web?.isLoading == false && self.rests($0, on: 3)
+        }
     }
 
     /// Slides of a fixed height never fill a new band a whole number of times:
@@ -157,8 +169,8 @@ final class DeckBarTests: XCTestCase {
 
     /// Three sections styled by `rules`, a deck in the page view's own web view,
     /// in a window of a phone's size.
-    private func shown(_ deck: Deck, _ rules: String) throws -> (UIWindow, BlobRef) {
-        let sections = (1...3).map { "<section>\($0)</section>" }.joined()
+    private func shown(_ deck: Deck, _ rules: String, anchor: String? = nil) throws -> (UIWindow, BlobRef) {
+        let sections = (1...3).map { "<section id=\"s\($0)\">\($0)</section>" }.joined()
         let html = """
         <!doctype html><html><head><meta name="viewport" content="width=device-width, initial-scale=1">
         <style>html{scroll-snap-type:y mandatory}body{margin:0}\(rules)</style></head>
@@ -170,7 +182,7 @@ final class DeckBarTests: XCTestCase {
         window.frame = CGRect(x: 0, y: 0, width: 390, height: 700)
         // Past the safe area, so that the page is the window's size.
         window.rootViewController = UIHostingController(
-            rootView: PageHTML(file: file, fill: true, deck: deck) { html }.ignoresSafeArea())
+            rootView: PageHTML(file: file, fill: true, deck: deck, anchor: anchor) { html }.ignoresSafeArea())
         window.makeKeyAndVisible()
         return (window, file)
     }

@@ -56,9 +56,30 @@ final class YardClientTests: XCTestCase {
                 XCTAssertEqual(withPolicy.scriptedPolicy, "sandbox allow-scripts; default-src 'none'")
                 let camel = try JSONDecoder().decode(Bead.self, from: Data(#"{"scriptedPolicy":"sandbox allow-scripts"}"#.utf8))
                 XCTAssertEqual(camel.scriptedPolicy, "sandbox allow-scripts")
+                // A deck's slides and a board's frames, and where a comment
+                // points; a note's `at` is its time.
+                let marked = try JSONDecoder().decode(Bead.self, from: Data(#"""
+                {"notes": [
+                  {"seq": 79, "files": [{"hash": "a1", "type": "text/html", "page_kind": "deck",
+                    "anchors": [{"id": "total", "heading": "The total"}, {"id": "s2"}], "anchors_total": 201}]},
+                  {"seq": 81, "text": "last week's", "at": "2026-10-08T09:30:00Z",
+                   "on": {"hash": "a1", "id": "total", "heading": "The total", "version": 1}}
+                ]}
+                """#.utf8))
+                XCTAssertEqual(marked.notes.first?.files.first?.anchors,
+                               [PageAnchor(id: "total", heading: "The total"), PageAnchor(id: "s2")])
+                XCTAssertEqual(marked.notes.first?.files.first?.anchorsTotal, 201)
+                XCTAssertNil(marked.notes.first?.on)
+                XCTAssertEqual(marked.notes.last?.on, PageAt(hash: "a1", id: "total", heading: "The total", version: 1))
+                XCTAssertEqual(marked.notes.last?.at, "2026-10-08T09:30:00Z")
+                XCTAssertEqual(marked.notes.last?.on?.says, "on The total, version 1")
+                XCTAssertEqual(PageAt(id: "s2", version: 2).says, "on s2, version 2")
             }),
             ("AddNote", #"{"bead":"yd-report","text":"Keep the night run.","actor":"jo"}"#, {
                 try await laptop.addNote(bead: "yd-report", text: "Keep the night run.", actor: "jo")
+            }),
+            ("CommentPage", #"{"bead":"yd-report","text":"The total is last week's.","at":"a5685988#total","actor":"jo"}"#, {
+                try await laptop.commentPage(bead: "yd-report", text: "The total is last week's.", at: "a5685988#total", actor: "jo")
             }),
             ("Head", "{}", { let head = try await laptop.head(); XCTAssertEqual(head, 151) }),
             ("Settings", "{}", {

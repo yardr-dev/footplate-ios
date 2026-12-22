@@ -65,6 +65,14 @@ func pageURL(origin: String, name: String, bead: String) -> URL {
     URL(string: "footplate-page://" + pageKey(origin: origin, name: name, bead: bead) + "/")!
 }
 
+/// The page's address at the element `anchor` names, where there is one: WebKit
+/// scrolls to it as it loads, with no script.
+func pageLocation(_ url: URL, at anchor: String?) -> URL {
+    guard let anchor, var parts = URLComponents(url: url, resolvingAgainstBaseURL: false) else { return url }
+    parts.fragment = anchor
+    return parts.url ?? url
+}
+
 final class PageSchemeHandler: NSObject, WKURLSchemeHandler {
     let url: URL
     let html: Data
@@ -77,12 +85,16 @@ final class PageSchemeHandler: NSObject, WKURLSchemeHandler {
     }
 
     func webView(_ webView: WKWebView, start urlSchemeTask: WKURLSchemeTask) {
-        guard urlSchemeTask.request.url == url,
+        // The page's own address, at an element of it or not.
+        let asked = urlSchemeTask.request.url
+        var whole = asked.flatMap { URLComponents(url: $0, resolvingAgainstBaseURL: false) }
+        whole?.fragment = nil
+        guard let asked, whole?.url == url,
               urlSchemeTask.request.httpMethod == nil || urlSchemeTask.request.httpMethod == "GET" else {
             urlSchemeTask.didFailWithError(URLError(.unsupportedURL))
             return
         }
-        urlSchemeTask.didReceive(pageResponse(for: url, scriptedPolicy: scriptedPolicy))
+        urlSchemeTask.didReceive(pageResponse(for: asked, scriptedPolicy: scriptedPolicy))
         urlSchemeTask.didReceive(html)
         urlSchemeTask.didFinish()
     }
@@ -101,6 +113,8 @@ struct PageHTML: View {
     var fill: Bool = false
     /// The deck the page is, nil for any other page.
     var deck: Deck? = nil
+    /// The id of the element the page opens at, where it is marked.
+    var anchor: String? = nil
     let read: () async -> String?
 
     @State private var content: (html: String, rules: WKContentRuleList)?
@@ -112,7 +126,8 @@ struct PageHTML: View {
                 if fill {
                     PageWebView(html: content.html, rules: content.rules,
                                 pageURL: pageURL(origin: origin, name: name, bead: bead),
-                                scriptedPolicy: scriptedPolicy, deck: deck)
+                                scriptedPolicy: scriptedPolicy, deck: deck,
+                                board: file.pageKind == "board", anchor: anchor)
                         .frame(maxWidth: .infinity, maxHeight: .infinity)
                         .clipped()
                 } else {
@@ -159,6 +174,8 @@ struct PageWebView: View {
     let pageURL: URL
     let scriptedPolicy: String
     var deck: Deck? = nil
+    var board = false
+    var anchor: String? = nil
     @State private var terminated = false
     @State private var reloadID = UUID()
     @State private var link: URL?
@@ -168,7 +185,7 @@ struct PageWebView: View {
         ZStack {
             PageKitView(html: html, rules: rules, pageURL: pageURL,
                         reloadID: reloadID, scriptedPolicy: scriptedPolicy, deck: deck,
-                        terminated: $terminated, link: $link)
+                        board: board, anchor: anchor, terminated: $terminated, link: $link)
             if terminated {
                 VStack(spacing: 12) {
                     Text("This page stopped.")
@@ -205,12 +222,17 @@ private struct PageKitView: UIViewRepresentable {
     let reloadID: UUID
     let scriptedPolicy: String
     let deck: Deck?
+    let board: Bool
+    let anchor: String?
     @Binding var terminated: Bool
     @Binding var link: URL?
     @Environment(\.openURL) private var openURL
 
+    /// The address loaded: the page's own, at the marked element.
+    private var address: URL { pageLocation(pageURL, at: anchor) }
+
     func makeCoordinator() -> Coordinator {
-        Coordinator(openURL: openURL, pageURL: pageURL, reloadID: reloadID,
+        Coordinator(openURL: openURL, pageURL: address, reloadID: reloadID,
                     terminated: $terminated, link: $link)
     }
 
@@ -222,6 +244,8 @@ private struct PageKitView: UIViewRepresentable {
         configuration.dataDetectorTypes = []
         configuration.mediaTypesRequiringUserActionForPlayback = .all
         configuration.allowsInlineMediaPlayback = false
+        // A board is read zoomed, whatever its own viewport line allows.
+        configuration.ignoresViewportScaleLimits = board
         configuration.userContentController.add(rules)
         let handler = PageSchemeHandler(url: pageURL, html: Data(html.utf8),
                                         scriptedPolicy: scriptedPolicy)
@@ -233,7 +257,11 @@ private struct PageKitView: UIViewRepresentable {
         view.navigationDelegate = context.coordinator
         view.uiDelegate = context.coordinator
         deck?.attach(view)
-        view.load(URLRequest(url: pageURL))
+        if board {
+            context.coordinator.fit = BoardFit()
+            context.coordinator.fit?.attach(view)
+        }
+        view.load(URLRequest(url: address))
         return view
     }
 
@@ -242,7 +270,8 @@ private struct PageKitView: UIViewRepresentable {
         if context.coordinator.reloadID != reloadID {
             context.coordinator.reloadID = reloadID
             context.coordinator.first = true
-            view.load(URLRequest(url: pageURL))
+            context.coordinator.fit?.reset()
+            view.load(URLRequest(url: address))
         }
     }
 
@@ -255,6 +284,7 @@ private struct PageKitView: UIViewRepresentable {
     final class Coordinator: NSObject, WKNavigationDelegate, WKUIDelegate {
         var openURL: OpenURLAction
         var handler: PageSchemeHandler?
+        var fit: BoardFit?
         let pageURL: URL
         var reloadID: UUID
         var first = true

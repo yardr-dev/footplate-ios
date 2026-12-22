@@ -2261,6 +2261,15 @@ final class FakeFollowed: Followed {
         beads[bead]?.notes.append(BeadNote(seq: 100, author: "jo", text: text))
     }
 
+    var commentsAt: [(String, String, String)] = []
+    var commentAtRefuses: ApiError?
+
+    func commentPage(bead: String, text: String, at: String) async throws {
+        if let refuse { throw refuse }
+        if let commentAtRefuses { throw commentAtRefuses }
+        commentsAt.append((bead, text, at))
+    }
+
     func bead(_ bead: String) async throws -> Bead {
         beadAsked.append(bead)
         defer { beadCompleted.append(bead) }

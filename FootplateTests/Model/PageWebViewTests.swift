@@ -534,6 +534,13 @@ final class PageWebViewTests: XCTestCase {
         XCTAssertEqual(navigate(url: blank, linkActivated: false, first: &notFirst, pageURL: page), .cancel)
         var unusedFirst = true
         XCTAssertEqual(navigate(url: blank, linkActivated: true, first: &unusedFirst, pageURL: page), .cancel)
+        // A marked element's address is the page's own with a fragment, and
+        // that is the one the first load is allowed.
+        let marked = pageLocation(page, at: "a\"b")
+        XCTAssertEqual(marked.absoluteString, "footplate-page://abc123/#a%22b")
+        XCTAssertEqual(pageLocation(page, at: nil), page)
+        var opening = true
+        XCTAssertEqual(navigate(url: marked, linkActivated: false, first: &opening, pageURL: marked), .allow)
         for address in ["https://example.invalid/path", "http://example.invalid/path"] {
             let url = try XCTUnwrap(URL(string: address))
             var tapped = false
@@ -552,6 +559,31 @@ final class PageWebViewTests: XCTestCase {
                 XCTAssertEqual(navigate(url: url, linkActivated: activated, first: &first), .cancel, address)
             }
         }
+    }
+
+    /// A mark outlines its own element whatever its id holds, and nothing in
+    /// the id ends the rule or the element (footplate-ios-wcqx).
+    func testTheMarkOutlinesItsElementWhateverItsIDHolds() async throws {
+        XCTAssertTrue(pageMarkStyle("s-2", board: false).contains("[id=\"s\\2d 2\"]{outline:4px "))
+        let id = "a\"]{}</style><b>x</b>é\\"
+        let attribute = id.replacingOccurrences(of: "\"", with: "&quot;").replacingOccurrences(of: "<", with: "&lt;")
+        let html = "<!doctype html><html><head></head><body><div id=\"\(attribute)\">one</div><div id=\"b\">two</div></body></html>"
+        let web = WKWebView(frame: CGRect(x: 0, y: 0, width: 390, height: 700))
+        web.loadHTMLString(html + pageMarkStyle(id, board: true), baseURL: nil)
+        // The blank document before it is complete already, so the wait is for
+        // the page's own two elements.
+        let deadline = ContinuousClock.now + .seconds(10)
+        var loaded = ""
+        while ContinuousClock.now < deadline, loaded != "2" {
+            loaded = (try? await callJavaScript("return String(document.querySelectorAll('div').length)", on: web)) ?? ""
+            if loaded != "2" { try await Task.sleep(for: .milliseconds(20)) }
+        }
+        let seen = try await callJavaScript("""
+            const [a, b] = document.querySelectorAll('div');
+            return [getComputedStyle(a).outlineStyle, getComputedStyle(a).outlineWidth, getComputedStyle(b).outlineStyle,
+                    document.querySelectorAll('style').length, document.querySelectorAll('b').length].join(' ');
+            """, on: web)
+        XCTAssertEqual(seen, "solid 12px none 1 0")
     }
 
     func testDataOnlyContentRuleCompiles() async throws {

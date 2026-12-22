@@ -601,6 +601,10 @@ extension Follower: Followed {
         try await client.addNote(bead: bead, text: text, actor: me())
     }
 
+    func commentPage(bead: String, text: String, at: String) async throws {
+        try await client.commentPage(bead: bead, text: text, at: at, actor: me())
+    }
+
     func bead(_ bead: String) async throws -> Bead {
         try await client.bead(bead)
     }
