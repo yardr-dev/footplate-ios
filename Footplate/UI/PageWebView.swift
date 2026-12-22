@@ -99,6 +99,8 @@ struct PageHTML: View {
     /// The page fills the screen under the bar. A caller that leaves this
     /// false keeps the fixed height.
     var fill: Bool = false
+    /// The deck the page is, nil for any other page.
+    var deck: Deck? = nil
     let read: () async -> String?
 
     @State private var content: (html: String, rules: WKContentRuleList)?
@@ -110,7 +112,7 @@ struct PageHTML: View {
                 if fill {
                     PageWebView(html: content.html, rules: content.rules,
                                 pageURL: pageURL(origin: origin, name: name, bead: bead),
-                                scriptedPolicy: scriptedPolicy)
+                                scriptedPolicy: scriptedPolicy, deck: deck)
                         .frame(maxWidth: .infinity, maxHeight: .infinity)
                         .clipped()
                 } else {
@@ -156,6 +158,7 @@ struct PageWebView: View {
     let rules: WKContentRuleList
     let pageURL: URL
     let scriptedPolicy: String
+    var deck: Deck? = nil
     @State private var terminated = false
     @State private var reloadID = UUID()
     @State private var link: URL?
@@ -164,7 +167,7 @@ struct PageWebView: View {
     var body: some View {
         ZStack {
             PageKitView(html: html, rules: rules, pageURL: pageURL,
-                        reloadID: reloadID, scriptedPolicy: scriptedPolicy,
+                        reloadID: reloadID, scriptedPolicy: scriptedPolicy, deck: deck,
                         terminated: $terminated, link: $link)
             if terminated {
                 VStack(spacing: 12) {
@@ -201,6 +204,7 @@ private struct PageKitView: UIViewRepresentable {
     let pageURL: URL
     let reloadID: UUID
     let scriptedPolicy: String
+    let deck: Deck?
     @Binding var terminated: Bool
     @Binding var link: URL?
     @Environment(\.openURL) private var openURL
@@ -228,6 +232,7 @@ private struct PageKitView: UIViewRepresentable {
         view.allowsLinkPreview = false
         view.navigationDelegate = context.coordinator
         view.uiDelegate = context.coordinator
+        deck?.attach(view)
         view.load(URLRequest(url: pageURL))
         return view
     }

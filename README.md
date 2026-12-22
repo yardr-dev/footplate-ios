@@ -160,10 +160,19 @@ it, switching to that yard and closing the sheet it was tapped in. Any other
 address, a stranger's page on the same domain among them, and a yard that fails
 or does not answer in time, open in the phone's browser as before, the sheet
 staying up, as do the links in a page. The viewer draws
-the shown version's HTML on iOS 18.6 and later, with scripts and network loads
-blocked. A tap on an HTTP or HTTPS link opens it in the phone's browser. A
-page with HTML fills the screen, its comments, versions and information in
-sheets: each reads the page again as it opens, and on a pull down.
+the shown version's HTML on iOS 18.6 and later, with network loads blocked, and
+runs its scripts only where the yard sends the page a policy for them. A tap on
+an HTTP or HTTPS link opens it in the phone's browser. A page with HTML fills
+the screen, its comments, versions and information in sheets: each reads the
+page again as it opens, and on a pull down.
+
+A page the yard names a deck stands above a bar instead: previous, which slide
+of how many, next, and Present. With the page's scripts running the page draws
+the number itself. Present shows the slides alone, in landscape with the screen
+kept lit: a tap on the left or right third of it, or a swipe either way, steps
+one slide, and a tap on the middle shows previous, next and Close. A deck's menu
+has Save as PDF, which hands the share sheet a slide, and each slide's notes, a
+page each.
 
 A note that carries pictures draws them under its words, on the
 bead's card and in a decision's Activity and About alike, and a tap opens one full

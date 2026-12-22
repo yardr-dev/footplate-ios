@@ -361,6 +361,9 @@ struct BlobRef: Equatable, Sendable {
     var kind: String = ""
     var bytes: Int64 = 0
     var name: String = ""
+    /// What a page declares itself: `deck` or `board`; empty for a document
+    /// and for a file that is no page.
+    var pageKind: String = ""
 }
 
 /// A file mail carries, by the hash `PutBlob` answered and the base name
@@ -1092,6 +1095,7 @@ extension BlobRef: Codable {
     enum CodingKeys: String, CodingKey {
         case hash, bytes, name
         case kind = "type"
+        case pageKind = "page_kind"
     }
     init(from decoder: Decoder) throws {
         let box = try decoder.container(keyedBy: CodingKeys.self)
@@ -1099,6 +1103,7 @@ extension BlobRef: Codable {
         kind = box.string(.kind)
         bytes = box.int64(.bytes)
         name = box.string(.name)
+        pageKind = box.string(.pageKind)
     }
 }
 

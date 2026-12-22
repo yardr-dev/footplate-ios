@@ -21,6 +21,22 @@ struct FootplateApp: App {
 final class PushAppDelegate: NSObject, UIApplicationDelegate {
     var onToken: @MainActor (String) -> Void = { _ in }
 
+    /// Set while a deck is presented (`Deck.present`): the screen then stands
+    /// in landscape alone.
+    static var landscapeOnly = false
+    /// The orientations the project allows. This delegate answers them in the
+    /// Info.plist's place: all of them on an iPad, not upside down on an
+    /// iPhone.
+    static var orientations: UIInterfaceOrientationMask {
+        UIDevice.current.userInterfaceIdiom == .pad ? .all : .allButUpsideDown
+    }
+
+    func application(
+        _ application: UIApplication, supportedInterfaceOrientationsFor window: UIWindow?
+    ) -> UIInterfaceOrientationMask {
+        Self.landscapeOnly ? .landscape : Self.orientations
+    }
+
     func application(
         _ application: UIApplication,
         didRegisterForRemoteNotificationsWithDeviceToken deviceToken: Data

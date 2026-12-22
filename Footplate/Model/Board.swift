@@ -482,7 +482,8 @@ func blobRefs(_ value: JSONValue?) -> [BlobRef] {
             hash: fields["hash"]?.text ?? "",
             kind: fields["type"]?.text ?? "",
             bytes: fields["bytes"]?.number ?? 0,
-            name: fields["name"]?.text ?? ""
+            name: fields["name"]?.text ?? "",
+            pageKind: fields["page_kind"]?.text ?? ""
         )
     }
 }

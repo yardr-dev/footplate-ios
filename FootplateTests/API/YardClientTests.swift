@@ -547,14 +547,20 @@ final class YardClientTests: XCTestCase {
         let pdfHash = String(repeating: "c", count: 64)
         let withFiles = try JSONDecoder().decode(BeadAsk.self, from: Data(#"""
         {"ask": 88, "question": "Which draft?",
-         "files": [{"hash": "\#(picHash)", "type": "image/png", "bytes": 420, "name": "before.png"}],
+         "files": [{"hash": "\#(picHash)", "type": "image/png", "bytes": 420, "name": "before.png"},
+                   {"hash": "\#(txtHash)", "type": "text/html; charset=utf-8", "bytes": 900, "page_kind": "deck"}],
          "options": [
            {"label": "Draft A", "consequence": "shorter", "file": {"hash": "\#(txtHash)", "type": "text/plain; charset=utf-8", "bytes": 128, "name": "a.txt"}},
            {"label": "Draft B", "file": {"hash": "\#(pdfHash)", "type": "application/pdf", "bytes": 2048}},
            {"label": "You decide"}
          ]}
         """#.utf8))
-        XCTAssertEqual(withFiles.files, [BlobRef(hash: picHash, kind: "image/png", bytes: 420, name: "before.png")])
+        // A page's file says what the page is; any other file says nothing.
+        XCTAssertEqual(withFiles.files, [
+            BlobRef(hash: picHash, kind: "image/png", bytes: 420, name: "before.png"),
+            BlobRef(hash: txtHash, kind: "text/html; charset=utf-8", bytes: 900, pageKind: "deck"),
+        ])
+        XCTAssertEqual(blobRefs(.array([.object(["hash": .string(txtHash), "page_kind": .string("board")])])).first?.pageKind, "board", "a mail event's files too")
         XCTAssertEqual(withFiles.options[0].file, BlobRef(hash: txtHash, kind: "text/plain; charset=utf-8", bytes: 128, name: "a.txt"))
         XCTAssertEqual(withFiles.options[1].file, BlobRef(hash: pdfHash, kind: "application/pdf", bytes: 2048, name: ""))
         XCTAssertNil(withFiles.options[2].file)

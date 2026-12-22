@@ -205,8 +205,14 @@ Under `Footplate/`:
   reaches `PageLinks` through the `\.pageLinks` value `TabsView` sets from its
   `links`, which `DemoTabs` gives the demo's own), and
   the yard drawer has no Pages button),
-  `PageWebView` (the shown version's HTML, in WebKit with scripts off and
-  a data-only content rule; a tapped HTTP(S) link opens in the browser),
+  `PageWebView` (the shown version's HTML, in WebKit with a data-only content
+  rule, and scripts off unless the yard sends the page a scripted policy; a
+  tapped HTTP(S) link opens in the browser),
+  `DeckBar` (a page the yard names a deck, `BlobRef.pageKind`: the bar under
+  it, Present over it, in landscape by `PushAppDelegate`'s one flag, and Save
+  as PDF through the web view's print formatter; `Deck` scrolls that web view a
+  band, its height, a slide, and puts the slide back once a new size is laid
+  out),
   `PairingQR` (the QR screen of an approved pairing, its QR drawn
   by CoreImage from the yard's string as it stands), `MessageText` (a letter's words drawn by their `Markdown`
   blocks, a code block with its Copy), the scanner, theme and resources

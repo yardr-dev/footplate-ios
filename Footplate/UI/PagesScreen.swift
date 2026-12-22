@@ -83,6 +83,8 @@ struct PageView: View {
     /// Comments, versions and information, one at a time.
     @State private var sheet: PageSheet?
     @State private var copied = false
+    /// A deck's bar, Present and PDF; unused by any other page.
+    @State private var deck = Deck()
 
     var body: some View {
         Group {
@@ -105,13 +107,23 @@ struct PageView: View {
     }
 
     private func full(_ page: Bead, _ html: BlobRef) -> some View {
-        PageHTML(file: html, origin: model.pageOrigin(on: route),
-                 name: model.pageName(on: route), bead: route.bead,
-                 scriptedPolicy: page.scriptedPolicy, fill: true) { await model.readHTML(html, on: route) }
+        let isDeck = html.pageKind == "deck"
+        let title = page.title.isEmpty ? route.bead : page.title
+        let web = PageHTML(file: html, origin: model.pageOrigin(on: route),
+                           name: model.pageName(on: route), bead: route.bead,
+                           scriptedPolicy: page.scriptedPolicy, fill: true,
+                           deck: isDeck ? deck : nil) { await model.readHTML(html, on: route) }
             .id([route.yard, route.bead, html.hash])
             .accessibilityIdentifier("page-html")
-            .ignoresSafeArea(edges: .bottom)
-            .navigationTitle(page.title.isEmpty ? route.bead : page.title)
+        return Group {
+            if isDeck {
+                // A deck stands above its bar, not under the bottom edge.
+                DeckPage(deck: deck, numbered: page.scriptedPolicy.isEmpty) { web }
+            } else {
+                web.ignoresSafeArea(edges: .bottom)
+            }
+        }
+            .navigationTitle(title)
             .toolbar {
                 ToolbarItemGroup(placement: .topBarTrailing) {
                     Button { sheet = .comments } label: {
@@ -122,6 +134,11 @@ struct PageView: View {
                     Menu {
                         Button("Versions") { sheet = .versions }
                         Button("Information") { sheet = .information }
+                        if isDeck {
+                            Button("Save as PDF") { deck.savePDF(title: title) }
+                                .disabled(deck.count == 0)
+                                .accessibilityIdentifier("page-save-pdf")
+                        }
                         if !model.host.isEmpty {
                             Button("Open in browser") {
                                 if let url = URL(string: "https://\(model.host)/") {
