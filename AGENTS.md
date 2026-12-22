@@ -15,8 +15,8 @@ folders and no external dependencies. `Config/Debug.xcconfig`,
 
 Targets: `Footplate` (SwiftUI app, iOS 18+, iPhone and iPad),
 `FootplateTests` (unit tests, run by `.yardr/test` on the named iPhone
-simulator), `FootplateUITests` (UI/instrumentation, run by hand,
-never by the gate), and `NotifyService` (the notification service
+simulator), `FootplateUITests` (UI/instrumentation, run by hand through
+`.yardr/ui-test`, never by the gate), and `NotifyService` (the notification service
 extension that fills a closed phone's wakes in, over the shared
 core in `Push/` and its neighbours listed in the project). `FootplateTests/Tokens/` vendors the design tokens
 for the theme test. The iPad layout is a readable single column; its
