@@ -28,7 +28,7 @@ The other fields are on the page of the iOS version.
 | `name.txt` | App Information, Name | 2 to 30 characters | 15 |
 | `subtitle.txt` | App Information, Subtitle | 30 characters | 25 |
 | `promotional-text.txt` | Version page, Promotional Text | 170 characters | 155 |
-| `description.txt` | Version page, Description | 4,000 characters, plain text | 2,149 |
+| `description.txt` | Version page, Description | 4,000 characters, plain text | 2,477 |
 | `keywords.txt` | Version page, Keywords | 100 bytes, keywords of more than two characters | 90 |
 | `shots/iphone/` | Version page, iPhone screenshots, the 6.9 inch display | 1 to 10 files, `.jpeg`, `.jpg` or `.png`, no alpha, 1260 x 2736, 1290 x 2796 or 1320 x 2868 | 7, each 1320 x 2868, no alpha |
 | `shots/iphone-medium/` | Version page, iPhone screenshots, the required Dynamic Island medium display | 1 to 10 files, `.jpeg`, `.jpg` or `.png`, no alpha, 1179 x 2556 or 1206 x 2622 | 7, each 1206 x 2622, no alpha |
@@ -49,12 +49,12 @@ The files are numbered in the order to upload them.
 
 Fields of the version page that are not files:
 
-- Support URL, required: `https://yardr.dev`, whose front page has a Get in
-  touch link. Apple's page says it must lead to actual contact information.
-  See "Before you paste".
+- Support URL, required: `https://yardr.dev/support/`, which gives an email
+  address to write to. Apple's page says it must lead to actual contact
+  information.
 - Marketing URL, optional: `https://yardr.dev`
 - Privacy Policy URL, required for iOS: `https://yardr.dev/privacy/`, which
-  `/privacy` redirects to. See "Before you paste" for what that page says.
+  `/privacy` redirects to. The page covers footplate for Android and for iOS.
 - Copyright, required: `2026 Christopher Scott`, the holder `NOTICE` names. Apple
   adds the symbol. Change it where the rights belong to an entity.
 - What's New: Apple's page says a first version has none.
@@ -105,8 +105,9 @@ The voice is yardr.dev's front page: short sentences in plain words, and product
 names in lowercase, even at the start of a sentence, as the design system has it.
 
 - The subtitle has no railway word (yard, bead, crew, decision, line). The
-  description says in one sentence what yard, crew and bead mean, and uses them
-  after it, so the tabs and the yard names in the shots read.
+  description says in one sentence what yard, crew and bead mean, uses them
+  after it and has a section headed by each tab's name, so the tabs and the
+  yard names in the shots read.
 - No product of another company is named, apart from the platforms the app and
   yardr run on (iOS, iPhone, iPad, macOS and Linux) and Apple's own Face ID, Touch
   ID and Keychain. No price, ranking or call to action stands in a field.
@@ -125,10 +126,15 @@ names in lowercase, even at the start of a sentence, as the design system has it
 | You type an API key on the phone where the channel is sealed | The same: `givable` in `Model/DecisionModel.swift` | kept |
 | A bead id in a message opens that bead's card | A chip opens the card as a sheet over the conversation | kept |
 | The Android Keystore | The Keychain, this device only (`Yard/Records.swift`) | "the iOS Keychain, on this phone only" |
-| yardr.dev/privacy says what the app keeps and sends | The page is the Android app's | dropped |
+| yardr.dev/privacy says what the app keeps and sends | The page covers both apps, and the policy has its own field (Privacy Policy URL) | dropped |
 | While the app is open, it tells you | The permission prompt says the same (`UI/YardTabs.swift`) | kept, with "if you allow notifications" |
 
-One sentence is new: Try a demo, which the first screen offers (`Demo/`).
+New sentences, beyond the ones the table covers: Try a demo, which the first
+screen offers (`Demo/`); the drawer sentence, about the button at the top left
+of every tab (`UI/PlaceHeader.swift`, `UI/YardSwitchView.swift`); the crew
+button in the Chat section, which takes the place of the Play text's Crew
+(`UI/ChatScreen.swift`); the Pages section (`UI/PagesScreen.swift`); and that
+footplate runs on iPhone and iPad.
 
 Nothing promises a notification with the app closed, since the relay's pushes may
 not be sending on the day of the listing. Once they are, add this to the last
@@ -223,27 +229,34 @@ What the shots leave out:
 
 ## App Privacy, drafted
 
-A help for the form, in Apple's terms. It reads the app at footplate-ios@444bbce
-on 30 Nov 2026, against Apple's page on app privacy details
-(`https://developer.apple.com/app-store/app-privacy-details/`, which shows no
-date). The app sends nothing to a tracker and has no analytics, crash reporter or
-other SDK: the project has no external dependency (`AGENTS.md`). So every row
-below is what the person's own use sends to the edge at my.yardr.dev or to their
-yard. Apple's page calls data "collected" when it is transmitted off the device
-"in a way that allows you and/or your third-party partners to access it for a
-period longer than what is necessary to service the transmitted request in real
-time". Reading 1 below asks whether that holds here. The draft declares every
-row that leaves the phone.
+A help for the form, in Apple's terms. It reads the app at footplate-ios@ab9c4cc
+on 22 Dec 2026, against Apple's page on app privacy details as read on 30 Nov
+2026 (`https://developer.apple.com/app-store/app-privacy-details/`, which shows
+no date). The app includes no tracker, analytics, crash reporter or other SDK:
+the project has no external dependency (`AGENTS.md`). Every row below describes
+what the person's own use sends off the phone: calls to the edge at my.yardr.dev
+or their yard, and page script traffic over WebRTC when an answer carries
+`scripted_policy`. Apple's page calls data "collected" when it is transmitted off
+the device "in a way that allows you and/or your third-party partners to access
+it for a period longer than what is necessary to service the transmitted request
+in real time". Reading 1 below asks whether that holds here. The draft declares
+every row that leaves the phone.
 
 | Apple's type | Collected | Linked to the user | Tracking | Purpose | What goes, and where in `Footplate/` |
 |---|---|---|---|---|---|
 | Contact Info, Email Address | Yes | Yes | No | App Functionality | The email typed at sign-in goes to the edge (`API/Edge.swift`). The app keeps it with the account record (`Yard/Records.swift`). The password goes once and the app keeps it nowhere. |
-| Identifiers, User ID | Yes | Yes | No | App Functionality | The person's user name at each yard and the account's handle ride with the calls (`Yard/Records.swift`, `API/YardClient.swift`). |
-| Identifiers, Device ID | Yes | Yes | No | App Functionality | The push token goes to the relay through the edge for each yard paired through it, while the system lets the app notify; at a launch with notifications off the app asks the relay to drop it again. The channel public key goes to the yard at pairing (`Push/PushRegister.swift`, `API/Edge.swift`). |
-| User Content, Emails or Text Messages | Yes | Yes | No | App Functionality | Letters to the crew go to the person's yard, through the edge where the yard was paired there. Apple says in-app private messaging belongs here (`API/YardClient.swift`). |
+| Identifiers, User ID | Yes | Yes | No | App Functionality | The person's user name at each yard rides with the calls, and for a yard paired through the edge so does the session that names the account. A bead card's web view link can also carry the account's handle (`Yard/Records.swift`, `API/YardClient.swift`, `Model/LineModel.swift`). |
+| Identifiers, Device ID | Yes | Yes | No | App Functionality | The push token goes to the relay through the edge for each sealed yard paired through it, while the system lets the app notify; at a launch with notifications off the app asks the relay to drop it again. The channel public key goes to the yard at pairing (`Push/PushRegister.swift`, `API/Edge.swift`). If a page answer carries `scripted_policy`, its scripts may expose the phone's network address to a WebRTC peer. |
+| User Content, Emails or Text Messages | Yes | Yes | No | App Functionality | Letters, whether to the crew, to another person of the yard or to a party of a linked yard, go to the person's yard, through the edge where the yard was paired there, and the yard passes on those for a linked yard. Apple says in-app private messaging belongs here (`API/YardClient.swift`). |
 | User Content, Photos or Videos | Yes, when one is attached | Yes | No | App Functionality | A picture is shrunk to a JPEG, which drops its location, and goes with the letter (`Model/Images.swift`). |
-| User Content, Other User Content | Yes | Yes | No | App Functionality | The words of an answer, a harness login's one-time code and, where the yard is sealed, the secrets a secret card asks for (`Model/DecisionModel.swift`). |
-| Usage Data, Product Interaction | Yes | Yes | No | App Functionality | Read markers, which say how far through its mail and notices the person has read, and each pick, Later or Decline (`API/YardClient.swift`). |
+| User Content, Other User Content | Yes | Yes | No | App Functionality | The words of an answer or a decline, a harness login's one-time code and, where the yard is sealed, the secrets a secret card asks for (`Model/DecisionModel.swift`). Also the comment a person writes on a page, which is a note on the yard's page that others there may read and not a private message (`addNote` in `API/YardClient.swift`, `Model/PagesModel.swift`); a scripted page may send what a person types into it over WebRTC. |
+| Usage Data, Product Interaction | Yes | Yes | No | App Functionality | Read markers, which say how far through its mail and notices the person has read, and each pick, approval, Later or Decline (`API/YardClient.swift`). Also, both the yard operator's alone, the Shell cards switch turned on or off (`setSwitch`, `Model/InboxModel.swift`) and the start of a provider's sign-in (`providerStep`, `Model/ProvidersModel.swift`); a scripted page may send that it was read over WebRTC. |
+
+Page resource loads are blocked, but the app enables scripts when a page answer
+carries `scripted_policy`; those scripts may use WebRTC to send page data,
+including what a person types into it and the phone's network address, beyond
+the calls that fetch it. A pairing code, like the sign-in password, has no type
+in Apple's list, so the draft has no row for it.
 
 Not collected: Audio Data, since dictation is recognised on the phone and the
 sound goes nowhere (`Speech/SpeechDictation.swift` sets
@@ -279,7 +292,7 @@ None of these is answered here.
 ## Notes for App Review
 
 Paste into App Review Information, Notes. Apple's page allows up to 4000 bytes,
-and this is 1,914. Leave Sign-in required unticked: the demo needs no account.
+and this is 2,079. Leave Sign-in required unticked: the demo needs no account.
 The contact name, email and phone are yours.
 
 ```
@@ -293,28 +306,15 @@ In the demo:
 - Lines shows the yard's pipeline and the issues moving through it. Open an issue for its card.
 - Pages lists the page the yardmaster published in the demo. Open it to read it.
 
-The app asks for these when a feature first needs them. The camera scans a yard's pairing QR code or takes a picture for a letter. The microphone and speech recognition dictate a letter: recognition runs on the phone only, every request sets on-device recognition, and the microphone is offered only where the phone can do that. Notifications are asked once, after the first real pairing, and the demo does not ask. Face ID, Touch ID or the passcode is asked before a weighty approval, and the demo has none.
+The app asks for these when a feature first needs them. The camera scans a yard's pairing QR code or takes a picture for a letter. The microphone and speech recognition dictate a letter: recognition runs on the phone only, every request sets on-device recognition, and the microphone is offered only where the phone can do that. Notifications are asked once, after the first real pairing, and the demo does not ask. Face ID, Touch ID or the passcode is asked before a weighty approval and before the Shell cards switch is turned on. The demo has no weighty approval, but the switch is there, in the list the top left button opens.
 
 The app uses no location, contacts or tracking, and has no ads, analytics or third-party SDKs.
 
-A real yard needs a yardr that a person runs, and an account at my.yardr.dev, which is by invite. There is no account to hand over, and the demo shows all four tabs.
+A real yard needs a yardr that a person runs and, unless it has an HTTPS address of its own, an account at my.yardr.dev, which is by invite. There is no account to hand over, and the demo shows all four tabs.
 ```
 
 ## Before you paste
 
-- The privacy page is the Android app's. Its lede says "This page is the Android
-  app's", and it names the Android Keystore, Firebase and Google's ML Kit, which
-  this app has none of. A policy URL is required for iOS, and no page of
-  yardr.dev describes this app yet: the Keychain, the push token, on-device
-  dictation, nothing sent to a tracker. The draft above is the start of what it
-  would say. The current `https://yardr.dev/privacy/` is not ready to paste;
-  yardr.dev-nkbx carries the iOS policy update.
-- yardr.dev has no support page: `/support` is a 404. Apple's page wants the
-  Support URL to lead to contact information. The URL above is the front page,
-  where "Get in touch" links to `yardmaster@yardr.dev`; yardr.dev-nkbx carries
-  a dedicated support page.
-- yardr.dev's front page still says "iOS and Android coming soon", and will
-  after the release. yardr.dev-nkbx names it too.
 - The description promises no push with the app closed. Check the relay before
   you submit, and add the sentence above if it sends.
 - The name `yardr footplate` has to be free in the store.
