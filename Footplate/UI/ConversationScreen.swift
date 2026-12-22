@@ -2,24 +2,17 @@ import PhotosUI
 import SwiftUI
 import UIKit
 
-/// The foot of a conversation, which it follows: the last letter, the last row
-/// (a card may stand under the letter) and whether that row is a card drawn
-/// whole, which grows from its preview once its bead is read.
+/// The foot of a conversation, which it follows: the last letter and the last
+/// row, where an ask may stand under the letter or by itself after it.
 struct ConversationFoot: Equatable {
     var letter: Int64?
     var row: ConversationRow.ID?
-    var drawn = false
     var mine = false
 
     init(_ state: ConversationState, rows: [ConversationRow]) {
         letter = state.letters.last?.seq
         row = rows.last?.id
         mine = rows.last?.mine ?? false
-        drawn = switch rows.last {
-        case .letter(let shown): shown.asks.last?.cardState != nil
-        case .ask(let ask): ask.cardState != nil
-        case nil: false
-        }
     }
 }
 
@@ -64,7 +57,7 @@ struct ConversationScrollTracking: Equatable {
 /// new size. A finger is often still dragging then: SwiftUI's `ScrollPosition`
 /// was written over by the drag, and an offset moved ahead of the size was
 /// pulled back by UIKit's pan. Keyed on the oldest letter, not the first row: a
-/// card standing first by itself can move under an older letter that names it.
+/// row standing first by itself can move under an older letter that names it.
 private struct KeepingPlace: UIViewRepresentable {
     var oldest: Int64?
 
@@ -122,13 +115,11 @@ private struct KeepingPlace: UIViewRepresentable {
 // yard's notices are drawn the same way, with no field. A chip
 // tapped opens its bead as a sheet over the conversation, with an
 // Open on the line under the card; a bead that is a page is not shown
-// there, but opened on the Pages place. A card stands under the first letter
+// there, but opened on the Pages place. An ask stands under the first letter
 // that names it, or by itself between the letters at the time it was asked, as
-// Decide's own card, answered here (`InlineAskCard`): a run card's file, and
-// the QR of a pairing approved here, each open in a sheet over the
-// conversation. A secret, a sign-in code, an identity and a mapping ask alone
-// are a preview, the head faint, the question's first line and one Open card,
-// which opens the card in Decide.
+// a row of two lines (`AskRow`): which ask, how long, and the question's first
+// line. A tap anywhere on it opens the card in Decide, where it is answered
+// (footplate-ios-x2y5).
 struct ConversationScreen: View {
     @Bindable var model: ConversationModel
     @Bindable var line: LineModel
@@ -136,8 +127,8 @@ struct ConversationScreen: View {
     var with: String
     /// A chip tapped: its bead opens in a sheet over the conversation.
     var openBead: (String) -> Void = { _ in }
-    /// A preview's Open card: the bead's ask opens as a card in Decide,
-    /// with the bead and the ask's number.
+    /// A row's tap, and a bead card preview's Open card: the bead's ask opens
+    /// as a card in Decide, with the bead and the ask's number.
     var openAsk: (String, Int64) -> Void = { _, _ in }
     /// The sheet's Open on the line: the bead's card opens on the
     /// Lines place, as a chip's tap did before the sheet.
@@ -170,15 +161,12 @@ struct ConversationScreen: View {
 
     var body: some View {
         // The thread alone: what typing writes is read by the composer, a
-        // view of its own, so that a keystroke redraws no letter and no card
+        // view of its own, so that a keystroke redraws no letter and no row
         // (footplate-ios-v8xe).
         let state = model.thread
         // One save goes at a time: while one fetches, every Save waits.
         let saving = state.letters.contains { letter in
             letter.files.contains { $0.state == .fetching }
-        } || state.asks.contains { ask in
-            guard case .card(_, _, let card) = ask else { return false }
-            return askIsSaving(card)
         }
         let rows = state.rows
         let foot = ConversationFoot(state, rows: rows)
@@ -205,7 +193,7 @@ struct ConversationScreen: View {
                                 case .letter(let letter):
                                     letterBubble(letter, beads: state.knownBeads, saving: saving)
                                 case .ask(let ask):
-                                    askView(ask, beads: state.knownBeads, saving: saving, inBubble: false)
+                                    AskRow(ask: ask, openAsk: openAsk)
                                 }
                             }
                         }
@@ -228,7 +216,7 @@ struct ConversationScreen: View {
                     .onChange(of: foot) { before, foot in
                         // The first page to land opens at the foot,
                         // whatever the geometry of the empty screen
-                        // said a moment before; a later letter or card is
+                        // said a moment before; a later letter or ask is
                         // followed only as the tracking allows.
                         guard let last = foot.row else { return }
                         if before.row == nil {
@@ -268,20 +256,6 @@ struct ConversationScreen: View {
                 FullPicture(image: full) { model.closePicture() }
                     .id(full.hash)
             }
-            // Two sheets on one view fight for the presentation, so each of
-            // these stands on a view of its own, apart from the chain below.
-            Color.clear
-                .frame(width: 0, height: 0)
-                .accessibilityHidden(true)
-                .sheet(item: Binding(get: { model.textShown }, set: { if $0 == nil { model.closeText() } })) { text in
-                    PackTextScreen(text: text)
-                }
-            Color.clear
-                .frame(width: 0, height: 0)
-                .accessibilityHidden(true)
-                .sheet(item: Binding(get: { model.pairingShown }, set: { if $0 == nil { model.closePairing() } })) { pairing in
-                    pairingSheet(pairing.screen)
-                }
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
         .foregroundStyle(ThemeColor.textPrimary.color)
@@ -424,27 +398,6 @@ struct ConversationScreen: View {
         }
     }
 
-    /// The QR of a pairing whose card was approved here. Done or a swipe down
-    /// drops the code, as leaving its card in Decide does.
-    private func pairingSheet(_ screen: PairingScreen) -> some View {
-        NavigationStack {
-            ScrollView {
-                ApprovedPairingView(screen: screen) {
-                    Task { await model.endPairing() }
-                }
-                .padding(.horizontal, 20)
-                .padding(.vertical, 16)
-            }
-            .background(ThemeColor.surfaceApp.color.ignoresSafeArea())
-            .toolbar {
-                ToolbarItem(placement: .confirmationAction) {
-                    Button("Done") { model.closePairing() }
-                        .accessibilityIdentifier("pairing-done")
-                }
-            }
-        }
-    }
-
     /// The chip's bead as a sheet, shut on a swipe down.
     private var sheetBinding: Binding<BeadRoute?> {
         Binding(get: { model.sheetShown }, set: { if $0 == nil { model.closeBeadSheet() } })
@@ -460,7 +413,7 @@ struct ConversationScreen: View {
                 if let copy = copyableMessage(letter) {
                     // Equatable, so a letter whose words and beads are
                     // unchanged is not read into blocks again when
-                    // another letter arrives or a card moves
+                    // another letter arrives or a row moves
                     // (footplate-ios-g0jx).
                     MessageText(text: letter.text, beads: beads)
                         .equatable()
@@ -480,7 +433,7 @@ struct ConversationScreen: View {
                     fileRow(file, saving: saving)
                 }
                 ForEach(letter.asks) { ask in
-                    askView(ask, beads: beads, saving: saving, inBubble: letter.mine)
+                    AskRow(ask: ask, openAsk: openAsk)
                 }
             }
             .frame(maxWidth: letter.mine ? nil : .infinity, alignment: .leading)
@@ -497,39 +450,6 @@ struct ConversationScreen: View {
         }
         .padding(.leading, letter.mine ? 60 : 0)
         .frame(maxWidth: .infinity, alignment: letter.mine ? .trailing : .leading)
-    }
-
-    /// One card of the conversation: Decide's, or a preview with Open card.
-    @ViewBuilder
-    private func askView(_ ask: LetterAsk, beads: Set<String>, saving: Bool, inBubble: Bool) -> some View {
-        switch ask {
-        case .preview(let preview):
-            AskPreviewView(ask: preview, openAsk: openAsk)
-        case .card(let bead, let number, let card):
-            InlineAskCard(
-                bead: bead,
-                state: card,
-                saving: saving,
-                beads: beads,
-                inBubble: inBubble,
-                choose: { model.chooseInline(bead: bead, ask: number, option: $0) },
-                pick: { Task { await model.pickInline(bead: bead, ask: number) } },
-                approve: { Task { await model.approveInline(bead: bead, ask: number) } },
-                words: Binding(
-                    get: { model.wordsShown(bead: bead, ask: number) },
-                    set: { model.wordsInline(bead: bead, ask: number, $0) }
-                ),
-                typed: Binding(
-                    get: { model.typedShown(bead: bead, ask: number) },
-                    set: { model.typedInline(bead: bead, ask: number, $0) }
-                ),
-                openPicture: { model.openPicture($0) },
-                saveFile: { save($0) },
-                openText: { model.openText(bead: bead, ask: number, index: $0) },
-                openInDecide: { openAsk(bead, number) },
-                openBead: openBead
-            )
-        }
     }
 
     /// One file of a letter that is no image: what it is and its size, and a
@@ -613,7 +533,7 @@ struct ConversationScreen: View {
 /// What stands under the letters: why a page or a letter did not go, what
 /// dictation says, and the composer. A view of its own, reading the model's
 /// `composing`, so that a keystroke draws this again and neither a letter nor
-/// a card (footplate-ios-v8xe).
+/// a row (footplate-ios-v8xe).
 private struct ConversationComposer: View {
     var model: ConversationModel
     var yard: String

@@ -102,23 +102,21 @@ Under `Footplate/`:
   yard line and the drawer's count read `InboxState.headYard`, `headUser` and
   `yardsCount`.
   `CardAnswers` holds Pick, Approve, Give, End and the confirm in front of each
-  (`passingTheGate`: the unlock, or the ask's number typed back), once, for the
-  `AnswerCard` it is passed: Decide's (`DecisionModel`) or one of a
-  conversation's (`ConversationModel`), each a `CardKeeper` told what became of
-  the answer. A change to what a confirm checks is a change to both places.
-  A conversation's cards stand each once (`ConversationState.rows`): under the
-  first letter shown that names the ask, else, in its asker's conversation, at
-  its `since` between the letters (`put`), and every open one is answered there
-  but the four kinds `isExcludedFromInline` and `canAnswerInline` keep to Decide
-  (a secret, a sign-in code, an identity and a mapping ask), which are previews
-  with Open card. A card that runs or weighs something is drawn only from its
-  bead's read (`rowAnswers`), and one with follow-ons never folds
-  (`inlineOptionLimit`), so what it says it drew is so.
-  `ConversationScreen` draws letters and cards from `ConversationModel.thread`,
-  and the composer, a view of its own, from `composing`; a card's fields are
-  read by its own view (`wordsShown`, `typedShown`). Neither `thread` nor the
-  screen's `body` reads anything a keystroke writes, else each keystroke
-  redraws every card (`testReadingALongConversationStateStaysCheap`).
+  (`passingTheGate`: the unlock, or the ask's number typed back) for the
+  `AnswerCard` it is passed, Decide's: `DecisionModel` is its `CardKeeper`, told
+  what became of the answer. A conversation answers nothing.
+  A conversation's asks stand each once (`ConversationState.rows`), each as a
+  row of two lines that opens its card in Decide (`AskRow`): under the first
+  letter shown that names the ask, else, in its asker's conversation, at its
+  `since` between the letters (`put`). A row is an `AskPreview` made from the
+  queue's row alone, open or decided (`askPreview(of:)`, `became`), so no bead
+  is read for an ask; the whole queue is read only where a row needs it
+  (`readWholeQueueIfNeeded`: an ask shown here left the open list, or a letter
+  names one the board does not list).
+  `ConversationScreen` draws letters and rows from `ConversationModel.thread`,
+  and the composer, a view of its own, from `composing`. Neither `thread` nor
+  the screen's `body` reads anything a keystroke writes, else each keystroke
+  redraws every row (`testReadingALongConversationStateStaysCheap`).
   A card's `follows` are commands that run with it: `DecisionModel` draws
   each, numbered, below the card's command or under the option whose pick
   runs it, and an approval or a pick says how many it drew as `shown`, which
@@ -257,9 +255,9 @@ Under `Footplate/`:
   person with no yard (and for App Review): `DemoYard` is a made-up
   yard's state and writes (its Shell cards switch, which takes an on only with
   `weighed` as a yard does, among them; `DEMO_ASKS=1` in a UI test's launch
-  environment adds a run, a weighty and the Decide-only asks, and
-  `DEMO_ASKS=many` fills the yardmaster's thread with ask cards, thirty its
-  letters name and a hundred decided ones they do not, for
+  environment adds a run, a weighty, a secret, a sign-in code, an identity and
+  a mapping ask, and `DEMO_ASKS=many` fills the yardmaster's thread with asks,
+  thirty its letters name and a hundred decided ones they do not, for
   `ConversationPerfTests`), `DemoTransport` the `HTTPTransport` that
   serves it in memory (no `URLSession`, no request leaves the phone),
   and `Demo` the app's models over it, on records in memory, with no

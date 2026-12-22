@@ -8,7 +8,7 @@ import XCTest
 // arriving while the reader is away from the foot can be measured as the
 // person meets them, not summed from the model's parts. Opening, flinging
 // and typing are measured twice, on the plain thread and on the same one
-// full of ask cards (`DEMO_ASKS=many`, footplate-ios-v8xe), which should
+// full of asks (`DEMO_ASKS=many`, footplate-ios-v8xe), which should
 // read about alike. A measure's clock holds XCUITest's own reading of the
 // element tree, which is larger where there are more cards, so a ratio of
 // two clocks overstates what the person meets. The measures below print their averages

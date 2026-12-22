@@ -475,7 +475,6 @@ struct DecisionScreen: View {
             taken: taken,
             canChoose: canChoose,
             saving: isSaving(state),
-            allowChange: true,
             toggleChange: { model.toggleChange() },
             choose: { model.choose($0) },
             openPicture: { model.openPicture($0) },

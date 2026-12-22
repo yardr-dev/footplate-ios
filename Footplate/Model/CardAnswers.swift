@@ -1,11 +1,10 @@
 import Foundation
 
 // The answers a card takes (Pick, Approve, Give, End of a pairing) and the
-// confirm in front of each, for whichever card is passed: the one the
-// decision screen shows (`DecisionModel`) or one drawn in a conversation
-// (`ConversationModel`). There is one copy of the gate and of the calls, so
-// a card is held to the same rules wherever it is answered; what differs is
-// only what the place does once the yard has taken it (`CardKeeper`).
+// confirm in front of each, for the card the decision screen shows
+// (`DecisionModel`). There is one copy of the gate and of the calls, apart
+// from the screen's model, so what a card is held to stands in one place; what
+// the screen does once the yard has taken an answer is its own (`CardKeeper`).
 
 /// The session's telling of a refusal, under a name no local `words` hides.
 private func refusalWords(_ error: ApiError) -> String { words(error) }
@@ -24,9 +23,6 @@ struct CardRef: Hashable, Sendable {
 @Observable
 final class AnswerCard {
     let ref: CardRef
-    /// Drawn in a conversation, where a long card folds past
-    /// `inlineOptionFold` options (`optionLimit`).
-    let folds: Bool
     /// The ask as its bead's last read gave it.
     var read: BeadAsk? = nil
     /// The board the card stands on, as a signature: moved by every change
@@ -69,9 +65,8 @@ final class AnswerCard {
     /// done line until the card is left.
     fileprivate(set) var ran: String? = nil
 
-    init(_ ref: CardRef, folds: Bool = false) {
+    init(_ ref: CardRef) {
         self.ref = ref
-        self.folds = folds
     }
 
     var closed: Bool { readClosed || refusedClosed }
@@ -96,11 +91,6 @@ final class AnswerCard {
         expiry?.cancel()
         expiry = nil
         sitting = nil
-    }
-
-    /// How many of its options the card shows, nil where it shows all.
-    func optionLimit(follows: [Follow]) -> Int? {
-        folds ? inlineOptionLimit(follows: follows.count) : nil
     }
 }
 
@@ -298,10 +288,7 @@ final class CardAnswers {
     /// Change is shut; what the person left them as once touched, else every
     /// standing pick on a taken ask and every recommended option on an open one.
     func ticks(of card: AnswerCard, _ ask: BeadAsk) -> Set<Int64> {
-        resolvedTicks(
-            of: ask, ticked: card.ticked, changing: card.changing,
-            visibleOptionLimit: card.optionLimit(follows: follows(of: card, ask))
-        )
+        resolvedTicks(of: ask, ticked: card.ticked, changing: card.changing)
     }
 
     private func follows(of card: AnswerCard, _ ask: BeadAsk) -> [Follow] {

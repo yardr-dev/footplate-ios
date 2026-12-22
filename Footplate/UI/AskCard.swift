@@ -1,13 +1,12 @@
 import SwiftUI
 import UIKit
 
-// Shared ask card views used by both Decide (`DecisionScreen`) and inline ask
-// cards in conversations (`ConversationScreen`): context files, options (rows,
-// several-pick boxes, picture tiles, text files, recommended/default marks and
-// follow-ons), the context's lines, what a run card proposes with its files and
-// follow-ons, the command of an answer the edge does not carry, the words and
-// type-back field, the taken-by-default block, and the inline card container.
-// Both screens read the same `DecisionState` built by `buildDecisionState`.
+// The ask card views of Decide (`DecisionScreen`): context files, options
+// (rows, several-pick boxes, picture tiles, text files, recommended/default
+// marks and follow-ons), the context's lines, what a run card proposes with its
+// files and follow-ons, the command of an answer the edge does not carry, the
+// words and type-back field and the taken-by-default block. They read the
+// `DecisionState` that `buildDecisionState` builds.
 
 /// The Pick button's label: `Answer` on a words-only ask, `Pick 1, 3` on an
 /// ask that takes several with boxes ticked, and `Pick` otherwise.
@@ -53,8 +52,6 @@ struct AskContextView: View {
 /// row for each file it carries, then the follow-ons of a run card.
 struct AskProposalView: View {
     var state: DecisionState
-    /// Before each file row's identifier; empty in Decide, which has one card.
-    var idPrefix: String = ""
     var openText: (Int) -> Void
 
     var body: some View {
@@ -101,7 +98,7 @@ struct AskProposalView: View {
         }
         .buttonStyle(.plain)
         .accessibilityHint("Opens the whole text")
-        .accessibilityIdentifier("\(idPrefix)text/\(index)")
+        .accessibilityIdentifier("text/\(index)")
     }
 }
 
@@ -159,7 +156,6 @@ struct AskField: View {
 struct AskContextFilesView: View {
     var files: [AskFile]
     var saving: Bool
-    var nestedSurface: ThemeColor = .surfaceRaised
     var openPicture: (String) -> Void
     var saveFile: (String) -> Void
 
@@ -169,7 +165,6 @@ struct AskContextFilesView: View {
                 AskFileView(
                     file: file,
                     saving: saving,
-                    nestedSurface: nestedSurface,
                     openPicture: openPicture,
                     saveFile: saveFile
                 )
@@ -180,39 +175,22 @@ struct AskContextFilesView: View {
 }
 
 /// The options list of an ask card: radio circles or several-pick boxes,
-/// 2-column picture tiles, text previews, recommended/default marks, why line,
-/// per-option follow-ons, and (when `optionLimit` folds a long inline card)
-/// an Open control into Decide.
+/// 2-column picture tiles, text previews, recommended/default marks, why line
+/// and per-option follow-ons.
 struct AskOptionsView: View {
     var state: DecisionState
     var enabled: Bool
     var saving: Bool
-    /// When set and smaller than `state.options.count`, shows only that many
-    /// options and offers `openInDecide` below them.
-    var optionLimit: Int? = nil
-    /// Key prefix for inline card accessibility identifiers; nil in Decide.
-    var inlineBead: String? = nil
-    var nestedSurface: ThemeColor = .surfaceRaised
     var choose: (Int64) -> Void
     var openPicture: (String) -> Void
     var saveFile: (String) -> Void
-    var openInDecide: (() -> Void)? = nil
-
-    private var visibleOptions: [Choice] {
-        guard let limit = optionLimit, state.options.count > limit else { return state.options }
-        return Array(state.options.prefix(limit))
-    }
-
-    private var foldedCount: Int {
-        max(0, state.options.count - visibleOptions.count)
-    }
 
     var body: some View {
         VStack(alignment: .leading, spacing: 0) {
-            if !visibleOptions.isEmpty {
+            if !state.options.isEmpty {
                 Spacer().frame(height: 4)
             }
-            if state.several, !visibleOptions.isEmpty, state.done == nil {
+            if state.several, !state.options.isEmpty, state.done == nil {
                 Text("Pick one or more")
                     .themeType(.meta)
                     .foregroundStyle(ThemeColor.textSecondary.color)
@@ -220,9 +198,9 @@ struct AskOptionsView: View {
                     .accessibilityIdentifier("decision-several-hint")
             }
             if state.optionsLayout == .tiles {
-                let hasYouDecide = visibleOptions.last?.label == youDecide
-                let tileOptions = hasYouDecide ? Array(visibleOptions.dropLast()) : visibleOptions
-                let trailingYouDecide = hasYouDecide ? visibleOptions.last : nil
+                let hasYouDecide = state.options.last?.label == youDecide
+                let tileOptions = hasYouDecide ? Array(state.options.dropLast()) : state.options
+                let trailingYouDecide = hasYouDecide ? state.options.last : nil
                 let columns = [
                     GridItem(.flexible(), spacing: 8, alignment: .top),
                     GridItem(.flexible(), spacing: 8, alignment: .top),
@@ -245,7 +223,7 @@ struct AskOptionsView: View {
                     optionRow(trailingYouDecide)
                 }
             } else {
-                ForEach(Array(visibleOptions.enumerated()), id: \.offset) { _, option in
+                ForEach(Array(state.options.enumerated()), id: \.offset) { _, option in
                     optionRow(option)
                 }
             }
@@ -258,23 +236,6 @@ struct AskOptionsView: View {
                     .padding(.leading, enabled ? 60 : 0)
                     .padding(.top, 4)
                     .accessibilityIdentifier("decision-recommended")
-            }
-            if foldedCount > 0, let openInDecide {
-                HStack(spacing: 12) {
-                    Text("\(foldedCount) more in Decide")
-                        .themeType(.meta)
-                        .foregroundStyle(ThemeColor.textSecondary.color)
-                        .frame(maxWidth: .infinity, alignment: .leading)
-                    Button("Open") {
-                        openInDecide()
-                    }
-                    .buttonStyle(SaveButtonStyle())
-                    .accessibilityLabel("Open card for ask \(state.ask)")
-                    .accessibilityIdentifier(
-                        inlineBead.map { "inline-ask-open-\($0)-\(state.ask)" } ?? "inline-ask-open-\(state.ask)"
-                    )
-                }
-                .padding(.top, 4)
             }
         }
     }
@@ -343,7 +304,6 @@ struct AskOptionsView: View {
                 AskFileView(
                     file: file,
                     saving: saving,
-                    nestedSurface: nestedSurface,
                     openPicture: openPicture,
                     saveFile: saveFile
                 )
@@ -426,7 +386,6 @@ struct AskOptionsView: View {
                     file: file,
                     saving: saving,
                     inTile: true,
-                    nestedSurface: nestedSurface,
                     openPicture: openPicture,
                     saveFile: saveFile
                 )
@@ -437,7 +396,7 @@ struct AskOptionsView: View {
         .background {
             selectionBackground(for: option)
         }
-        .background(nestedSurface.color, in: RoundedRectangle(cornerRadius: 8))
+        .background(ThemeColor.surfaceRaised.color, in: RoundedRectangle(cornerRadius: 8))
         .overlay {
             RoundedRectangle(cornerRadius: 8)
                 .strokeBorder((selected && enabled ? ThemeColor.accent : ThemeColor.borderSubtle).color, lineWidth: 1)
@@ -482,7 +441,6 @@ struct AskFileView: View {
     var file: AskFile
     var saving: Bool
     var inTile: Bool = false
-    var nestedSurface: ThemeColor = .surfaceRaised
     var openPicture: (String) -> Void
     var saveFile: (String) -> Void
 
@@ -566,7 +524,7 @@ struct AskFileView: View {
             }
             .padding(12)
             .frame(maxWidth: .infinity, alignment: .leading)
-            .background(nestedSurface.color, in: RoundedRectangle(cornerRadius: 6))
+            .background(ThemeColor.surfaceRaised.color, in: RoundedRectangle(cornerRadius: 6))
             .overlay {
                 RoundedRectangle(cornerRadius: 6)
                     .strokeBorder(ThemeColor.borderSubtle.color, lineWidth: 1)
@@ -609,58 +567,53 @@ struct AskFileView: View {
 }
 
 /// A card the yard took by default: its line in place of the answer, and
-/// (where `allowChange` is set, on Decide) Change, which opens the options
-/// with the standing pick chosen, or on a closed bead the sentence that says
-/// the default stands. Inline cards pass `allowChange: false` and show the
-/// state alone with no live pick.
+/// Change, which opens the options with the standing pick chosen, or on a
+/// closed bead the sentence that says the default stands.
 struct AskTakenView<ChangeControls: View>: View {
     var state: DecisionState
     var taken: TakenDefault
     var canChoose: Bool
     var saving: Bool
-    var allowChange: Bool = true
-    var toggleChange: () -> Void = {}
-    var choose: (Int64) -> Void = { _ in }
-    var openPicture: (String) -> Void = { _ in }
-    var saveFile: (String) -> Void = { _ in }
+    var toggleChange: () -> Void
+    var choose: (Int64) -> Void
+    var openPicture: (String) -> Void
+    var saveFile: (String) -> Void
     @ViewBuilder var changeControls: () -> ChangeControls
 
     var body: some View {
         Text(taken.line)
             .themeType(.label)
             .foregroundStyle(ThemeColor.textPrimary.color)
-            .padding(.top, allowChange ? 8 : 2)
-        if allowChange {
-            if taken.changeable {
-                Button {
-                    toggleChange()
-                } label: {
-                    HStack(spacing: 8) {
-                        Text("Change")
-                        Image(systemName: taken.changing ? "chevron.up" : "chevron.down")
-                            .font(.system(size: 13, weight: .semibold))
-                    }
+            .padding(.top, 8)
+        if taken.changeable {
+            Button {
+                toggleChange()
+            } label: {
+                HStack(spacing: 8) {
+                    Text("Change")
+                    Image(systemName: taken.changing ? "chevron.up" : "chevron.down")
+                        .font(.system(size: 13, weight: .semibold))
                 }
-                .buttonStyle(FootplateButtonStyle(primary: false))
-                .disabled(state.sending || state.unlocking != nil)
-                .accessibilityValue(taken.changing ? "Open" : "Shut")
-                .accessibilityIdentifier("decision-change")
-                if taken.changing {
-                    AskOptionsView(
-                        state: state,
-                        enabled: canChoose,
-                        saving: saving,
-                        choose: choose,
-                        openPicture: openPicture,
-                        saveFile: saveFile
-                    )
-                    changeControls()
-                }
-            } else {
-                Text(defaultStands)
-                    .themeType(.body)
-                    .foregroundStyle(ThemeColor.textSecondary.color)
             }
+            .buttonStyle(FootplateButtonStyle(primary: false))
+            .disabled(state.sending || state.unlocking != nil)
+            .accessibilityValue(taken.changing ? "Open" : "Shut")
+            .accessibilityIdentifier("decision-change")
+            if taken.changing {
+                AskOptionsView(
+                    state: state,
+                    enabled: canChoose,
+                    saving: saving,
+                    choose: choose,
+                    openPicture: openPicture,
+                    saveFile: saveFile
+                )
+                changeControls()
+            }
+        } else {
+            Text(defaultStands)
+                .themeType(.body)
+                .foregroundStyle(ThemeColor.textSecondary.color)
         }
     }
 }
@@ -703,204 +656,6 @@ struct AskFollowRows: View {
                 .accessibilityElement(children: .combine)
                 .accessibilityIdentifier("follow/\(row.number)")
             }
-        }
-    }
-}
-
-/// An ask drawn in a conversation, under the letter that names it or by itself,
-/// from Decide's `DecisionState` and in Decide's order. An open one answers
-/// here with Decide's Pick, Answer or Approve and the same type-back where the
-/// phone has no screen lock; what stands on Decide's card alone (Later,
-/// Decline, About, the options past `inlineOptionFold`) is an Open or In Decide
-/// away. An ask open no more shows its state with no live pick.
-struct InlineAskCard: View {
-    var bead: String
-    var state: DecisionState
-    var saving: Bool
-    /// The beads that chip in the context: the conversation's.
-    var beads: Set<String> = []
-    /// True inside the person's own raised letter bubble so the card's ground
-    /// stays distinct from its bubble.
-    var inBubble: Bool = false
-    var choose: (Int64) -> Void
-    var pick: () -> Void
-    var approve: () -> Void
-    /// What is typed on the card, read here and not in `state`, so that a
-    /// keystroke redraws this card alone.
-    @Binding var words: String
-    @Binding var typed: String
-    var openPicture: (String) -> Void
-    var saveFile: (String) -> Void
-    var openText: (Int) -> Void
-    var openInDecide: () -> Void
-    var openBead: (String) -> Void
-    @Environment(\.pageLinks) private var pageLinks
-
-    private var cardSurface: ThemeColor {
-        inBubble ? .surfaceApp : .surfaceRaised
-    }
-
-    private var nestedSurface: ThemeColor {
-        inBubble ? .surfaceRaised : .surfaceApp
-    }
-
-    private var key: String { "\(bead)-\(state.ask)" }
-
-    var body: some View {
-        let decided = state.taken != nil || state.done != nil
-        VStack(alignment: .leading, spacing: 8) {
-            if !decided {
-                ForEach(Array(state.weighty.enumerated()), id: \.offset) { _, line in
-                    markedText(markedSpans(of: line), base: .textPrimary)
-                        .themeType(.label)
-                }
-                if let door = state.door {
-                    Text(door)
-                        .themeType(.body)
-                        .foregroundStyle(ThemeColor.textAccent.color)
-                }
-            }
-            if !state.askLine.isEmpty {
-                Text(state.askLine)
-                    .themeType(.meta)
-                    .foregroundStyle(ThemeColor.textSecondary.color)
-                    .accessibilityIdentifier("inline-ask-line-\(key)")
-            }
-            if !state.question.isEmpty {
-                linkedText(state.question)
-                    .themeType(.section)
-                    .foregroundStyle(ThemeColor.textPrimary.color)
-                    // The question names no chip, so only an address is a link.
-                    .environment(\.openURL, proseLinks(openBead: { _ in }, pages: pageLinks))
-            }
-            if let taken = state.taken {
-                AskTakenView(
-                    state: state,
-                    taken: taken,
-                    canChoose: false,
-                    saving: false,
-                    allowChange: false
-                ) {
-                    EmptyView()
-                }
-            } else if let done = state.done {
-                Text(done)
-                    .themeType(.label)
-                    .foregroundStyle(ThemeColor.textPrimary.color)
-                    .padding(.top, 2)
-                    .accessibilityIdentifier("inline-ask-done-\(key)")
-            } else {
-                open
-            }
-        }
-        .padding(.horizontal, 14)
-        .padding(.vertical, 12)
-        .frame(maxWidth: .infinity, alignment: .leading)
-        .background(cardSurface.color, in: RoundedRectangle(cornerRadius: 8))
-        .overlay {
-            RoundedRectangle(cornerRadius: 8)
-                .strokeBorder(ThemeColor.borderSubtle.color, lineWidth: 1)
-        }
-        .padding(.top, 8)
-        .accessibilityElement(children: .contain)
-        .accessibilityIdentifier(decided ? "inline-ask-decided-\(key)" : "inline-ask-\(key)")
-    }
-
-    @ViewBuilder
-    private var open: some View {
-        let busy = state.sending || state.unlocking != nil
-        let picking = state.elsewhere == nil && !state.approvable
-        let limit = inlineOptionLimit(follows: state.follows.count)
-        if !state.context.isEmpty {
-            AskContextView(lines: state.context, beads: beads)
-                .environment(\.openURL, proseLinks(openBead: openBead, pages: pageLinks))
-        }
-        if !state.contextFiles.isEmpty {
-            AskContextFilesView(
-                files: state.contextFiles,
-                saving: saving,
-                nestedSurface: nestedSurface,
-                openPicture: openPicture,
-                saveFile: saveFile
-            )
-        }
-        AskProposalView(state: state, idPrefix: "inline-\(key)-", openText: openText)
-        if !state.approvable {
-            AskOptionsView(
-                state: state,
-                enabled: picking && !busy,
-                saving: saving,
-                optionLimit: limit,
-                inlineBead: bead,
-                nestedSurface: nestedSurface,
-                choose: choose,
-                openPicture: openPicture,
-                saveFile: saveFile,
-                openInDecide: openInDecide
-            )
-        }
-        if let line = state.defaultLine {
-            Text(line)
-                .themeType(.body)
-                .foregroundStyle(ThemeColor.textSecondary.color)
-                .accessibilityIdentifier("inline-ask-default-\(key)")
-        }
-        if let command = state.elsewhere {
-            AskElsewhereView(command: command, state: state)
-        }
-        let wordsOnly = state.options.isEmpty
-        if picking {
-            AskField(
-                label: wordsOnly ? "Your answer" : "Words to go with it",
-                text: $words
-            )
-            .disabled(busy)
-            .accessibilityIdentifier("inline-ask-words-\(key)")
-        }
-        if state.typeBack, picking || state.approvable {
-            AskField(
-                label: "No screen lock: type \(state.ask) back to \(state.approvable ? "approve" : "pick")",
-                text: $typed, mono: true
-            )
-            .disabled(busy)
-            .accessibilityIdentifier("inline-ask-typeback-\(key)")
-        }
-        if let error = state.error {
-            Text(error)
-                .themeType(.meta)
-                .foregroundStyle(ThemeColor.textError.color)
-                .accessibilityIdentifier("inline-ask-error-\(key)")
-        }
-        if picking {
-            let ready = wordsOnly
-                ? !words.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
-                : (state.several ? !state.ticked.isEmpty : state.chosen != 0)
-            Button(askPickTitle(state, wordsOnly: wordsOnly)) {
-                pick()
-            }
-            .buttonStyle(FootplateButtonStyle(primary: true))
-            .disabled(!ready || busy)
-            .accessibilityIdentifier("inline-ask-pick-\(key)")
-        }
-        if state.approvable {
-            // Approve is a tap alone: no field's return goes to it.
-            Button("Approve") {
-                approve()
-            }
-            .buttonStyle(FootplateButtonStyle(primary: true))
-            .disabled(busy)
-            .accessibilityIdentifier("inline-ask-approve-\(key)")
-        }
-        // Later, Decline and About are Decide's: the way there, where no
-        // folded options have it already.
-        if state.options.count <= limit ?? state.options.count {
-            Button("In Decide") {
-                openInDecide()
-            }
-            .buttonStyle(SaveButtonStyle())
-            .accessibilityLabel("Open card for ask \(state.ask)")
-            .accessibilityHint("Later, Decline and what the ask is about")
-            .accessibilityIdentifier("inline-ask-open-\(key)")
         }
     }
 }

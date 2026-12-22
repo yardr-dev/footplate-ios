@@ -328,13 +328,14 @@ struct DemoYard: Sendable {
         }
     }
 
-    /// The thread with the yardmaster full of cards (`DEMO_ASKS=many`), for
+    /// The thread with the yardmaster full of asks (`DEMO_ASKS=many`), for
     /// measuring how it opens, scrolls and takes typing against the plain one
     /// (footplate-ios-v8xe). No letter is added: 30 older letters of the
     /// thread name an ask each, newest pages first (ten of them open, three
     /// asks to a bead over ten beads), and 100 decided asks no letter names stand
     /// between the letters at the times they were asked. Every bead a letter's
-    /// ask is on is held; the unnamed ones are drawn from the queue's row alone.
+    /// ask is on is held, so its row opens a whole card; the unnamed ones have
+    /// no bead here.
     private mutating func addManyAsks(history: Int) {
         // A letter's place in `letters` is its seq less one.
         func asked(_ seq: Int, after seconds: TimeInterval) -> String {
@@ -433,8 +434,8 @@ struct DemoYard: Sendable {
     }
 
     /// Asks a UI test has the demo hold beside its one (`DEMO_ASKS`): a run, a
-    /// weighty question and the four kinds a conversation leaves to Decide.
-    /// A person's demo has none of them.
+    /// weighty question, a secret, a sign-in code, an identity and a mapping
+    /// ask. A person's demo has none of them.
     private static func testAsks(since ago: (TimeInterval) -> String) -> [(String, String, BeadAsk)] {
         func ask(_ number: Int64, _ minutes: Double, _ question: String, _ change: (inout BeadAsk) -> Void) -> BeadAsk {
             var ask = BeadAsk(

@@ -1198,96 +1198,7 @@ extension DecisionModel: CardKeeper {
     }
 }
 
-/// How many options an inline conversation card shows before folding the rest
-/// behind an "Open" button into Decide.
-let inlineOptionFold = 4
-
-/// How many options a card in a conversation shows, nil where it shows all. A
-/// card with follow-on commands never folds: the yard holds an answer to how
-/// many of them were drawn, and each is drawn under its option.
-func inlineOptionLimit(follows: Int) -> Int? {
-    follows == 0 ? inlineOptionFold : nil
-}
-
-/// Whether an open ask can be answered in a conversation: every kind but the
-/// four that keep Open card and are answered in Decide alone, so that nothing
-/// secret is typed or shown in a conversation: a secret, a sign-in code, and
-/// the identity and mapping asks (`identity`), which say who a sender is.
-func canAnswerInline(_ ask: BeadAsk) -> Bool {
-    ask.secret == nil && ask.identity == nil && !ask.showsCode
-}
-
-/// The same four on the queue's row, before the bead is read.
-func isExcludedFromInline(_ ask: OpenAsk) -> Bool {
-    ask.secret != nil || ask.identity != nil || ask.showsCode
-}
-
-/// Whether the queue's row alone is enough to answer an ask from while its
-/// bead is being read: a plain option ask's is. A card that runs or weighs
-/// something is answered only as its bead was read, with its context, its
-/// files and what it is about.
-func rowAnswers(_ ask: OpenAsk) -> Bool {
-    ask.run == nil && ask.depotPush == nil && ask.weight.isEmpty && ask.follows.isEmpty && !ask.options.isEmpty
-}
-
-/// Synthesizes a `BeadAsk` from an `OpenAsk` row where the queue already
-/// carries options, so the inline card can build `DecisionState` through the
-/// shared builder before or without a separate bead read.
-func beadAsk(from open: OpenAsk) -> BeadAsk {
-    BeadAsk(
-        ask: open.ask,
-        asker: open.asker,
-        since: open.since,
-        question: open.question,
-        options: open.options,
-        recommend: open.recommended.first ?? 0,
-        several: open.several,
-        recommended: open.recommended,
-        state: "open",
-        secret: open.secret,
-        run: open.run,
-        identity: open.identity,
-        depotPush: open.depotPush,
-        weight: open.weight,
-        follows: open.follows,
-        showsCode: open.showsCode,
-        default: open.default,
-        defaultAt: open.defaultAt,
-        files: open.files
-    )
-}
-
-/// Synthesizes a `BeadAsk` from a `DecidedAsk` row so the inline card can draw
-/// its decided state through `buildDecisionState` immediately from the board,
-/// before or without a bead read.
-func beadAsk(from decided: DecidedAsk) -> BeadAsk {
-    BeadAsk(
-        ask: decided.ask,
-        asker: decided.asker,
-        since: decided.since,
-        question: decided.question,
-        several: decided.picks.count > 1,
-        state: decided.state,
-        option: decided.option,
-        words: decided.words,
-        by: decided.by,
-        returnAt: decided.returnAt,
-        secret: decided.secret,
-        run: decided.run,
-        identity: decided.identity,
-        depotPush: decided.depotPush,
-        weight: decided.weight,
-        showsCode: decided.showsCode,
-        picks: decided.picks,
-        default: decided.default,
-        defaultAt: decided.defaultAt,
-        byDefault: decided.byDefault,
-        answeredAt: decided.answeredAt
-    )
-}
-
-/// Inputs to `buildDecisionState`, shared between `DecisionModel` and inline
-/// ask cards in `ConversationModel` so both build the one `DecisionState`.
+/// Inputs to `buildDecisionState`.
 struct DecisionStateInput {
     var bead: String
     var askNumber: Int64
@@ -1314,16 +1225,12 @@ struct DecisionStateInput {
     var pairing: PairingScreen? = nil
     var ran: String? = nil
     var typeBackGate: Bool = false
-    /// When set (inline card folding), initial pre-ticked recommended options
-    /// and user ticks are bounded to the visible options.
-    var visibleOptionLimit: Int? = nil
     var askFile: (BlobRef) -> AskFile
     var now: Date
     var zone: TimeZone
 }
 
-/// Builds `DecisionState` from one bead's ask and the current board: the one
-/// builder shared by `DecisionModel` and inline ask cards in conversations.
+/// Builds `DecisionState` from one bead's ask and the current board.
 func buildDecisionState(_ input: DecisionStateInput) -> DecisionState {
     let ask = input.ask
     let board = input.board
@@ -1339,12 +1246,7 @@ func buildDecisionState(_ input: DecisionStateInput) -> DecisionState {
     let done = doneFromBoard ?? doneFromAsk
     let approvable = ask.run != nil && !input.refused
     let givable = offersSecrets(ask.secret, sealed: input.sealed) && !input.refused
-    let ticks = resolvedTicks(
-        of: ask,
-        ticked: input.ticked,
-        changing: input.changing,
-        visibleOptionLimit: input.visibleOptionLimit
-    )
+    let ticks = resolvedTicks(of: ask, ticked: input.ticked, changing: input.changing)
     let sortedTicks = ticks.sorted()
     // An approval always passes the gate: a run wants nothing
     // picked. So does the giving of secrets.
@@ -1443,14 +1345,8 @@ func buildDecisionState(_ input: DecisionStateInput) -> DecisionState {
 /// The boxes ticked on `ask`: empty on a plain ask and on a taken ask whose
 /// Change is shut; what the person left them as once touched, else every
 /// standing pick on a taken ask and every recommended option on an open one.
-/// When `visibleOptionLimit` is set, ticks are bounded to visible options so
-/// an inline folded card never pre-ticks or sends an option behind the fold.
-func resolvedTicks(
-    of ask: BeadAsk,
-    ticked: Set<Int64>?,
-    changing: Bool = false,
-    visibleOptionLimit: Int? = nil
-) -> Set<Int64> {
+/// A number past the options is none.
+func resolvedTicks(of ask: BeadAsk, ticked: Set<Int64>?, changing: Bool = false) -> Set<Int64> {
     guard ask.several, !ask.options.isEmpty else { return [] }
     if ask.takenByDefault && !changing { return [] }
     let base: Set<Int64>
@@ -1461,8 +1357,7 @@ func resolvedTicks(
     } else {
         base = Set(recommendedOptions(ask))
     }
-    let count = visibleOptionLimit.map { min(ask.options.count, $0) } ?? ask.options.count
-    let limit = Int64(count)
+    let limit = Int64(ask.options.count)
     return base.filter { $0 >= 1 && $0 <= limit }
 }
 

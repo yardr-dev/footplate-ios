@@ -11,7 +11,10 @@ Made on 30 Nov 2026. The limits are those on App Store Connect Help that day,
 from the three pages named below. App Store Connect counts again when you paste,
 and nothing here checks it. The shots were made again on 22 Dec 2026, over the
 app at footplate-ios@6aef779, which has the Pages tab, the one header with its
-yard drawer, and Chat. `06-yards.png` is still the one from 4d8e50d.
+yard drawer, and Chat. `03-crew.png` and `04-conversation.png` were made again
+that day over footplate-ios@aa3d581 (footplate-ios-x2y5), where an ask in a
+conversation is a row of two lines. `06-yards.png` is still the one from
+4d8e50d.
 
 ## What goes where
 
@@ -153,7 +156,7 @@ product code changes, and the demo transport opens no network connection.
 | `01-decide.png` | The Decide tab lists the demo's question and its wait, above one answered. |
 | `02-ask.png` | The demo's question with its context, three options and costs, the recommended one marked, and Pick, Later, Decline and Ask about this. |
 | `03-crew.png` | Chat on the demo's yardmaster, with the crew sheet open from the right: the yardmaster, signalman and shunter with the newest letter from each, and on its foot the person's notes to self and the yard's row. |
-| `04-conversation.png` | Chat: the demo's yardmaster thread under the header, with the crew member's state word and the crew button with its dot, the question standing as a card in the conversation (on the iPad an answered one too), and letters with bead links. |
+| `04-conversation.png` | Chat: the demo's yardmaster thread under the header, with the crew member's state word and the crew button with its dot, the waiting question and an answered one as rows of two lines that open their cards in Decide, and letters with bead links. |
 | `05-lines.png` | The demo's timetable line, with two flows, stages and beads moving through them. |
 | `06-yards.png` | The yard drawer from the left over Chat: the demo yard's row and its Pair a real yard button, and on its foot the Providers entry and the Shell cards switch. The demo banner stands above the drawer. Kept here, not uploaded. |
 | `07-pages.png` | The Pages tab on the demo's list: its one page, Weekend timetable, with its version, author and time. |

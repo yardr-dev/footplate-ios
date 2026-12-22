@@ -72,10 +72,7 @@ final class Demo {
         folder = FileManager.default.temporaryDirectory.appendingPathComponent("demo-\(UUID().uuidString)", isDirectory: true)
         let pictures = Pictures(directory: folder)
         let notePictures = NotePictures(pictures: pictures)
-        let conversation = ConversationModel(
-            mailroom: mailroom, pictures: pictures, notePictures: notePictures,
-            title: { [records] in records.title(of: $0) }
-        )
+        let conversation = ConversationModel(mailroom: mailroom, pictures: pictures)
         self.conversation = conversation
         decisions = DecisionsModel(records: records, mailroom: mailroom, nav: nav)
         let decision = DecisionModel(

@@ -3,23 +3,18 @@ import XCTest
 // Run by hand, outside .yardr/test, like every FootplateUITests suite.
 // Uses the built-in Demo yard (no paired yard or stand-in edge needed), whose
 // Chat opens on the yardmaster's conversation. The demo's own ask, `ask 3` on
-// yd-4k2m, is named by no letter: it stands between the letters by itself,
-// is picked there, and Decide shows it answered. With DEMO_ASKS=1 the demo also
-// holds a run, a weighty question, a secret, a sign-in code, an identity and a
-// mapping ask: the first two are answered in the conversation once their
-// confirm passes and not before, and the next four keep Open card. In
-// `DEMO_ASKS=many`, ask 104 is answered in words on its card. The confirm
-// is the system's own prompt where the simulator offers it (it takes any
-// passcode), and the ask's number typed back where it does not; the demo
-// refuses an approval or a weighty pick sent without it.
+// yd-4k2m, is named by no letter: its row stands between the letters by itself,
+// a tap on it opens its card in Decide, and once picked there the row says how
+// it was answered. With DEMO_ASKS=1 the demo also holds a run, a weighty
+// question, a secret, a sign-in code, an identity and a mapping ask: each is a
+// row, and the conversation answers none of them.
 final class InlineAskScreenTests: XCTestCase {
     @MainActor
-    private func demoChat(asks: Bool = false, manyAsks: Bool = false) -> XCUIApplication {
+    private func demoChat(asks: Bool = false) -> XCUIApplication {
         continueAfterFailure = false
         let app = XCUIApplication()
         app.terminate()
         if asks { app.launchEnvironment["DEMO_ASKS"] = "1" }
-        if manyAsks { app.launchEnvironment["DEMO_ASKS"] = "many" }
         app.launch()
         let demo = app.buttons["Try a demo"]
         XCTAssertTrue(demo.waitForExistence(timeout: 10), "run on a simulator with no yard paired")
@@ -64,131 +59,69 @@ final class InlineAskScreenTests: XCTestCase {
         add(shot)
     }
 
-    /// Presses `button` on the card `key` (`bead-ask`), sees that nothing is
-    /// answered before the confirm, passes it, and waits for the answer.
+    /// The card a row opened: Decide's, pushed over its list, for that ask.
     @MainActor
-    private func confirm(_ button: XCUIElement, card key: String, number: String, in app: XCUIApplication) {
-        let done = app.staticTexts["inline-ask-done-\(key)"]
-        let back = app.descendants(matching: .any)["inline-ask-typeback-\(key)"]
-        let typesBack = back.exists
-        bring(button, in: app)
-        button.tap()
-        if typesBack {
-            XCTAssertTrue(app.staticTexts["inline-ask-error-\(key)"].waitForExistence(timeout: 5))
-            XCTAssertTrue(button.exists, "held: nothing was sent")
-            XCTAssertFalse(done.exists)
-            keep("held-\(key)")
-            bring(back, in: app)
-            back.tap()
-            back.typeText(number)
-            bring(button, in: app)
-            button.tap()
-        } else {
-            let prompt = XCUIApplication(bundleIdentifier: "com.apple.springboard").secureTextFields.firstMatch
-            XCTAssertTrue(prompt.waitForExistence(timeout: 10), "the system's prompt")
-            XCTAssertTrue(button.exists, "held: nothing was sent")
-            XCTAssertFalse(button.isEnabled, "one unlock at a time")
-            XCTAssertFalse(done.exists)
-            keep("held-\(key)")
-            prompt.typeText("1\n")
-        }
-        XCTAssertTrue(done.waitForExistence(timeout: 10), "answered once the confirm passed")
-        XCTAssertFalse(button.exists)
+    private func opensTheCard(_ app: XCUIApplication, _ ask: String, file: StaticString = #filePath, line: UInt = #line) {
+        XCTAssertTrue(app.navigationBars["Decision"].waitForExistence(timeout: 10), "Decide's card", file: file, line: line)
+        let which = app.staticTexts["decision-ask-line"]
+        XCTAssertTrue(which.waitForExistence(timeout: 10), file: file, line: line)
+        XCTAssertTrue(which.label.contains(ask), which.label, file: file, line: line)
     }
 
     @MainActor
-    func testAnsweringACardNoLetterNamesInConversationUpdatesDecideToo() {
+    func testARowOpensItsCardInDecideAndThenSaysHowItWasAnswered() {
         let app = demoChat()
-        // Nobody wrote `ask 3`: the card is put at its time, once.
-        let pickButton = app.buttons["inline-ask-pick-yd-4k2m-3"]
-        bring(pickButton, in: app)
-        XCTAssertEqual(app.buttons.matching(identifier: "inline-ask-pick-yd-4k2m-3").count, 1)
-        XCTAssertFalse(pickButton.isEnabled, "Pick stays disabled until an option is chosen")
-        keep("put-card")
+        // Nobody wrote `ask 3`: the row is put at its time, once.
+        let row = app.buttons["ask-row-yd-4k2m-3"]
+        bring(row, in: app)
+        XCTAssertEqual(app.buttons.matching(identifier: "ask-row-yd-4k2m-3").count, 1)
+        XCTAssertTrue(row.label.contains("Waiting on you"), row.label)
+        XCTAssertFalse(app.buttons["Pick"].exists, "nothing is answered in the conversation")
+        keep("waiting-row")
 
+        row.tap()
+        opensTheCard(app, "ask 3")
         let option = app.buttons.matching(NSPredicate(format: "label BEGINSWITH 'Land it today'")).firstMatch
-        bring(option, in: app)
+        XCTAssertTrue(option.waitForExistence(timeout: 10))
         option.tap()
-        bring(pickButton, in: app)
-        XCTAssertTrue(pickButton.isEnabled)
-        pickButton.tap()
-
-        // Once answered, the inline card shows its answered state and takes no pick.
-        let doneLabel = app.staticTexts["inline-ask-done-yd-4k2m-3"]
-        XCTAssertTrue(doneLabel.waitForExistence(timeout: 10), "inline card should show answered state")
-        XCTAssertEqual(doneLabel.label, "answered: Land it today")
-        XCTAssertFalse(pickButton.exists)
-
-        // Navigating to Decide shows the same ask answered and no longer waiting.
-        app.tabBars.buttons["Decide"].tap()
+        let pick = app.buttons["Pick"]
+        for _ in 0..<5 where !pick.isHittable { app.swipeUp() }
+        XCTAssertTrue(pick.isEnabled)
+        pick.tap()
+        // An answered card goes back to the Decide list, which has the tabs.
         XCTAssertTrue(app.staticTexts["answered: Land it today"].waitForExistence(timeout: 10))
-        let waitingCard = app.buttons.matching(NSPredicate(format: "label CONTAINS 'Land the departures cache'")).firstMatch
-        XCTAssertFalse(waitingCard.exists)
-    }
 
-    /// A card with no options is answered in words: its button waits for
-    /// them, and what is typed on the card is what the yard gets.
-    @MainActor
-    func testACardAnsweredInWordsSendsWhatWasTypedOnIt() {
-        let app = demoChat(manyAsks: true)
-        let words = app.descendants(matching: .any)["inline-ask-words-yd-n3-104"]
-        let answer = app.buttons["inline-ask-pick-yd-n3-104"]
-        bring(words, in: app)
-        XCTAssertFalse(answer.isEnabled, "nothing to send yet")
-        words.tap()
-        words.typeText("Harbour road")
-        bring(answer, in: app)
-        XCTAssertTrue(answer.isEnabled)
-        keep("words-card")
-        answer.tap()
-        let done = app.staticTexts["inline-ask-done-yd-n3-104"]
-        XCTAssertTrue(done.waitForExistence(timeout: 10))
-        XCTAssertEqual(done.label, "answered: Harbour road")
+        app.tabBars.buttons["Chat"].tap()
+        let answered = app.buttons.matching(identifier: "ask-row-yd-4k2m-3").firstMatch
+        bring(answered, in: app)
+        let says = NSPredicate(format: "label CONTAINS 'answered: Land it today'")
+        expectation(for: says, evaluatedWith: answered)
+        waitForExpectations(timeout: 10)
+        XCTAssertFalse(answered.label.contains("Waiting on you"), answered.label)
+        keep("answered-row")
+
+        // A decided row opens its card as an open one does.
+        answered.tap()
+        opensTheCard(app, "ask 3")
+        XCTAssertTrue(app.staticTexts["answered: Land it today"].waitForExistence(timeout: 10))
     }
 
     @MainActor
-    func testARunCardIsApprovedInConversationAfterItsConfirm() {
+    func testEveryKindStandsAsARowWithNothingToAnswerInTheConversation() {
         let app = demoChat(asks: true)
-        let approve = app.buttons["inline-ask-approve-yd-run1-11"]
-        bring(approve, in: app)
-        keep("run-card")
-
-        // Its file opens whole over the conversation.
-        let file = app.buttons["inline-yd-run1-11-text/0"]
-        bring(file, in: app)
-        file.tap()
-        XCTAssertTrue(app.buttons["text-done"].waitForExistence(timeout: 5))
-        app.buttons["text-done"].tap()
-
-        confirm(approve, card: "yd-run1-11", number: "11", in: app)
-        bring(app.staticTexts["inline-ask-done-yd-run1-11"], in: app)
-        keep("run-card-approved")
-    }
-
-    @MainActor
-    func testAWeightyCardIsHeldUntilItsGatePasses() {
-        let app = demoChat(asks: true)
-        let option = app.buttons.matching(NSPredicate(format: "label BEGINSWITH 'Read only'")).firstMatch
-        bring(option, in: app)
-        option.tap()
-        let pick = app.buttons["inline-ask-pick-yd-wgt1-12"]
-        bring(pick, in: app)
-        keep("weighty-card")
-        confirm(pick, card: "yd-wgt1-12", number: "12", in: app)
-        XCTAssertEqual(app.staticTexts["inline-ask-done-yd-wgt1-12"].label, "answered: Read only")
-    }
-
-    @MainActor
-    func testTheFourKindsAnsweredInDecideKeepOpenCard() {
-        let app = demoChat(asks: true)
-        for (bead, ask) in [("yd-sec1", 13), ("yd-code1", 14), ("yd-who1", 15), ("yd-map1", 16)] {
-            XCTAssertTrue(app.buttons["open-card-\(bead)-\(ask)"].waitForExistence(timeout: 10), bead)
-            XCTAssertFalse(app.buttons["inline-ask-pick-\(bead)-\(ask)"].exists, bead)
-            XCTAssertFalse(app.descendants(matching: .any)["inline-ask-words-\(bead)-\(ask)"].exists, bead)
+        let kinds = [("yd-run1", 11), ("yd-wgt1", 12), ("yd-sec1", 13), ("yd-code1", 14), ("yd-who1", 15), ("yd-map1", 16)]
+        for (bead, ask) in kinds {
+            XCTAssertTrue(app.buttons["ask-row-\(bead)-\(ask)"].waitForExistence(timeout: 10), bead)
         }
-        let secret = app.buttons["open-card-yd-sec1-13"]
+        for button in ["Pick", "Answer", "Approve", "Give"] {
+            XCTAssertFalse(app.buttons[button].exists, button)
+        }
+        let fields = app.textFields.count + app.textViews.count + app.secureTextFields.count
+        XCTAssertEqual(fields, 1, "the composer's field alone")
+
+        let secret = app.buttons["ask-row-yd-sec1-13"]
         bring(secret, in: app)
-        keep("previews")
+        keep("rows")
         secret.tap()
         XCTAssertTrue(app.staticTexts["What is the callback token?"].waitForExistence(timeout: 10), "Decide has the card")
     }
