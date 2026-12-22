@@ -4,9 +4,14 @@ import XCTest
 //
 // How a long conversation feels on the screen (footplate-ios-g0jx): the
 // demo yard's thread with the yardmaster holds a few hundred letters, so
-// opening it, flinging through it and a letter arriving while the reader
-// is away from the foot can be measured as the person meets them, not
-// summed from the model's parts. The measures below print their averages
+// opening it, flinging through it, typing into its field and a letter
+// arriving while the reader is away from the foot can be measured as the
+// person meets them, not summed from the model's parts. Opening, flinging
+// and typing are measured twice, on the plain thread and on the same one
+// full of ask cards (`DEMO_ASKS=many`, footplate-ios-v8xe), which should
+// read about alike. A measure's clock holds XCUITest's own reading of the
+// element tree, which is larger where there are more cards, so a ratio of
+// two clocks overstates what the person meets. The measures below print their averages
 // in the test log (`measured [Clock, seconds] average: …`); they carry no
 // bound, because a simulator's numbers move with the Mac it runs on and
 // are not a phone's. The steady bound on the cost these measures found
@@ -21,8 +26,18 @@ final class ConversationPerfTests: XCTestCase {
     /// foot of the thread stands in the window, as the screen draws it.
     @MainActor
     func testOpeningTheLongConversation() {
+        measureOpening(cards: false)
+    }
+
+    @MainActor
+    func testOpeningTheConversationFullOfCards() {
+        measureOpening(cards: true)
+    }
+
+    @MainActor
+    private func measureOpening(cards: Bool) {
         continueAfterFailure = false
-        let app = openDemo(app: XCUIApplication())
+        let app = openDemo(app: XCUIApplication(), cards: cards)
         let options = XCTMeasureOptions()
         options.iterationCount = 5
         measure(metrics: [XCTClockMetric()], options: options) {
@@ -61,8 +76,18 @@ final class ConversationPerfTests: XCTestCase {
     /// letters is driven steadily in FootplateTests instead.
     @MainActor
     func testFlingThroughTheLongConversation() {
+        measureFlinging(cards: false)
+    }
+
+    @MainActor
+    func testFlingThroughTheConversationFullOfCards() {
+        measureFlinging(cards: true)
+    }
+
+    @MainActor
+    private func measureFlinging(cards: Bool) {
         continueAfterFailure = false
-        let app = openDemo(app: XCUIApplication())
+        let app = openDemo(app: XCUIApplication(), cards: cards)
         openConversation(app)
         XCTAssertTrue(footShown(app), "the conversation opens at its foot")
         let options = XCTMeasureOptions()
@@ -136,6 +161,42 @@ final class ConversationPerfTests: XCTestCase {
         }
     }
 
+    /// Typing into the field at the foot of the long conversation: forty
+    /// characters, one call each and each waited for, as a person types (the
+    /// whole string in one call is taken in a burst that the screen draws
+    /// only a few times), timed from the first to the app idle with the last.
+    @MainActor
+    func testTypingInTheLongConversation() {
+        measureTyping(cards: false)
+    }
+
+    @MainActor
+    func testTypingInTheConversationFullOfCards() {
+        measureTyping(cards: true)
+    }
+
+    @MainActor
+    private func measureTyping(cards: Bool) {
+        continueAfterFailure = false
+        let app = openDemo(app: XCUIApplication(), cards: cards)
+        openConversation(app)
+        let field = app.descendants(matching: .any)["conversation-field"].firstMatch
+        field.tap()
+        let words = "The night service moves to platform two."
+        XCTAssertEqual(words.count, 40)
+        let options = XCTMeasureOptions()
+        options.iterationCount = 3
+        options.invocationOptions = [.manuallyStop]
+        measure(metrics: [XCTClockMetric()], options: options) {
+            // Typed through the application, not the field, so that the
+            // clock does not hold a search of the element tree.
+            for letter in words { app.typeText(String(letter)) }
+            stopMeasuring()
+            XCTAssertEqual(field.value as? String, words)
+            app.typeText(String(repeating: XCUIKeyboardKey.delete.rawValue, count: words.count))
+        }
+    }
+
     /// One drag toward the older letters: from the foot, a drag down
     /// the screen. (A swipe on the app or on the first scroll view
     /// lands on a code block's own sideways scroll and never moves
@@ -177,12 +238,14 @@ final class ConversationPerfTests: XCTestCase {
     }
 
     /// The demo yard open on Chat, from a fresh launch, standing on another
-    /// conversation than the yardmaster's, which the tests open.
+    /// conversation than the yardmaster's, which the tests open. `cards`
+    /// fills the yardmaster's with asks.
     @MainActor
-    private func openDemo(app: XCUIApplication) -> XCUIApplication {
+    private func openDemo(app: XCUIApplication, cards: Bool = false) -> XCUIApplication {
         // A launch that finds the last test's demo still open in the
         // app's memory starts there, not at the first screen.
         app.terminate()
+        if cards { app.launchEnvironment["DEMO_ASKS"] = "many" }
         app.launch()
         let demo = app.buttons["Try a demo"]
         XCTAssertTrue(demo.waitForExistence(timeout: 10), "run on a simulator with no yard paired")

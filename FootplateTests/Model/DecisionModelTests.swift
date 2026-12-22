@@ -2924,8 +2924,13 @@ final class FakeUnlock: UnlockPrompt, @unchecked Sendable {
     var reasons: [String] = []
     var holdNextPrompt = false
     private let heldPrompt = HeldPrompt()
+    /// How many times the phone was asked for its gate.
+    var gateReads = 0
 
-    func gate() -> UnlockGate { gateValue }
+    func gate() -> UnlockGate {
+        gateReads += 1
+        return gateValue
+    }
 
     func prompt(reason: String) async -> Bool {
         reasons.append(reason)

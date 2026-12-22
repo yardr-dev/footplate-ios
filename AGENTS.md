@@ -114,6 +114,11 @@ Under `Footplate/`:
   with Open card. A card that runs or weighs something is drawn only from its
   bead's read (`rowAnswers`), and one with follow-ons never folds
   (`inlineOptionLimit`), so what it says it drew is so.
+  `ConversationScreen` draws letters and cards from `ConversationModel.thread`,
+  and the composer, a view of its own, from `composing`; a card's fields are
+  read by its own view (`wordsShown`, `typedShown`). Neither `thread` nor the
+  screen's `body` reads anything a keystroke writes, else each keystroke
+  redraws every card (`testReadingALongConversationStateStaysCheap`).
   A card's `follows` are commands that run with it: `DecisionModel` draws
   each, numbered, below the card's command or under the option whose pick
   runs it, and an approval or a pick says how many it drew as `shown`, which
@@ -245,7 +250,10 @@ Under `Footplate/`:
   person with no yard (and for App Review): `DemoYard` is a made-up
   yard's state and writes (its Shell cards switch, which takes an on only with
   `weighed` as a yard does, among them; `DEMO_ASKS=1` in a UI test's launch
-  environment adds a run, a weighty and the Decide-only asks), `DemoTransport` the `HTTPTransport` that
+  environment adds a run, a weighty and the Decide-only asks, and
+  `DEMO_ASKS=many` fills the yardmaster's thread with ask cards, thirty its
+  letters name and a hundred decided ones they do not, for
+  `ConversationPerfTests`), `DemoTransport` the `HTTPTransport` that
   serves it in memory (no `URLSession`, no request leaves the phone),
   and `Demo` the app's models over it, on records in memory, with no
   registrar, so leaving it leaves no token, saved yard or push

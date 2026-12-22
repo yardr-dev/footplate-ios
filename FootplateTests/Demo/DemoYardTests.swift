@@ -52,6 +52,40 @@ final class DemoYardTests: XCTestCase {
         XCTAssertNil(yard.bead("yd-nothing"))
     }
 
+    /// `DEMO_ASKS=many` adds no letter to the yardmaster's thread: thirty of
+    /// its older letters name an ask each, ten of them open, three asks to a
+    /// bead over ten beads, and a hundred decided asks that no letter names
+    /// stand between the letters. A yard with the switch unset has none.
+    func testTheManyAsksStandInTheSameThread() {
+        let now = fixed
+        let plain = DemoYard(now: { now }, demoAsks: "")
+        let many = DemoYard(now: { now }, demoAsks: "many")
+        func thread(_ yard: DemoYard) -> [Letter] {
+            yard.conversation(a: DemoYard.user, b: DemoYard.coordinator, limit: 0, before: 0).letters
+        }
+        XCTAssertEqual(thread(many).map(\.seq), thread(plain).map(\.seq))
+        XCTAssertEqual(thread(plain).flatMap { askRefs($0.text) }, [])
+        XCTAssertEqual(thread(many).flatMap { askRefs($0.text) }.map(\.ask).sorted(), Array(101...130))
+        XCTAssertEqual(many.asks.open.filter { $0.ask > 100 }.count, 10)
+        let decided = many.asks.decided.filter { $0.ask > 100 }
+        XCTAssertEqual(decided.filter { $0.ask <= 130 }.count, 20)
+        XCTAssertEqual(decided.filter { $0.ask > 200 }.count, 100)
+        // Each named ask is on its bead, as the queue has it.
+        for ask in many.asks.open where ask.ask > 100 {
+            XCTAssertEqual(many.bead(ask.bead)?.asks.first { $0.ask == ask.ask }?.state, "open")
+        }
+        for ask in decided where ask.ask <= 130 {
+            XCTAssertEqual(many.bead(ask.bead)?.asks.first { $0.ask == ask.ask }?.state, "answered")
+        }
+        let beads = Set(many.asks.open.filter { $0.ask > 100 }.map(\.bead) + decided.filter { $0.ask <= 130 }.map(\.bead))
+        XCTAssertEqual(beads.count, 10)
+        XCTAssertEqual(plain.asks.open.map(\.ask), [3])
+        XCTAssertEqual(plain.asks.decided.map(\.ask), [2])
+        let one = DemoYard(now: { now }, demoAsks: "1")
+        XCTAssertNil(one.bead("yd-wrd1"), "DEMO_ASKS=1 keeps its existing cards")
+        XCTAssertTrue(many.bead("yd-n3")?.asks.first(where: { $0.ask == 104 })?.options.isEmpty == true)
+    }
+
     func testTheYardHoldsNoWebAddress() throws {
         // A tap on a link would hand the system an address to open; the
         // demo has none to give.

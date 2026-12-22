@@ -5,19 +5,21 @@ import XCTest
 // Chat opens on the yardmaster's conversation. The demo's own ask, `ask 3` on
 // yd-4k2m, is named by no letter: it stands between the letters by itself,
 // is picked there, and Decide shows it answered. With DEMO_ASKS=1 the demo also
-// holds a run, a weighty question, and a secret, a sign-in code, an identity
-// and a mapping ask: the first two are answered in the conversation once their
-// confirm passes and not before, and the last four keep Open card. The confirm
+// holds a run, a weighty question, a secret, a sign-in code, an identity and a
+// mapping ask: the first two are answered in the conversation once their
+// confirm passes and not before, and the next four keep Open card. In
+// `DEMO_ASKS=many`, ask 104 is answered in words on its card. The confirm
 // is the system's own prompt where the simulator offers it (it takes any
 // passcode), and the ask's number typed back where it does not; the demo
 // refuses an approval or a weighty pick sent without it.
 final class InlineAskScreenTests: XCTestCase {
     @MainActor
-    private func demoChat(asks: Bool = false) -> XCUIApplication {
+    private func demoChat(asks: Bool = false, manyAsks: Bool = false) -> XCUIApplication {
         continueAfterFailure = false
         let app = XCUIApplication()
         app.terminate()
         if asks { app.launchEnvironment["DEMO_ASKS"] = "1" }
+        if manyAsks { app.launchEnvironment["DEMO_ASKS"] = "many" }
         app.launch()
         let demo = app.buttons["Try a demo"]
         XCTAssertTrue(demo.waitForExistence(timeout: 10), "run on a simulator with no yard paired")
@@ -32,14 +34,23 @@ final class InlineAskScreenTests: XCTestCase {
     private func bring(_ element: XCUIElement, in app: XCUIApplication, file: StaticString = #filePath, line: UInt = #line) {
         XCTAssertTrue(element.waitForExistence(timeout: 10), "\(element)", file: file, line: line)
         let window = app.windows.firstMatch.frame
-        for _ in 0..<12 {
-            let foot = app.keyboards.firstMatch.exists ? app.keyboards.firstMatch.frame.minY - 120 : window.maxY - 200
+        for _ in 0..<20 {
+            // The thread ends where the composer starts, wherever a keyboard
+            // has put it.
+            let foot = app.descendants(matching: .any)["conversation-field"].frame.minY - 40
+            let top = window.minY + 200
             let y = element.frame.midY
             if y > window.minY + 160, y < foot { return }
+            // Half of what is left of the thread at a time, held at the end,
+            // so that no fling carries the element past: with a keyboard up
+            // there is little.
             let up = y >= foot
-            let from = app.coordinate(withNormalizedOffset: CGVector(dx: 0.02, dy: up ? 0.45 : 0.25))
-            let to = app.coordinate(withNormalizedOffset: CGVector(dx: 0.02, dy: up ? 0.25 : 0.45))
-            from.press(forDuration: 0.05, thenDragTo: to)
+            // Stay inside the scroll view: a drag at the screen edge can be
+            // claimed by the system without moving the thread.
+            let from = app.coordinate(withNormalizedOffset: .zero)
+                .withOffset(CGVector(dx: window.width * 0.5, dy: up ? foot : top))
+            let to = from.withOffset(CGVector(dx: 0, dy: (up ? top - foot : foot - top) / 2))
+            from.press(forDuration: 0.05, thenDragTo: to, withVelocity: .default, thenHoldForDuration: 0.2)
         }
         XCTFail("\(element) never came into view", file: file, line: line)
     }
@@ -113,6 +124,26 @@ final class InlineAskScreenTests: XCTestCase {
         XCTAssertTrue(app.staticTexts["answered: Land it today"].waitForExistence(timeout: 10))
         let waitingCard = app.buttons.matching(NSPredicate(format: "label CONTAINS 'Land the departures cache'")).firstMatch
         XCTAssertFalse(waitingCard.exists)
+    }
+
+    /// A card with no options is answered in words: its button waits for
+    /// them, and what is typed on the card is what the yard gets.
+    @MainActor
+    func testACardAnsweredInWordsSendsWhatWasTypedOnIt() {
+        let app = demoChat(manyAsks: true)
+        let words = app.descendants(matching: .any)["inline-ask-words-yd-n3-104"]
+        let answer = app.buttons["inline-ask-pick-yd-n3-104"]
+        bring(words, in: app)
+        XCTAssertFalse(answer.isEnabled, "nothing to send yet")
+        words.tap()
+        words.typeText("Harbour road")
+        bring(answer, in: app)
+        XCTAssertTrue(answer.isEnabled)
+        keep("words-card")
+        answer.tap()
+        let done = app.staticTexts["inline-ask-done-yd-n3-104"]
+        XCTAssertTrue(done.waitForExistence(timeout: 10))
+        XCTAssertEqual(done.label, "answered: Harbour road")
     }
 
     @MainActor

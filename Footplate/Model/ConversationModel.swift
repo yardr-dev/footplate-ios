@@ -339,6 +339,18 @@ struct ConversationState: Equatable, Sendable {
     var asks: [LetterAsk] { letters.flatMap(\.asks) + put.map(\.ask) }
 }
 
+/// The composer's half of a conversation's state: what typing, a picked
+/// picture and dictation write. Apart from the letters and cards
+/// (`thread`), so that a keystroke redraws neither (footplate-ios-v8xe).
+struct ComposerShown: Equatable, Sendable {
+    var draft: String = ""
+    var sending: Bool = false
+    var attached: [Attached] = []
+    var attaching: Int = 0
+    var error: String? = nil
+    var dictation: DictationShown = DictationShown()
+}
+
 /// Where a conversation's cards stand, each once.
 private struct Placement {
     /// By the seq of the letter that names them first.
@@ -569,8 +581,12 @@ final class ConversationModel {
     /// `run.files`.
     private var shownText: (key: InlineAskKey, index: Int)? = nil
     private let answers: CardAnswers
-    /// The times of the letters and cards as they were read, by the yard's
-    /// words for them: a placement compares every letter's.
+    /// What each letter's words name, by its seq, with the words it was read
+    /// from: reading them parses the letter, and each placement and each
+    /// drawing of the thread reads them all (footplate-ios-v8xe).
+    @ObservationIgnored private var namedRefs: [Int64: (words: String, refs: [AskRef])] = [:]
+    /// Timestamps read for the current conversation. A yard can name as many
+    /// unique timestamps as it sends, so the cache leaves with its letters.
     @ObservationIgnored private var instants: [String: Date?] = [:]
     /// Open asks last seen in this conversation, so an ask leaving
     /// the open list triggers a whole queue read for its decided state.
@@ -611,7 +627,84 @@ final class ConversationModel {
         }
     }
 
+    /// The conversation whole: `thread`, with the composer's fields and what
+    /// is typed on the cards. The screen reads these apart.
     var state: ConversationState {
+        var state = thread
+        let composing = composing
+        state.draft = composing.draft
+        state.sending = composing.sending
+        state.attached = composing.attached
+        state.attaching = composing.attaching
+        state.error = composing.error
+        state.dictation = composing.dictation
+        for letter in state.letters.indices {
+            state.letters[letter].asks = state.letters[letter].asks.map(withTyped)
+        }
+        for index in state.put.indices { state.put[index].ask = withTyped(state.put[index].ask) }
+        return state
+    }
+
+    /// The card with what the person has typed on it.
+    private func withTyped(_ ask: LetterAsk) -> LetterAsk {
+        guard case .card(let bead, let number, var card) = ask else { return ask }
+        card.words = wordsShown(bead: bead, ask: number)
+        card.typed = typedShown(bead: bead, ask: number)
+        return .card(bead: bead, ask: number, state: card)
+    }
+
+    /// The words that go with a card's answer, as typed on it, and the ask's
+    /// number typed back. A card's own view asks for these two, not `thread`,
+    /// so that a keystroke there redraws that card alone (footplate-ios-v8xe).
+    func wordsShown(bead: String, ask askNumber: Int64) -> String {
+        inlineCards[InlineAskKey(bead: bead, ask: askNumber)]?.words ?? ""
+    }
+
+    func typedShown(bead: String, ask askNumber: Int64) -> String {
+        inlineCards[InlineAskKey(bead: bead, ask: askNumber)]?.typed ?? ""
+    }
+
+    /// The composer's half of `state`.
+    var composing: ComposerShown {
+        guard let with = openedWith, let yard = openedYard else { return ComposerShown() }
+        if with == yardRow { return ComposerShown(draft: draftText, error: sendError) }
+        return ComposerShown(
+            draft: draftText,
+            sending: sending.contains(ConversationKey(yard: yard, with: with)),
+            attached: picks.compactMap(\.picture),
+            attaching: picks.filter { $0.picture == nil }.count,
+            error: sendError,
+            dictation: dictationShown
+        )
+    }
+
+    /// The chip's bead shown as a sheet over the conversation. The screen's
+    /// sheets ask for this and the two after it, not for `thread`, which
+    /// draws every letter and card.
+    var sheetShown: BeadRoute? {
+        openedWith == nil || openedYard == nil ? nil : sheetBead
+    }
+
+    /// The run card's file opened whole over the conversation.
+    var textShown: PackText? {
+        guard let with = openedWith, let yard = openedYard, with != yardRow else { return nil }
+        return openedText(yard: yard, board: mailroom.boards[yard])
+    }
+
+    /// The QR of a pairing that a card approved here opened.
+    var pairingShown: InlinePairing? {
+        guard let with = openedWith, openedYard != nil, with != yardRow else { return nil }
+        return inlineCards.lazy.compactMap { key, card in
+            self.answers.pairingScreen(card).map { InlinePairing(key: key, screen: $0) }
+        }.first
+    }
+
+    /// The letters, the cards and what stands over them: `state` with the
+    /// composer's fields at rest and no card's typed words, which is what the
+    /// screen draws the conversation from. It reads nothing that typing, here
+    /// or on a card, picking a picture or dictating writes, so those redraw
+    /// none of it (footplate-ios-v8xe).
+    var thread: ConversationState {
         guard let with = openedWith, let yard = openedYard else { return ConversationState() }
         let board = mailroom.boards[yard]
         let now = now()
@@ -620,13 +713,11 @@ final class ConversationModel {
             return ConversationState(
                 title: yardRow,
                 letters: (board?.notices ?? []).sorted { $0.seq < $1.seq }.map {
-                    Shown(seq: $0.seq, mine: false, text: $0.text, time: stamp($0.at, now: now, zone: zone))
+                    Shown(seq: $0.seq, mine: false, text: $0.text, time: stamp(instant($0.at), now: now, zone: zone))
                 },
                 knownBeads: knownBeads(board: board, yard: yard, looked: looked),
                 writable: false,
-                draft: draftText,
-                error: sendError,
-                sheet: sheetBead
+                sheet: sheetShown
             )
         }
         let stateWord = board?.stateOf(with)
@@ -644,7 +735,7 @@ final class ConversationModel {
                 seq: letter.seq,
                 mine: board.map { letter.from == $0.me } ?? false,
                 text: letter.text,
-                time: stamp(letter.at, now: now, zone: zone),
+                time: stamp(instant(letter.at), now: now, zone: zone),
                 files: others.map { ShownFile($0, state: fileStates[$0.hash]) },
                 images: images.map { file in
                     switch fetched[file.hash] {
@@ -679,18 +770,10 @@ final class ConversationModel {
             more: pageMore,
             reading: reading,
             knownBeads: knownBeads(board: board, yard: yard, looked: looked),
-            draft: draftText,
-            sending: sending.contains(ConversationKey(yard: yard, with: with)),
-            attached: picks.compactMap(\.picture),
-            attaching: picks.filter { $0.picture == nil }.count,
-            error: sendError,
             full: fullImage,
-            sheet: sheetBead,
-            text: openedText(yard: yard, board: board),
-            pairing: inlineCards.lazy.compactMap { key, card in
-                self.answers.pairingScreen(card).map { InlinePairing(key: key, screen: $0) }
-            }.first,
-            dictation: dictationShown
+            sheet: sheetShown,
+            text: textShown,
+            pairing: pairingShown
         )
     }
 
@@ -743,6 +826,8 @@ final class ConversationModel {
             pageLetters = []
             pageMore = false
             pageRead = false
+            namedRefs.removeAll(keepingCapacity: false)
+            instants.removeAll(keepingCapacity: false)
             draftRevision &+= 1
             draftText = ""
             sendError = nil
@@ -1016,7 +1101,7 @@ final class ConversationModel {
 
     /// End on the pairing shown over the conversation.
     func endPairing() async {
-        guard let shown = state.pairing, let card = inlineCards[shown.key] else { return }
+        guard let shown = pairingShown, let card = inlineCards[shown.key] else { return }
         await answers.endPairing(card)
     }
 
@@ -1636,6 +1721,13 @@ final class ConversationModel {
         }
     }
 
+    private func refs(of letter: Letter) -> [AskRef] {
+        if let known = namedRefs[letter.seq], known.words == letter.text { return known.refs }
+        let refs = askRefs(letter.text)
+        namedRefs[letter.seq] = (letter.text, refs)
+        return refs
+    }
+
     private func instant(_ text: String) -> Date? {
         if let known = instants[text] { return known }
         let read = parseInstant(text)
@@ -1653,7 +1745,7 @@ final class ConversationModel {
         var placed = Placement()
         var seen: Set<InlineAskKey> = []
         for letter in letters {
-            for ref in askRefs(letter.text) {
+            for ref in refs(of: letter) {
                 placed.refs += 1
                 guard let ask = namedAsk(ref, in: board) else {
                     placed.unresolved = true
@@ -1728,8 +1820,6 @@ final class ConversationModel {
                 board: board,
                 chosen: card?.chosen ?? 0,
                 ticked: card?.ticked,
-                words: card?.words ?? "",
-                typed: card?.typed ?? "",
                 unlocking: card?.unlocking,
                 sending: card?.sending == true || settling.contains(key),
                 refused: card?.refused ?? false,

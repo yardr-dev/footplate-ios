@@ -46,8 +46,13 @@ struct DemoYard: Sendable {
     private var providerSteps: [String: ProviderStepResult] = [:]
 
     /// The yard as it stands when the person opens it: the times of its
-    /// mail, notices and cards run back from `now`.
-    init(now: @escaping @Sendable () -> Date = { Date() }) {
+    /// mail, notices and cards run back from `now`. `demoAsks` is the extra
+    /// cards a test or a measure has (`DEMO_ASKS`): `1` or `many`; a
+    /// person's demo has none.
+    init(
+        now: @escaping @Sendable () -> Date = { Date() },
+        demoAsks: String = ProcessInfo.processInfo.environment["DEMO_ASKS"] ?? ""
+    ) {
         clock = now
         let start = now()
         let minute: TimeInterval = 60
@@ -308,7 +313,7 @@ struct DemoYard: Sendable {
         blobs[boardRef.hash] = boardPicture
         refs[boardRef.hash] = boardRef
         blobs[timetableRef.hash] = timetable
-        if ProcessInfo.processInfo.environment["DEMO_ASKS"] == "1" {
+        if demoAsks == "1" {
             for (id, title, ask) in Self.testAsks(since: ago) {
                 beads[id] = Bead(id: id, title: title, stage: "decide", asks: [ask])
                 open.append(OpenAsk(
@@ -318,11 +323,118 @@ struct DemoYard: Sendable {
                 ))
             }
         }
+        if demoAsks == "many" {
+            addManyAsks(history: history.count)
+        }
+    }
+
+    /// The thread with the yardmaster full of cards (`DEMO_ASKS=many`), for
+    /// measuring how it opens, scrolls and takes typing against the plain one
+    /// (footplate-ios-v8xe). No letter is added: 30 older letters of the
+    /// thread name an ask each, newest pages first (ten of them open, three
+    /// asks to a bead over ten beads), and 100 decided asks no letter names stand
+    /// between the letters at the times they were asked. Every bead a letter's
+    /// ask is on is held; the unnamed ones are drawn from the queue's row alone.
+    private mutating func addManyAsks(history: Int) {
+        // A letter's place in `letters` is its seq less one.
+        func asked(_ seq: Int, after seconds: TimeInterval) -> String {
+            stamped(parseInstant(letters[seq - 1].at)!.addingTimeInterval(seconds))
+        }
+        let yardmaster = Self.coordinator
+        var openNamed: [OpenAsk] = []
+        var decidedNamed: [DecidedAsk] = []
+        var held: [String: [BeadAsk]] = [:]
+        for index in 0..<30 {
+            let seq = history - 1 - 3 * index
+            let number = Int64(101 + index)
+            let id = "yd-n\(index % 10)"
+            let kind = index == 3 ? 4 : index % 4
+            let ask = Self.manyAsk(number, kind: kind, since: asked(seq, after: -60))
+            letters[seq - 1].text += " See ask \(number)."
+            if index % 3 == 0 {
+                held[id, default: []].append(ask)
+                openNamed.append(OpenAsk(
+                    bead: id, beadTitle: "Siding work \(index % 10)", ask: number, question: ask.question,
+                    asker: yardmaster, since: ask.since, run: ask.run, weight: ask.weight, follows: ask.follows,
+                    several: ask.several, recommended: ask.recommended, options: ask.options
+                ))
+            } else {
+                var answered = ask
+                answered.state = "answered"
+                answered.option = 1
+                held[id, default: []].append(answered)
+                decidedNamed.append(DecidedAsk(
+                    bead: id, beadTitle: "Siding work \(index % 10)", ask: number, question: ask.question,
+                    asker: yardmaster, since: ask.since, state: "answered", option: 1, optionLabel: "Today",
+                    by: Self.user
+                ))
+            }
+        }
+        for (id, beadAsks) in held {
+            beads[id] = Bead(id: id, title: "Siding work \(id.dropFirst(4))", stage: "decide", asks: beadAsks)
+        }
+        var unnamed: [DecidedAsk] = []
+        for index in 0..<100 {
+            // Spread over the whole thread, newest first: each half an hour
+            // after a letter, down to the sixth.
+            let seq: Int = history - index * (history - 3) / 100
+            unnamed.append(DecidedAsk(
+                bead: "yd-d\(index % 20)", beadTitle: "Old siding \(index % 20)", ask: Int64(201 + index),
+                question: "Run the night service over the old bridge this week?", asker: yardmaster,
+                since: asked(seq, after: 1800), state: "answered", option: 1, optionLabel: "Yes, this week",
+                by: Self.user
+            ))
+        }
+        open = (open + openNamed).sorted { $0.since < $1.since }
+        decided = (decided + decidedNamed + unnamed).sorted { $0.since > $1.since }
+    }
+
+    /// One of the named asks: a question with three options, one that takes
+    /// several, a run card, a weighty one and a words-only answer.
+    private static func manyAsk(_ number: Int64, kind: Int, since: String) -> BeadAsk {
+        var ask = BeadAsk(
+            ask: number, to: user, asker: coordinator, since: since,
+            question: "Land the siding work today, or after Friday's release?",
+            context: [
+                "The work passed **review** and its tests on `main`.",
+                "The bead behind it on the line waits for it to land.",
+            ],
+            state: "open"
+        )
+        ask.options = [
+            AskOption(label: "Today", consequence: "it reaches main tonight"),
+            AskOption(label: "After Friday", consequence: "it waits in the yard until the release is out"),
+            AskOption(label: "You decide", consequence: "leave it to yardmaster"),
+        ]
+        ask.recommend = 1
+        ask.why = "review found nothing to change"
+        switch kind {
+        case 1:
+            ask.several = true
+            ask.recommended = [1]
+        case 2:
+            ask.options = []
+            ask.recommend = 0
+            ask.why = ""
+            ask.run = Run(
+                argv: ["depot", "tidy", "--merged"], command: "yardr depot tidy --merged",
+                description: "Remove the worktrees of merged beads", files: [RunFile(name: "tidy.yaml", text: "keep: 2\n")]
+            )
+        case 3:
+            ask.weight = [AskWeight(kind: "trust", line: "lets another yard in")]
+        case 4:
+            ask.options = []
+            ask.recommend = 0
+            ask.why = ""
+        default:
+            break
+        }
+        return ask
     }
 
     /// Asks a UI test has the demo hold beside its one (`DEMO_ASKS`): a run, a
-    /// weighty question, and the four kinds a conversation leaves to Decide. A
-    /// person's demo has none of them.
+    /// weighty question and the four kinds a conversation leaves to Decide.
+    /// A person's demo has none of them.
     private static func testAsks(since ago: (TimeInterval) -> String) -> [(String, String, BeadAsk)] {
         func ask(_ number: Int64, _ minutes: Double, _ question: String, _ change: (inout BeadAsk) -> Void) -> BeadAsk {
             var ask = BeadAsk(

@@ -725,8 +725,10 @@ struct InlineAskCard: View {
     var choose: (Int64) -> Void
     var pick: () -> Void
     var approve: () -> Void
-    var words: (String) -> Void
-    var typed: (String) -> Void
+    /// What is typed on the card, read here and not in `state`, so that a
+    /// keystroke redraws this card alone.
+    @Binding var words: String
+    @Binding var typed: String
     var openPicture: (String) -> Void
     var saveFile: (String) -> Void
     var openText: (Int) -> Void
@@ -850,7 +852,7 @@ struct InlineAskCard: View {
         if picking {
             AskField(
                 label: wordsOnly ? "Your answer" : "Words to go with it",
-                text: Binding(get: { state.words }, set: { words($0) })
+                text: $words
             )
             .disabled(busy)
             .accessibilityIdentifier("inline-ask-words-\(key)")
@@ -858,7 +860,7 @@ struct InlineAskCard: View {
         if state.typeBack, picking || state.approvable {
             AskField(
                 label: "No screen lock: type \(state.ask) back to \(state.approvable ? "approve" : "pick")",
-                text: Binding(get: { state.typed }, set: { typed($0) }), mono: true
+                text: $typed, mono: true
             )
             .disabled(busy)
             .accessibilityIdentifier("inline-ask-typeback-\(key)")
@@ -871,7 +873,7 @@ struct InlineAskCard: View {
         }
         if picking {
             let ready = wordsOnly
-                ? !state.words.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+                ? !words.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
                 : (state.several ? !state.ticked.isEmpty : state.chosen != 0)
             Button(askPickTitle(state, wordsOnly: wordsOnly)) {
                 pick()

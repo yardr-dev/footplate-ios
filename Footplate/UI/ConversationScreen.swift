@@ -115,10 +115,6 @@ struct ConversationScreen: View {
     @Environment(\.scenePhase) private var scenePhase
     @Environment(\.pageLinks) private var pageLinks
 
-    private var canPhoto: Bool {
-        UIImagePickerController.isSourceTypeAvailable(.camera)
-    }
-
     /// Links in a letter: a chip opens its bead whole, a kept page's address
     /// opens the page, and any other web address opens as before.
     private var letterLinks: OpenURLAction {
@@ -126,7 +122,10 @@ struct ConversationScreen: View {
     }
 
     var body: some View {
-        let state = model.state
+        // The thread alone: what typing writes is read by the composer, a
+        // view of its own, so that a keystroke redraws no letter and no card
+        // (footplate-ios-v8xe).
+        let state = model.thread
         // One save goes at a time: while one fetches, every Save waits.
         let saving = state.letters.contains { letter in
             letter.files.contains { $0.state == .fetching }
@@ -208,33 +207,10 @@ struct ConversationScreen: View {
                         }
                     }
                 }
-                if let error = state.error {
-                    Text(error)
-                        .themeType(.meta)
-                        .foregroundStyle(ThemeColor.textError.color)
-                        .frame(maxWidth: .infinity, alignment: .leading)
-                        .padding(.horizontal, 20)
-                        .padding(.vertical, 4)
-                }
-                if state.writable {
-                    Divider().overlay(ThemeColor.borderSubtle.color)
-                    // While picked pictures are prepared, the word for them; the
-                    // pictures themselves stand inside the composer's box.
-                    if let preparing = attachingWords(state.attaching) {
-                        Text(preparing)
-                            .themeType(.meta)
-                            .foregroundStyle(ThemeColor.textSecondary.color)
-                            .frame(maxWidth: .infinity, alignment: .leading)
-                            .padding(.horizontal, 20)
-                            .padding(.vertical, 4)
-                    }
-                    // What is heard and where it goes, at the first tap; or
-                    // the consent that is refused, with its way to Settings.
-                    if let line = state.dictation.line {
-                        dictationLineView(line, settings: state.dictation.settings)
-                    }
-                    composer(state)
-                }
+                ConversationComposer(
+                    model: model, yard: yard, with: with, writable: state.writable,
+                    field: $field, showGallery: $showGallery, showCamera: $showCamera, cameraVisit: $cameraVisit
+                )
             }
             // The picture opened full, over the conversation: a
             // tap shuts it, as the back control does.
@@ -247,13 +223,13 @@ struct ConversationScreen: View {
             Color.clear
                 .frame(width: 0, height: 0)
                 .accessibilityHidden(true)
-                .sheet(item: Binding(get: { model.state.text }, set: { if $0 == nil { model.closeText() } })) { text in
+                .sheet(item: Binding(get: { model.textShown }, set: { if $0 == nil { model.closeText() } })) { text in
                     PackTextScreen(text: text)
                 }
             Color.clear
                 .frame(width: 0, height: 0)
                 .accessibilityHidden(true)
-                .sheet(item: Binding(get: { model.state.pairing }, set: { if $0 == nil { model.closePairing() } })) { pairing in
+                .sheet(item: Binding(get: { model.pairingShown }, set: { if $0 == nil { model.closePairing() } })) { pairing in
                     pairingSheet(pairing.screen)
                 }
         }
@@ -421,7 +397,220 @@ struct ConversationScreen: View {
 
     /// The chip's bead as a sheet, shut on a swipe down.
     private var sheetBinding: Binding<BeadRoute?> {
-        Binding(get: { model.state.sheet }, set: { if $0 == nil { model.closeBeadSheet() } })
+        Binding(get: { model.sheetShown }, set: { if $0 == nil { model.closeBeadSheet() } })
+    }
+
+    /// The person's own letter is a bubble on the right, kept 60 points
+    /// from the left; any other (the crew's, the yard's notices) is
+    /// drawn the width of the conversation on no surface.
+    private func letterBubble(_ letter: Shown, beads: Set<String>, saving: Bool) -> some View {
+        let bubble = RoundedRectangle(cornerRadius: 8)
+        return VStack(alignment: letter.mine ? .trailing : .leading, spacing: letter.mine ? 2 : 6) {
+            VStack(alignment: .leading, spacing: 4) {
+                if let copy = copyableMessage(letter) {
+                    // Equatable, so a letter whose words and beads are
+                    // unchanged is not read into blocks again when
+                    // another letter arrives or a card moves
+                    // (footplate-ios-g0jx).
+                    MessageText(text: letter.text, beads: beads)
+                        .equatable()
+                        .environment(\.openURL, letterLinks)
+                        .contextMenu {
+                            Button("Copy message") {
+                                UIPasteboard.general.string = copy
+                            }
+                        }
+                }
+                // By place, not by hash: a letter may carry one file twice.
+                ForEach(placedImages(letter)) { placed in
+                    pictureRow(placed.image, textAbove: !letter.text.isEmpty)
+                }
+                // By place, not by hash: a letter may carry one file twice.
+                ForEach(Array(letter.files.enumerated()), id: \.offset) { _, file in
+                    fileRow(file, saving: saving)
+                }
+                ForEach(letter.asks) { ask in
+                    askView(ask, beads: beads, saving: saving, inBubble: letter.mine)
+                }
+            }
+            .frame(maxWidth: letter.mine ? nil : .infinity, alignment: .leading)
+            .padding(.horizontal, letter.mine ? 12 : 0)
+            .padding(.vertical, letter.mine ? 8 : 0)
+            .background(letter.mine ? ThemeColor.surfaceRaised.color : Color.clear, in: bubble)
+            .overlay { if letter.mine { bubble.strokeBorder(ThemeColor.borderSubtle.color, lineWidth: 1) } }
+            if !letter.time.isEmpty {
+                Text(letter.time)
+                    .themeType(.meta)
+                    .foregroundStyle(ThemeColor.textSecondary.color)
+                    .padding(.horizontal, letter.mine ? 12 : 0)
+            }
+        }
+        .padding(.leading, letter.mine ? 60 : 0)
+        .frame(maxWidth: .infinity, alignment: letter.mine ? .trailing : .leading)
+    }
+
+    /// One card of the conversation: Decide's, or a preview with Open card.
+    @ViewBuilder
+    private func askView(_ ask: LetterAsk, beads: Set<String>, saving: Bool, inBubble: Bool) -> some View {
+        switch ask {
+        case .preview(let preview):
+            AskPreviewView(ask: preview, openAsk: openAsk)
+        case .card(let bead, let number, let card):
+            InlineAskCard(
+                bead: bead,
+                state: card,
+                saving: saving,
+                beads: beads,
+                inBubble: inBubble,
+                choose: { model.chooseInline(bead: bead, ask: number, option: $0) },
+                pick: { Task { await model.pickInline(bead: bead, ask: number) } },
+                approve: { Task { await model.approveInline(bead: bead, ask: number) } },
+                words: Binding(
+                    get: { model.wordsShown(bead: bead, ask: number) },
+                    set: { model.wordsInline(bead: bead, ask: number, $0) }
+                ),
+                typed: Binding(
+                    get: { model.typedShown(bead: bead, ask: number) },
+                    set: { model.typedInline(bead: bead, ask: number, $0) }
+                ),
+                openPicture: { model.openPicture($0) },
+                saveFile: { save($0) },
+                openText: { model.openText(bead: bead, ask: number, index: $0) },
+                openInDecide: { openAsk(bead, number) },
+                openBead: openBead
+            )
+        }
+    }
+
+    /// One file of a letter that is no image: what it is and its size, and a
+    /// Save, which fetches it from the yard and offers it to the Files
+    /// dialog. While it is fetched the Save gives way to its progress and no
+    /// other Save goes; where it failed, the reason stands under the row in
+    /// the error colour and a tap tries again. A row whose hash names no
+    /// file has no Save. The name is the sender's, so an invisible character
+    /// in it shows as its mark, as a card's file does.
+    private func fileRow(_ file: ShownFile, saving: Bool) -> some View {
+        VStack(alignment: .leading, spacing: 0) {
+            HStack(spacing: 12) {
+                markedText(markedSpans(of: file.words), base: .textPrimary)
+                    .themeType(.meta)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .accessibilityIdentifier("file-row-\(file.hash)")
+                if file.state == .fetching {
+                    HStack(spacing: 8) {
+                        ProgressView()
+                        Text("Fetching…")
+                            .themeType(.meta)
+                            .foregroundStyle(ThemeColor.textSecondary.color)
+                    }
+                    .frame(minHeight: 48)
+                } else if file.savable {
+                    Button("Save") { save(file.hash) }
+                        .buttonStyle(SaveButtonStyle())
+                        .disabled(saving)
+                        .accessibilityLabel("Save \(file.name.isEmpty ? "file" : file.name)")
+                        .accessibilityIdentifier("file-save-\(file.hash)")
+                }
+            }
+            if case .failed(let why) = file.state {
+                Text(why)
+                    .themeType(.meta)
+                    .foregroundStyle(ThemeColor.textError.color)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .accessibilityIdentifier("file-error-\(file.hash)")
+            }
+        }
+    }
+
+    /// One image of a letter under its text, at no more than its
+    /// natural size: a small picture stands small, and a large one
+    /// shrinks aspect-fit into the 320-point ceiling; a tap opens
+    /// it full. A placeholder box while asked for, and with the
+    /// file's name where missed.
+    private func pictureRow(_ image: ShownImage, textAbove: Bool) -> some View {
+        let decoded = image.bytes.flatMap { UIImage(data: $0) }
+        return Group {
+            if let decoded {
+                Image(uiImage: decoded)
+                    .resizable()
+                    .aspectRatio(contentMode: .fit)
+                    .frame(maxWidth: decoded.size.width, maxHeight: min(decoded.size.height, 320))
+                    .clipShape(RoundedRectangle(cornerRadius: 8))
+                    .onTapGesture { model.openPicture(image.hash) }
+                    .accessibilityLabel(image.name.isEmpty ? "Picture" : image.name)
+            } else {
+                RoundedRectangle(cornerRadius: 8)
+                    .fill(ThemeColor.surfaceSunken.color)
+                    .frame(maxWidth: .infinity)
+                    .frame(height: 160)
+                    .overlay {
+                        // Asked and answered with nothing (or with
+                        // bytes no picture): the file's name. While
+                        // asked for, the box alone.
+                        if image.missed || image.bytes != nil {
+                            Text(image.name.isEmpty ? "Picture" : image.name)
+                                .themeType(.meta)
+                                .foregroundStyle(ThemeColor.textSecondary.color)
+                                .padding(.horizontal, 12)
+                        }
+                    }
+            }
+        }
+        .padding(.top, textAbove ? 8 : 0)
+    }
+}
+
+/// What stands under the letters: why a page or a letter did not go, what
+/// dictation says, and the composer. A view of its own, reading the model's
+/// `composing`, so that a keystroke draws this again and neither a letter nor
+/// a card (footplate-ios-v8xe).
+private struct ConversationComposer: View {
+    var model: ConversationModel
+    var yard: String
+    var with: String
+    /// False on the yard's notices, which have no field.
+    var writable: Bool
+    /// The field's words and what its plus opens, the screen's own.
+    @Binding var field: String
+    @Binding var showGallery: Bool
+    @Binding var showCamera: Bool
+    @Binding var cameraVisit: Int?
+
+    private var canPhoto: Bool {
+        UIImagePickerController.isSourceTypeAvailable(.camera)
+    }
+
+    var body: some View {
+        let state = model.composing
+        VStack(spacing: 0) {
+            if let error = state.error {
+                Text(error)
+                    .themeType(.meta)
+                    .foregroundStyle(ThemeColor.textError.color)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .padding(.horizontal, 20)
+                    .padding(.vertical, 4)
+            }
+            if writable {
+                Divider().overlay(ThemeColor.borderSubtle.color)
+                // While picked pictures are prepared, the word for them; the
+                // pictures themselves stand inside the composer's box.
+                if let preparing = attachingWords(state.attaching) {
+                    Text(preparing)
+                        .themeType(.meta)
+                        .foregroundStyle(ThemeColor.textSecondary.color)
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                        .padding(.horizontal, 20)
+                        .padding(.vertical, 4)
+                }
+                // What is heard and where it goes, at the first tap; or
+                // the consent that is refused, with its way to Settings.
+                if let line = state.dictation.line {
+                    dictationLineView(line, settings: state.dictation.settings)
+                }
+                composer(state)
+            }
+        }
     }
 
     /// The composer (footplate-ios-xb4g, as Android's since
@@ -434,7 +623,7 @@ struct ConversationScreen: View {
     /// surface and hairline. The arrow is dim by the rule the Send button it
     /// replaces was disabled by, and stays lit while a recording stands, as
     /// Android's does: a send ends the recording and sends what it heard.
-    private func composer(_ state: ConversationState) -> some View {
+    private func composer(_ state: ComposerShown) -> some View {
         let nothingToSend = (field.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty && state.attached.isEmpty && state.dictation.recording == nil) || state.sending || state.attaching > 0
         let box = RoundedRectangle(cornerRadius: 8)
         return VStack(alignment: .leading, spacing: 0) {
@@ -643,159 +832,6 @@ struct ConversationScreen: View {
             .accessibilityLabel("Remove \(attached.name)")
         }
         .frame(width: 64, height: 64)
-    }
-
-    /// The person's own letter is a bubble on the right, kept 60 points
-    /// from the left; any other (the crew's, the yard's notices) is
-    /// drawn the width of the conversation on no surface.
-    private func letterBubble(_ letter: Shown, beads: Set<String>, saving: Bool) -> some View {
-        let bubble = RoundedRectangle(cornerRadius: 8)
-        return VStack(alignment: letter.mine ? .trailing : .leading, spacing: letter.mine ? 2 : 6) {
-            VStack(alignment: .leading, spacing: 4) {
-                if let copy = copyableMessage(letter) {
-                    // Equatable, so a letter whose words and beads are
-                    // unchanged is not read into blocks again when
-                    // another letter arrives or the draft moves
-                    // (footplate-ios-g0jx).
-                    MessageText(text: letter.text, beads: beads)
-                        .equatable()
-                        .environment(\.openURL, letterLinks)
-                        .contextMenu {
-                            Button("Copy message") {
-                                UIPasteboard.general.string = copy
-                            }
-                        }
-                }
-                // By place, not by hash: a letter may carry one file twice.
-                ForEach(placedImages(letter)) { placed in
-                    pictureRow(placed.image, textAbove: !letter.text.isEmpty)
-                }
-                // By place, not by hash: a letter may carry one file twice.
-                ForEach(Array(letter.files.enumerated()), id: \.offset) { _, file in
-                    fileRow(file, saving: saving)
-                }
-                ForEach(letter.asks) { ask in
-                    askView(ask, beads: beads, saving: saving, inBubble: letter.mine)
-                }
-            }
-            .frame(maxWidth: letter.mine ? nil : .infinity, alignment: .leading)
-            .padding(.horizontal, letter.mine ? 12 : 0)
-            .padding(.vertical, letter.mine ? 8 : 0)
-            .background(letter.mine ? ThemeColor.surfaceRaised.color : Color.clear, in: bubble)
-            .overlay { if letter.mine { bubble.strokeBorder(ThemeColor.borderSubtle.color, lineWidth: 1) } }
-            if !letter.time.isEmpty {
-                Text(letter.time)
-                    .themeType(.meta)
-                    .foregroundStyle(ThemeColor.textSecondary.color)
-                    .padding(.horizontal, letter.mine ? 12 : 0)
-            }
-        }
-        .padding(.leading, letter.mine ? 60 : 0)
-        .frame(maxWidth: .infinity, alignment: letter.mine ? .trailing : .leading)
-    }
-
-    /// One card of the conversation: Decide's, or a preview with Open card.
-    @ViewBuilder
-    private func askView(_ ask: LetterAsk, beads: Set<String>, saving: Bool, inBubble: Bool) -> some View {
-        switch ask {
-        case .preview(let preview):
-            AskPreviewView(ask: preview, openAsk: openAsk)
-        case .card(let bead, let number, let card):
-            InlineAskCard(
-                bead: bead,
-                state: card,
-                saving: saving,
-                beads: beads,
-                inBubble: inBubble,
-                choose: { model.chooseInline(bead: bead, ask: number, option: $0) },
-                pick: { Task { await model.pickInline(bead: bead, ask: number) } },
-                approve: { Task { await model.approveInline(bead: bead, ask: number) } },
-                words: { model.wordsInline(bead: bead, ask: number, $0) },
-                typed: { model.typedInline(bead: bead, ask: number, $0) },
-                openPicture: { model.openPicture($0) },
-                saveFile: { save($0) },
-                openText: { model.openText(bead: bead, ask: number, index: $0) },
-                openInDecide: { openAsk(bead, number) },
-                openBead: openBead
-            )
-        }
-    }
-
-    /// One file of a letter that is no image: what it is and its size, and a
-    /// Save, which fetches it from the yard and offers it to the Files
-    /// dialog. While it is fetched the Save gives way to its progress and no
-    /// other Save goes; where it failed, the reason stands under the row in
-    /// the error colour and a tap tries again. A row whose hash names no
-    /// file has no Save. The name is the sender's, so an invisible character
-    /// in it shows as its mark, as a card's file does.
-    private func fileRow(_ file: ShownFile, saving: Bool) -> some View {
-        VStack(alignment: .leading, spacing: 0) {
-            HStack(spacing: 12) {
-                markedText(markedSpans(of: file.words), base: .textPrimary)
-                    .themeType(.meta)
-                    .frame(maxWidth: .infinity, alignment: .leading)
-                    .accessibilityIdentifier("file-row-\(file.hash)")
-                if file.state == .fetching {
-                    HStack(spacing: 8) {
-                        ProgressView()
-                        Text("Fetching…")
-                            .themeType(.meta)
-                            .foregroundStyle(ThemeColor.textSecondary.color)
-                    }
-                    .frame(minHeight: 48)
-                } else if file.savable {
-                    Button("Save") { save(file.hash) }
-                        .buttonStyle(SaveButtonStyle())
-                        .disabled(saving)
-                        .accessibilityLabel("Save \(file.name.isEmpty ? "file" : file.name)")
-                        .accessibilityIdentifier("file-save-\(file.hash)")
-                }
-            }
-            if case .failed(let why) = file.state {
-                Text(why)
-                    .themeType(.meta)
-                    .foregroundStyle(ThemeColor.textError.color)
-                    .frame(maxWidth: .infinity, alignment: .leading)
-                    .accessibilityIdentifier("file-error-\(file.hash)")
-            }
-        }
-    }
-
-    /// One image of a letter under its text, at no more than its
-    /// natural size: a small picture stands small, and a large one
-    /// shrinks aspect-fit into the 320-point ceiling; a tap opens
-    /// it full. A placeholder box while asked for, and with the
-    /// file's name where missed.
-    private func pictureRow(_ image: ShownImage, textAbove: Bool) -> some View {
-        let decoded = image.bytes.flatMap { UIImage(data: $0) }
-        return Group {
-            if let decoded {
-                Image(uiImage: decoded)
-                    .resizable()
-                    .aspectRatio(contentMode: .fit)
-                    .frame(maxWidth: decoded.size.width, maxHeight: min(decoded.size.height, 320))
-                    .clipShape(RoundedRectangle(cornerRadius: 8))
-                    .onTapGesture { model.openPicture(image.hash) }
-                    .accessibilityLabel(image.name.isEmpty ? "Picture" : image.name)
-            } else {
-                RoundedRectangle(cornerRadius: 8)
-                    .fill(ThemeColor.surfaceSunken.color)
-                    .frame(maxWidth: .infinity)
-                    .frame(height: 160)
-                    .overlay {
-                        // Asked and answered with nothing (or with
-                        // bytes no picture): the file's name. While
-                        // asked for, the box alone.
-                        if image.missed || image.bytes != nil {
-                            Text(image.name.isEmpty ? "Picture" : image.name)
-                                .themeType(.meta)
-                                .foregroundStyle(ThemeColor.textSecondary.color)
-                                .padding(.horizontal, 12)
-                        }
-                    }
-            }
-        }
-        .padding(.top, textAbove ? 8 : 0)
     }
 }
 

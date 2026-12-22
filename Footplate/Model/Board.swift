@@ -1,4 +1,5 @@
 import Foundation
+import os
 
 // What one yard's inbox holds, as footplate's model has it, in plain
 // functions (after Android's model/Board.kt): read from the state a
@@ -524,7 +525,12 @@ func filesWords(_ files: Int) -> String? {
 /// day and the month, and the year where it is another. A time the
 /// yard wrote that cannot be read says nothing.
 func stamp(_ at: String, now: Date, zone: TimeZone) -> String {
-    guard let instant = parseInstant(at) else { return "" }
+    stamp(parseInstant(at), now: now, zone: zone)
+}
+
+/// Stamps an instant already read by a conversation's cache.
+func stamp(_ instant: Date?, now: Date, zone: TimeZone) -> String {
+    guard let instant else { return "" }
     var calendar = Calendar(identifier: .gregorian)
     calendar.timeZone = zone
     let formatter: DateFormatter
@@ -554,8 +560,9 @@ func dayClock(_ at: String, now: Date, zone: TimeZone) -> String {
 
 /// An RFC 3339 time as the yard writes it, or nil where it is none.
 func parseInstant(_ text: String) -> Date? {
-    if let date = instantWithFraction.date(from: text) { return date }
-    return instantPlain.date(from: text)
+    instantFormatterLock.withLock { _ in
+        instantWithFraction.date(from: text) ?? instantPlain.date(from: text)
+    }
 }
 
 // The formatters above stand for the app (footplate-ios-g0jx): making
@@ -566,7 +573,8 @@ func parseInstant(_ text: String) -> Date? {
 // Every caller is a screen model or the Mailroom, all on the main
 // actor, so a formatter is never inside two readings at once; the
 // zone is set per reading for the same reason, and the two ISO8601
-// formatters are `nonisolated(unsafe)` on that footing alone.
+// formatters are `nonisolated(unsafe)` and are used only under
+// `parseInstant`'s lock.
 private func stampFormatter(_ pattern: String) -> DateFormatter {
     let formatter = DateFormatter()
     formatter.locale = Locale(identifier: "en_US_POSIX")
@@ -590,3 +598,5 @@ nonisolated(unsafe) private let instantPlain: ISO8601DateFormatter = {
     formatter.formatOptions = [.withInternetDateTime]
     return formatter
 }()
+
+private let instantFormatterLock = OSAllocatedUnfairLock(initialState: ())

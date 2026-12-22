@@ -1,6 +1,8 @@
 @testable import Footplate
+import Observation
 import UIKit
 import XCTest
+import os
 
 // A long-press on a letter offers its whole text to copy, the
 // person's own and the yard's alike; a letter with no text (an
@@ -230,6 +232,8 @@ final class ConversationModelTests: XCTestCase {
         try await waitFor("the board") { [mailroom] in mailroom?.boards[""] != nil }
         model.open(yard: "", with: "yardmaster")
         try await waitFor("the first page") { [model] in model?.state.letters.count == 30 }
+        try await settle()
+        XCTAssertEqual(home.beadAsked, ["yd-links"], "an opening reads the open ask's bead")
         var loads = 0
         while model.state.more, loads < 20 {
             loads += 1
@@ -243,7 +247,122 @@ final class ConversationModelTests: XCTestCase {
         let start = ContinuousClock.now
         for _ in 0..<50 { _ = model.state.letters.count }
         let elapsed = start.duration(to: .now)
+        print("plain: fifty readings took \(elapsed)")
         XCTAssertLessThan(elapsed, .milliseconds(1500), "fifty readings of a 300 letter state took \(elapsed)")
+
+        // The thread a card-heavy demo yard holds (footplate-ios-v8xe).
+        try await openCardHeavyConversation()
+        // What one opening reads: the two ids its letters name that the
+        // queue does not, the beads of the four open asks it draws and of
+        // the six more whose decided asks its letters name, and the three
+        // open ones again once the history lands. None for the hundred
+        // decided asks no letter names.
+        XCTAssertEqual(home.beadAsked.sorted(), [
+            "yd-4k2m", "yd-7h9q", "yd-9w1x", "yd-n0", "yd-n0", "yd-n1", "yd-n2", "yd-n3", "yd-n3",
+            "yd-n4", "yd-n5", "yd-n6", "yd-n6", "yd-n7", "yd-n8",
+        ])
+        loads = 0
+        while model.state.more, loads < 20 {
+            loads += 1
+            await model.older()
+        }
+        XCTAssertEqual(model.state.letters.count, 294)
+        XCTAssertEqual(model.state.asks.count, 132)
+        _ = model.state
+        let again = ContinuousClock.now
+        for _ in 0..<50 { _ = model.state.letters.count }
+        let cards = again.duration(to: .now)
+        print("card-heavy: fifty readings took \(cards)")
+        XCTAssertLessThan(cards, .milliseconds(1500), "fifty readings of a card-heavy state took \(cards)")
+
+        // The screen draws the letters and cards from `thread`, and nothing
+        // a keystroke writes is read for it: typing redraws none of them.
+        let redrawn = OSAllocatedUnfairLock(initialState: false)
+        withObservationTracking {
+            _ = model.thread
+        } onChange: {
+            redrawn.withLock { $0 = true }
+        }
+        let asked = unlock.gateReads
+        model.draft("On my way")
+        XCTAssertFalse(redrawn.withLock { $0 }, "a keystroke changed what the letters and cards are drawn from")
+        _ = model.composing
+        XCTAssertEqual(unlock.gateReads, asked, "the composer asks the phone nothing")
+        // The phone's gate is asked once a reading, however many cards need
+        // it: it is a call to a system service on the main actor.
+        _ = model.thread
+        XCTAssertEqual(unlock.gateReads, asked + 1)
+        XCTAssertEqual(model.composing.draft, "On my way")
+        XCTAssertEqual(model.state.draft, "On my way")
+        // A pick on a card does.
+        model.chooseInline(bead: "yd-n0", ask: 101, option: 2)
+        XCTAssertTrue(redrawn.withLock { $0 })
+
+        // Typing on a card does not: its view alone reads its words and the
+        // number typed back.
+        redrawn.withLock { $0 = false }
+        withObservationTracking {
+            _ = model.thread
+        } onChange: {
+            redrawn.withLock { $0 = true }
+        }
+        let told = OSAllocatedUnfairLock(initialState: false)
+        withObservationTracking {
+            _ = model.wordsShown(bead: "yd-n0", ask: 101)
+        } onChange: {
+            told.withLock { $0 = true }
+        }
+        model.wordsInline(bead: "yd-n0", ask: 101, "Only at night")
+        model.typedInline(bead: "yd-n0", ask: 101, "10")
+        XCTAssertFalse(redrawn.withLock { $0 }, "a keystroke on a card changed what the letters and cards are drawn from")
+        XCTAssertTrue(told.withLock { $0 }, "the card's own view was not told of its words")
+        XCTAssertEqual(model.typedShown(bead: "yd-n0", ask: 101), "10")
+        XCTAssertEqual(card("yd-n0", 101)?.words, "Only at night")
+        XCTAssertEqual(card("yd-n0", 101)?.typed, "10")
+    }
+
+    /// The yardmaster's thread of the demo yard with `DEMO_ASKS=many`, opened
+    /// as a follower loads it: the open asks alone, the decided history read
+    /// once the letters name an ask the queue does not hold, and the beads of
+    /// the cards read one by one. Puts `home`, `mailroom` and `model` of its
+    /// own in the test's.
+    private func openCardHeavyConversation() async throws {
+        let now = parseInstant("2026-10-08T10:11:00Z")!
+        let yard = DemoYard(now: { now }, demoAsks: "many")
+        model.leave()
+        home = FakeFollowed()
+        mailroom = Mailroom()
+        mailroom.setFollowers(["": home])
+        model = makeModel(saves: saves)
+        home.up(Loaded(
+            me: yard.me, head: yard.head, settings: yard.settings, user: yard.user(DemoYard.user),
+            crew: yard.crew, users: yard.users, inbox: yard.inbox(limit: 0),
+            notifications: yard.notifications, asks: OpenQueue(open: yard.asks.open)
+        ))
+        home.asksAgain = yard.asks
+        var before: Int64 = 0
+        repeat {
+            let page = yard.conversation(a: DemoYard.user, b: DemoYard.coordinator, limit: conversationPage, before: before)
+            home.pages["yardmaster|\(before)"] = page
+            before = page.more ? page.letters.first?.seq ?? 0 : 0
+        } while before > 0
+        for id in Set(yard.asks.open.map(\.bead) + yard.asks.decided.map(\.bead)) {
+            home.beads[id] = yard.bead(id)
+        }
+        try await waitFor("the board") { [mailroom] in mailroom?.boards[""] != nil }
+        model.open(yard: "", with: "yardmaster")
+        try await waitFor("the first page") { [model] in model?.state.letters.count == 30 }
+        try await waitFor("the history") { [mailroom] in mailroom?.boards[""]?.decided.isEmpty == false }
+        try await settle()
+    }
+
+    /// Lets what the model has under way end: the bead reads it began.
+    private func settle() async throws {
+        var seen = -1
+        while home.beadAsked.count != seen || home.beadCompleted.count != home.beadAsked.count {
+            seen = home.beadAsked.count
+            try await Task.sleep(for: .milliseconds(100))
+        }
     }
 
     /// A chip's tap presents the bead as a sheet over the conversation
