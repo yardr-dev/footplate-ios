@@ -1,7 +1,8 @@
 #!/usr/bin/env python3
 """Exercise .yardr/test with fake xcodebuild, xcrun, flock and yardr: its failure
-diagnosis, the script tests it runs ahead of xcodebuild, its compute ticket
-wrapping, its refusal of a bare <X>_SHOTS_DIR, and its quiet-timeout fuse."""
+diagnosis, the script tests it runs ahead of xcodebuild, the appearance it sets
+on the simulator, its compute ticket wrapping, its refusal of a bare
+<X>_SHOTS_DIR, and its quiet-timeout fuse."""
 
 import os
 import shutil
@@ -25,6 +26,8 @@ from pathlib import Path
 
 Path(os.environ["TEST_ARGV_LOG"]).write_text("\n".join(sys.argv[1:]) + "\n")
 Path(os.environ["TEST_PID_LOG"]).write_text(f"{os.getpid()}\n")
+with Path(os.environ["TEST_SIM_LOG"]).open("a") as output:
+    output.write("xcodebuild\n")
 bundle = sys.argv[sys.argv.index("-resultBundlePath") + 1]
 mode = os.environ.get("TEST_GATE_MODE", "pass")
 if mode != "nobundle-fail":
@@ -66,7 +69,9 @@ import os
 import sys
 from pathlib import Path
 
-if "bootstatus" in sys.argv:
+if sys.argv[1] == "simctl" and sys.argv[2] in ("bootstatus", "ui"):
+    with Path(os.environ["TEST_SIM_LOG"]).open("a") as output:
+        output.write(" ".join(sys.argv[1:]) + "\n")
     sys.exit(0)
 if sys.argv[1] == "xcresulttool":
     with Path(os.environ["TEST_XCRUN_LOG"]).open("a") as output:
@@ -179,6 +184,7 @@ class GateDiagnosisTests(unittest.TestCase):
         self.argv_log = self.root / "xcodebuild-argv"
         self.pid_log = self.root / "xcodebuild-pid"
         self.xcrun_log = self.root / "xcrun-calls"
+        self.sim_log = self.root / "sim-calls"
         self.script_log = self.root / "script-tests"
         self.yardr_log = self.root / "yardr-argv"
 
@@ -198,6 +204,7 @@ class GateDiagnosisTests(unittest.TestCase):
                 "TEST_ARGV_LOG": str(self.argv_log),
                 "TEST_PID_LOG": str(self.pid_log),
                 "TEST_XCRUN_LOG": str(self.xcrun_log),
+                "TEST_SIM_LOG": str(self.sim_log),
                 "TEST_SCRIPT_LOG": str(self.script_log),
                 "TEST_YARDR_LOG": str(self.yardr_log),
                 "TEST_SUMMARY": CANNED_SUMMARY,
@@ -248,6 +255,15 @@ class GateDiagnosisTests(unittest.TestCase):
         self.assertFalse(self.bundle_path().exists(), "a pass should remove its bundle")
         self.assertFalse(self.xcrun_log.exists(), "xcresulttool should not run")
         self.assertEqual(self.script_tests_run(), SCRIPT_TESTS)
+        # A by-hand UI walk can leave the simulator in light, so the run sets
+        # dark on the simulator it tests on, once that one is up and before the
+        # tests start.
+        argv = self.argv_log.read_text().splitlines()
+        sim = argv[argv.index("-destination") + 1].split("id=")[1]
+        self.assertEqual(
+            self.sim_log.read_text().splitlines(),
+            [f"simctl bootstatus {sim} -b", f"simctl ui {sim} appearance dark", "xcodebuild"],
+        )
 
     def test_failure_without_bundle_says_so(self):
         result = self.run_gate(TEST_GATE_MODE="nobundle-fail")

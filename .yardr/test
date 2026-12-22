@@ -114,6 +114,8 @@ gate() {
   # shellcheck disable=SC2086
   flock -o "$lock" $ticket sh -ec '
     xcrun simctl bootstatus "$1" -b
+    # A by-hand UI walk can leave the simulator in light, and unstyled shots follow it.
+    xcrun simctl ui "$1" appearance dark
     pidfile=$2
     shift 2
     printf "%s\n" "$$" >"$pidfile.tmp"
