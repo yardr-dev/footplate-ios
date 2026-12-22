@@ -1,21 +1,44 @@
 #!/bin/sh
-# One UI test on the gate's simulator, under the gate's lock, with its
-# attachments exported to a printed directory. The gate never runs UI
-# tests, but they install and launch on the same simulator, so a run
-# typed by hand takes no lock and can kill a gate run's test host. One
-# test at a time, as the gate runs one suite at a time:
+# UI tests on the gate's simulator, under the gate's lock and a compute ticket,
+# with their attachments exported, under readable names, to a printed directory.
+# The gate never runs UI tests, but they install and launch on the same
+# simulator, so a run typed by hand takes no lock and can kill a gate run's test
+# host. Each name is a <Suite> or a <Suite>/<test> of FootplateUITests, and one
+# xcodebuild runs them all: AAPairForHand pairs the simulator for the class after
+# it only in the same run. EDGE_URL, where set, is the edge the build is made
+# for, as the stand-in's is (README: the by-hand UI tests):
 # .yardr/ui-test DictationScreenTests/testAllowingBothPromptsRecordsOrSaysWhy
-# The run uninstalls the app and resets its privacy first, so the test
-# starts with neither consent decided and no yard paired. A name that
-# matches nothing fails, as a named gate run does. The lock block below
-# is a copy of .yardr/test's: the same lock file is the whole point.
+# EDGE_URL=http://127.0.0.1:51234 .yardr/ui-test AAPairForHand LineScreenTests
+# The run uninstalls the app and resets its privacy first, so it starts with
+# neither consent decided and no yard paired, and sets the simulator to dark
+# before and after. A name that runs no test fails the call. The lock block
+# below is a copy of .yardr/test's: the same lock file is the whole point.
 # Keep the two in step; the gate itself stays untouched.
 set -e
-# A missing name would run the whole UI suite, and a second name would
-# be dropped without a word, and the pass would hide it.
-if [ "$#" -ne 1 ]; then
-  echo "usage: .yardr/ui-test <Test>: one test at a time" >&2
+# No name would run the whole UI suite, and the pass would hide it. So would an
+# empty one, which leaves -only-testing naming the bundle alone.
+usage() {
+  echo "usage: .yardr/ui-test <Suite>[/<test>]...: name the tests to run" >&2
   exit 1
+}
+[ "$#" -gt 0 ] || usage
+for name; do
+  [ -n "$name" ] || usage
+done
+# The app a run installs, as Config/Edge.xcconfig names it: the default edge
+# builds the production app's, any other builds one that installs beside it.
+case "${EDGE_URL:-}" in
+  ''|https://my.yardr.dev) app=dev.yardr.footplate ;;
+  *) app=dev.yardr.footplate.edge ;;
+esac
+# Take a machine compute ticket for xcodebuild, as .yardr/test does: inside the
+# lock below, so a run waiting for the simulator holds no ticket meanwhile, and
+# without one where yardr is absent or too old to have the command.
+if yardr compute --help 2>&1 | grep '^  yardr compute ' >/dev/null; then
+  ticket="yardr compute --why footplate-ios-ui-test --"
+else
+  ticket=
+  echo "ui-test: yardr compute unavailable, running without a ticket" >&2
 fi
 # Every run installs and launches the same app on the one simulator, so two at
 # once (two worktrees, or a worktree and a landing) kill each other's test host
@@ -36,71 +59,60 @@ flock -s -n "$lock" true || echo "waiting for another run on the simulator ($loc
 # with Busy before any test runs (footplate-ios-ts3d). So under the lock, boot it
 # and wait until it is ready first; bootstatus returns at once for one that is.
 # xcodebuild shuts down only a simulator it booted itself, so this one stays
-# booted after the run: leave it, the next run starts warm. The quoted script is
-# the inner shell's own: its $1 is the simulator, its $@ the xcodebuild arguments.
+# booted after the run: leave it, the next run starts warm. run takes the names
+# and makes one -only-testing of each. The quoted script is the inner shell's
+# own: its $1 is the simulator, its $2 the app, its $@ the xcodebuild arguments.
 run() {
-  flock -o "$lock" sh -ec '
-    xcrun simctl bootstatus "$1" -b
+  for name; do
+    set -- "$@" "-only-testing:FootplateUITests/$name"
+    shift
+  done
+  # $ticket is split on purpose (no spaces in --why) and empty without yardr compute.
+  # shellcheck disable=SC2086
+  flock -o "$lock" $ticket sh -ec '
+    sim=$1
+    app=$2
+    shift 2
+    xcrun simctl bootstatus "$sim" -b
+    # A by-hand walk can leave the simulator in light, and the next run
+    # shoots whatever it finds (footplate-ios-ghsa): dark before the run, and
+    # again after it however it ends, under the lock.
+    dark() {
+      xcrun simctl ui "$sim" appearance dark ||
+        echo "ui-test: could not set the simulator to dark" >&2
+    }
+    dark
+    trap dark EXIT
+    trap "exit 130" INT
+    trap "exit 143" TERM
     # A missing app is already uninstalled: this fails on a fresh
     # simulator, where the privacy reset still clears the consents.
-    xcrun simctl uninstall "$1" dev.yardr.footplate 2>/dev/null || true
-    xcrun simctl privacy "$1" reset all dev.yardr.footplate
-    shift
-    exec xcodebuild test "$@"
-  ' sh "$sim" \
+    xcrun simctl uninstall "$sim" "$app" 2>/dev/null || true
+    xcrun simctl privacy "$sim" reset all "$app"
+    xcodebuild test "$@"
+  ' sh "$sim" "$app" \
     -project Footplate.xcodeproj \
     -scheme Footplate \
     -destination "platform=iOS Simulator,id=$sim" \
-    -only-testing:"FootplateUITests/$1" \
+    ${EDGE_URL:+"EDGE_URL=$EDGE_URL"} \
+    "$@" \
     -resultBundlePath "$bundle"
 }
-# A name that matches nothing runs 0 tests, and xcodebuild still prints TEST
-# SUCCEEDED and exits 0, so a named run must show it executed some. tee shows
-# the output as it comes and keeps it in a file to count from. sh has no
-# pipefail, so the pipe's status is tee's: the subshell writes xcodebuild's to
-# a second file, with set +e so that the set -e above cannot end it before.
-log=$(mktemp)
-status=$(mktemp)
 bundle=$(mktemp -d)/FootplateUI.xcresult
-shots=$(mktemp -d)
-trap 'rm -f "$log" "$status"' EXIT
-(set +e; run "$1"; echo $? >"$status") | tee "$log"
-rc=$(cat "$status")
-# The attachments, exported whether the test passed or failed: a
+rc=0
+run "$@" || rc=$?
+# The attachments, exported whether the tests passed or failed: a
 # failure's screenshots are what the run is for. The bundle's own path
 # is in the run's output above.
 if [ -d "$bundle" ]; then
+  shots=$(mktemp -d)
   xcrun xcresulttool export attachments --path "$bundle" --output-path "$shots"
   echo "attachments: $shots"
+  python3 scripts/ui-test-report name "$shots"
 fi
-[ "$rc" = 0 ] || exit "${rc:-1}"
-# XCTest prints its count on stdout, says "Executed 1 test" for one, and
-# counts a skipped test in N ("Executed 3 tests, with 1 test skipped and 0
-# failures"). So a line passes when N is above its M skipped (0 where it has
-# no such clause), which one grep cannot say; one passing line is enough, as
-# a log has a line per suite and a total. A log with none fails, and so does
-# one Apple rewords, a "skipped" in any other shape included: that breaks
-# loud, where a count read loosely would reopen the hole without a word.
-# POSIX awk only: this Mac's has no three-argument match or gensub.
-if ! awk '
-  function num(s) {
-    sub(/^[^0-9]*/, "", s)
-    sub(/[^0-9].*$/, "", s)
-    return s + 0
-  }
-  match($0, /Executed [0-9]+ tests?/) {
-    n = num(substr($0, RSTART, RLENGTH))
-    m = 0
-    if (match($0, /with [0-9]+ tests? skipped/))
-      m = num(substr($0, RSTART, RLENGTH))
-    else if ($0 ~ /skipped/)
-      next
-    if (n > m)
-      ok = 1
-  }
-  END { exit !ok }
-' "$log"; then
-  echo "$1: no tests ran (no \"Executed N tests\" line with N above the tests skipped):" \
-    "is the name right, or is every test skipped?" >&2
-  exit 1
-fi
+[ "$rc" = 0 ] || exit "$rc"
+# A name that matches nothing runs 0 tests, and xcodebuild still prints TEST
+# SUCCEEDED and exits 0, beside a name that ran as much as alone. So each name
+# must show a test of its own that ran in the result bundle.
+xcrun xcresulttool get test-results tests --path "$bundle" |
+  python3 scripts/ui-test-report ran "$@"

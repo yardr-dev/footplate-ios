@@ -1,0 +1,119 @@
+#!/usr/bin/env python3
+# What .yardr/ui-test reads from a finished run, beyond xcodebuild's status.
+#
+#   scripts/ui-test-report name <dir>
+#     Renames the files `xcresulttool export attachments` wrote into <dir>,
+#     which carry GUID names, to <Suite>-<test>-<attachment name> and keeps
+#     manifest.json's exportedFileName true to them.
+#
+#   xcresulttool get test-results tests ... | scripts/ui-test-report ran <name>...
+#     Fails naming every <Suite> or <Suite>/<test> that ran no test, skipped
+#     ones not counted. One xcodebuild run takes them all, and it passes where
+#     another name ran, so each is read from the result bundle by itself.
+
+import json
+import os
+import re
+import sys
+import unicodedata
+
+# The marker Xcode puts before the last dot of the name a test gave an
+# attachment, or at its end where the name has no dot.
+XCODE_MARKER = re.compile(r"_\d+_[0-9A-Fa-f]{8}(-[0-9A-Fa-f]{4}){3}-[0-9A-Fa-f]{12}(?=\.[^.]*$|$)")
+# A file name is a name and nothing else: no separator that would make it a
+# path, no colon (Finder shows it as one), no control character.
+NOT_IN_A_NAME = re.compile(r"[^\w .,()+'’-]")
+# APFS takes 255 bytes of name; the number and the extension go on the end.
+MAX_STEM_BYTES = 200
+
+
+def clean(text):
+    return NOT_IN_A_NAME.sub("_", text)
+
+
+def shorten(text, limit):
+    return text.encode("utf-8")[:limit].decode("utf-8", "ignore")
+
+
+def key(name):
+    # APFS compares names folded and normalised: two that differ only in that
+    # are one file, and renaming the second would take the first.
+    return unicodedata.normalize("NFD", name).casefold()
+
+
+def name_attachments(directory):
+    manifest_path = os.path.join(directory, "manifest.json")
+    with open(manifest_path, encoding="utf-8") as handle:
+        manifest = json.load(handle)
+    attachments = []
+    for test in manifest:
+        identifier = test.get("testIdentifier", "").removesuffix("()")
+        for attachment in test.get("attachments", []):
+            attachments.append((attachment.get("timestamp", 0), identifier, attachment))
+    # Equal names are numbered in the order they were taken, which is not the
+    # order the manifest lists them in.
+    attachments.sort(key=lambda row: row[0])
+
+    taken = {key("manifest.json")}
+    taken.update(key(row[2]["exportedFileName"]) for row in attachments)
+    for _, identifier, attachment in attachments:
+        exported = attachment["exportedFileName"]
+        extension = os.path.splitext(exported)[1]
+        given = XCODE_MARKER.sub("", attachment.get("suggestedHumanReadableName", ""))
+        if extension and given.lower().endswith(extension.lower()):
+            given = given[: -len(extension)]
+        parts = [*identifier.split("/"), given or "attachment"]
+        stem = shorten(clean("-".join(part for part in parts if part)).lstrip("."), MAX_STEM_BYTES)
+        name = stem + extension
+        number = 2
+        while key(name) in taken:
+            name = f"{stem}-{number}{extension}"
+            number += 1
+        taken.add(key(name))
+        os.rename(os.path.join(directory, exported), os.path.join(directory, name))
+        attachment["exportedFileName"] = name
+
+    with open(manifest_path, "w", encoding="utf-8") as handle:
+        json.dump(manifest, handle, indent=2, ensure_ascii=False)
+        handle.write("\n")
+
+
+def ran_tests(node, found):
+    # A test case is named "Suite/test()"; its suite is not repeated on it.
+    if node.get("nodeType") == "Test Case" and node.get("result") != "Skipped":
+        found.add(node.get("nodeIdentifier", "").removesuffix("()"))
+    for child in node.get("children", []):
+        ran_tests(child, found)
+
+
+def check_ran(names, tests):
+    found = set()
+    for node in tests.get("testNodes", []):
+        ran_tests(node, found)
+    empty = []
+    for name in names:
+        wanted = name.removesuffix("()")
+        if not any(test == wanted or test.startswith(wanted + "/") for test in found):
+            empty.append(name)
+    for name in empty:
+        print(f"{name}: no tests ran: is the name right, or is every test skipped?", file=sys.stderr)
+    return 1 if empty else 0
+
+
+def main(argv):
+    if len(argv) == 2 and argv[0] == "name":
+        name_attachments(argv[1])
+        return 0
+    if len(argv) >= 2 and argv[0] == "ran":
+        try:
+            tests = json.load(sys.stdin)
+        except ValueError as error:
+            print(f"ui-test-report: cannot read which tests ran: {error}", file=sys.stderr)
+            return 1
+        return check_ran(argv[1:], tests)
+    print("usage: ui-test-report name <dir> | ran <name>...", file=sys.stderr)
+    return 1
+
+
+if __name__ == "__main__":
+    sys.exit(main(sys.argv[1:]))

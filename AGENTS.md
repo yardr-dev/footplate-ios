@@ -16,9 +16,12 @@ folders and no external dependencies. `Config/Debug.xcconfig`,
 Targets: `Footplate` (SwiftUI app, iOS 18+, iPhone and iPad),
 `FootplateTests` (unit tests, run by `.yardr/test` on the named iPhone
 simulator), `FootplateUITests` (UI/instrumentation, run by hand through
-`.yardr/ui-test`, never by the gate), and `NotifyService` (the notification service
-extension that fills a closed phone's wakes in, over the shared
-core in `Push/` and its neighbours listed in the project). `FootplateTests/Tokens/` vendors the design tokens
+`.yardr/ui-test`, never by the gate: it takes several `<Suite>` or
+`<Suite>/<test>` names in one run, passes `EDGE_URL` on for `scripts/fake-edge`,
+and names the exported attachments with `scripts/ui-test-report`), and
+`NotifyService` (the notification service extension that fills a closed
+phone's wakes in, over the shared core in `Push/` and its neighbours listed
+in the project). `FootplateTests/Tokens/` vendors the design tokens
 for the theme test. The iPad layout is a readable single column; its
 simulator run is by hand. `.yardr/test` first runs the hermetic
 `scripts/test-*.py`, named-suite runs too: `scripts/fake-edge` parses

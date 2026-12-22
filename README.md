@@ -297,7 +297,9 @@ exercises the TestFlight snapshot and cleanup with a throwaway repository and
 a fake `xcodebuild`; it does not sign or upload a build.
 `scripts/test-gate.py` exercises the gate's failure diagnosis (a mute failure
 prints the result bundle's summary and path) and this script step, with fake
-`xcodebuild` and `xcrun`. `scripts/test-fake-edge.py` is the stand-in edge's,
+`xcodebuild` and `xcrun`. `scripts/test-ui-test.py` does the same for
+`.yardr/ui-test` and the helper that names its attachments,
+`scripts/ui-test-report`. `scripts/test-fake-edge.py` is the stand-in edge's,
 below. For a focused run, run one alone: `python3 scripts/test-gate.py`.
 
 The theme test compares the catalogue's dark and light appearances and the
@@ -347,21 +349,26 @@ cleanup_edge() {
 trap cleanup_edge EXIT
 ```
 
-`FootplateUITests/AAPairForHand` pairs the simulator with the stand-in
-before the class under test runs (XCTest runs classes alphabetically,
-so it goes first) and leaves the app on the Chat tab. A run goes:
+`.yardr/ui-test` runs the UI tests, never an `xcodebuild` typed by hand,
+which takes no lock and can kill a gate run's test host. It takes one or
+more names, each a `<Suite>` or a `<Suite>/<test>`, and runs them in one
+`xcodebuild` on the gate's simulator, under the gate's lock and a `yardr
+compute` ticket, building for `EDGE_URL` where that is set. A name that
+runs no test fails the call, and is named. `FootplateUITests/AAPairForHand`
+pairs the simulator with the stand-in before the class under test runs
+(XCTest runs classes alphabetically, so it goes first) and leaves the app
+on the Chat tab. A run goes:
 
 ```sh
-xcodebuild test -project Footplate.xcodeproj -scheme Footplate \
-  -destination 'platform=iOS Simulator,id=7EC91353-EDF5-4E93-B644-46A44BA6CFCB' \
-  EDGE_URL="$(cat "$edge_dir/url")" \
-  -only-testing:FootplateUITests/AAPairForHand \
-  -only-testing:FootplateUITests/LineScreenTests
+EDGE_URL="$(cat "$edge_dir/url")" .yardr/ui-test AAPairForHand LineScreenTests
 ```
 
 The stand-in speaks the PAKE and the channel through its yard half,
 so `AAPairForHand`, which types a code, pairs against it; the classes
-after it start from a paired simulator.
+after it start from a paired simulator. The screenshots, and what XCTest
+attaches itself, are exported to the directory the script prints as
+`attachments:`, each as `<Suite>-<test>-<attachment name>`, numbered where
+two are equal, with `manifest.json` naming them.
 
 `LineScreenTests` checks that the app reads the canned line board from
 the stand-in edge. `MediaScreenTests` opens `yd-gate`, whose notes carry
@@ -371,21 +378,18 @@ Media grid, and swipes through them full size.
 The shell trap stops the edge by its pid and removes its files when the
 shell exits, including after an interrupted test run.
 
-The pairing and the notification answer stay in the simulator, so a
-later run pairs nothing and starts from the tabs. For a fresh run,
-uninstall the test build first — and after any restart of the
-stand-in, whose yard half mints a new channel keypair every run: a
-pairing pinned to the last run's key seals nothing to the next:
+Every call uninstalls the build it is about to install and resets its
+privacy first, so it starts unpaired and unanswered: a class that needs a
+pairing runs in one call with `AAPairForHand`. A restarted
+stand-in, whose yard half mints a new channel keypair every run, is then
+no trouble, as no call keeps the last one's pairing. The run leaves the
+simulator in dark appearance, as the gate sets it.
 
-```sh
-xcrun simctl uninstall 7EC91353-EDF5-4E93-B644-46A44BA6CFCB dev.yardr.footplate.edge
-```
-
-`PairScreenTests` walks the unpaired journey, so it runs alone, without
-`AAPairForHand`, on a fresh install. So does `DemoScreenTests`, which
-walks the demo from the first screen and out again, and needs no stand-in
-edge: the demo answers in the app. Nothing runs the stand-in from
-the gate: the UI tests stay by hand.
+`PairScreenTests` walks the unpaired journey, so it runs without
+`AAPairForHand`. So does `DemoScreenTests`, which walks the demo from the
+first screen and out again, and needs no stand-in edge: the demo answers
+in the app (`.yardr/ui-test DemoScreenTests`). Nothing runs the stand-in
+from the gate: the UI tests stay by hand.
 
 The build settings live in `Config/`. The default edge is
 `https://my.yardr.dev`; overriding `EDGE_URL` automatically changes the app's

@@ -4,8 +4,9 @@ The phone speaks to a yard through the edge's `/user/*` API alone (docs/api.md a
 The device token is kept in the Keychain, never in UserDefaults, logs or a bead note.
 The depot's test command needs no device: it builds and runs the unit tests on the iOS simulator with xcodebuild.
 To run one FootplateTests suite while you iterate, use `sh .yardr/test <Suite>` (for example `sh .yardr/test PushRegisterTests`), never an xcodebuild typed by hand on the simulator: only a run through the script holds the lock that keeps two runs from killing each other's test host.
-A UI test runs through `.yardr/ui-test <Suite>/<test>`, one test at a time, which holds the same lock (for example `.yardr/ui-test ChatScreenTests/testAskAboutThisLandsOnChatWithTheDraft`).
-Several suites are several runs of the script.
+UI tests run through `.yardr/ui-test <Suite>[/<test>]...`, which holds the same lock and a compute ticket and runs every name in one xcodebuild (for example `.yardr/ui-test ChatScreenTests/testAskAboutThisLandsOnChatWithTheDraft`).
+A class that needs a paired simulator runs in one call with `AAPairForHand`, against `scripts/fake-edge` with its URL in `EDGE_URL` (README, the by-hand UI tests).
+Several FootplateTests suites are several runs of `.yardr/test`.
 A run outside the lock shows up as "Test crashed with signal kill" in whatever test the other run was at.
 A screenshot suite takes its output directory as `TEST_RUNNER_<X>_SHOTS_DIR` (xcodebuild strips `TEST_RUNNER_` for the test host and drops an unprefixed `<X>_SHOTS_DIR`, which the script refuses before it runs anything), for example `TEST_RUNNER_CREW_SHOTS_DIR=$(mktemp -d) sh .yardr/test CrewScreenshotTests`.
 The gate sets the simulator to dark appearance at each run, so a by-hand walk's appearance doesn't carry over.
