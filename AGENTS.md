@@ -219,7 +219,8 @@ Under `Footplate/`:
   (catalogue, Plex fonts and licence).
 - `Unlock/`: which picks pass the gate and its reasons as plain
   functions (turning the Shell cards switch on passes it too), and the
-  `LAContext` prompt behind its protocol.
+  `LAContext` prompt behind its protocol. The prompt's usage string,
+  `NSFaceIDUsageDescription`, is in `Info.plist`.
 - `Notify/`: what is told of as plain functions with the 3-second
   burst, the local notifications threaded per yard and row through
   `UNUserNotificationCenter`, and the tap opening the app on that

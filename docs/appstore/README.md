@@ -1,22 +1,17 @@
 # App Store listing
 
 The store listing of footplate for iOS, as App Store Connect asks for it: five
-texts, two sets of seven iPhone screenshots, and seven iPad screenshots. Paste the
-texts and upload the images as the table below says. The App Privacy form, the
-age rating, the price and the category are App Store Connect's own and stay
-yours. A draft of the App Privacy answers and the notes for App Review are at
-the end.
+texts, and two sets of six iPhone screenshots and six iPad screenshots to upload.
+Paste the texts and upload the images as the table below says. The App Privacy
+form, the age rating, the price and the category are App Store Connect's own and
+stay yours. A draft of the App Privacy answers and the notes for App Review are
+at the end.
 
 Made on 30 Nov 2026. The limits are those on App Store Connect Help that day,
 from the three pages named below. App Store Connect counts again when you paste,
-and nothing here checks it. The shots were made again on 21 Dec 2026, over the
-app at footplate-ios@4d8e50d, which has the Pages tab, the one header with its
-yard drawer, and Chat. The three `02-ask.png` are the exception: they are as the
-test makes them today, which is wrong. The Decision card draws its title twice
-when it is opened before Decide has been shown, which is how the test opens it
-(footplate-ios-xnv8). The 6.9 inch one shows a large title where the app shows an
-inline one, and the other two show both, one over the card's first line. Do not
-upload them: they are made again once that is fixed.
+and nothing here checks it. The shots were made again on 22 Dec 2026, over the
+app at footplate-ios@6aef779, which has the Pages tab, the one header with its
+yard drawer, and Chat. `06-yards.png` is still the one from 4d8e50d.
 
 ## What goes where
 
@@ -30,9 +25,9 @@ The other fields are on the page of the iOS version.
 | `promotional-text.txt` | Version page, Promotional Text | 170 characters | 155 |
 | `description.txt` | Version page, Description | 4,000 characters, plain text | 2,477 |
 | `keywords.txt` | Version page, Keywords | 100 bytes, keywords of more than two characters | 90 |
-| `shots/iphone/` | Version page, iPhone screenshots, the 6.9 inch display | 1 to 10 files, `.jpeg`, `.jpg` or `.png`, no alpha, 1260 x 2736, 1290 x 2796 or 1320 x 2868 | 7, each 1320 x 2868, no alpha |
-| `shots/iphone-medium/` | Version page, iPhone screenshots, the required Dynamic Island medium display | 1 to 10 files, `.jpeg`, `.jpg` or `.png`, no alpha, 1179 x 2556 or 1206 x 2622 | 7, each 1206 x 2622, no alpha |
-| `shots/ipad/` | Version page, iPad screenshots, the 13 inch display | the same, 2064 x 2752 or 2048 x 2732 | 7, each 2064 x 2752, no alpha |
+| `shots/iphone/` | Version page, iPhone screenshots, the 6.9 inch display | 1 to 10 files, `.jpeg`, `.jpg` or `.png`, no alpha, 1260 x 2736, 1290 x 2796 or 1320 x 2868 | 6 to upload, each 1320 x 2868, no alpha |
+| `shots/iphone-medium/` | Version page, iPhone screenshots, the required Dynamic Island medium display | 1 to 10 files, `.jpeg`, `.jpg` or `.png`, no alpha, 1179 x 2556 or 1206 x 2622 | 6 to upload, each 1206 x 2622, no alpha |
+| `shots/ipad/` | Version page, iPad screenshots, the 13 inch display | the same, 2064 x 2752 or 2048 x 2732 | 6 to upload, each 2064 x 2752, no alpha |
 
 The counts leave out the final newline of each text file. Keywords are counted
 in bytes and these are all ASCII, so bytes and characters agree. The name is the
@@ -45,7 +40,9 @@ is searchable by its name and company name, so the keywords repeat no word of
 the name, and none of the subtitle's either. The page bars the names of other
 apps and companies, and the keywords name no product.
 
-The files are numbered in the order to upload them.
+The files are numbered in the order to upload them. Leave out `06-yards.png`: it
+is kept in the repository and not uploaded, so six shots of each set go to the
+listing.
 
 Fields of the version page that are not files:
 
@@ -156,9 +153,9 @@ product code changes, and the demo transport opens no network connection.
 | `01-decide.png` | The Decide tab lists the demo's question and its wait, above one answered. |
 | `02-ask.png` | The demo's question with its context, three options and costs, the recommended one marked, and Pick, Later, Decline and Ask about this. |
 | `03-crew.png` | Chat on the demo's yardmaster, with the crew sheet open from the right: the yardmaster, signalman and shunter with the newest letter from each, and on its foot the person's notes to self and the yard's row. |
-| `04-conversation.png` | Chat: the demo's yardmaster thread under the header, with the crew member's state word and the crew button with its dot, and formatted notes, code and bead links. |
+| `04-conversation.png` | Chat: the demo's yardmaster thread under the header, with the crew member's state word and the crew button with its dot, the question standing as a card in the conversation (on the iPad an answered one too), and letters with bead links. |
 | `05-lines.png` | The demo's timetable line, with two flows, stages and beads moving through them. |
-| `06-yards.png` | The yard drawer from the left over Chat: the demo yard's row and its Pair a real yard button, and on its foot the Providers entry and the Shell cards switch. The demo banner stands above the drawer. |
+| `06-yards.png` | The yard drawer from the left over Chat: the demo yard's row and its Pair a real yard button, and on its foot the Providers entry and the Shell cards switch. The demo banner stands above the drawer. Kept here, not uploaded. |
 | `07-pages.png` | The Pages tab on the demo's list: its one page, Weekend timetable, with its version, author and time. |
 
 The class draws the real demo banner and tabs with the window draw of

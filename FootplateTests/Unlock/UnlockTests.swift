@@ -130,6 +130,16 @@ final class UnlockTests: XCTestCase {
         XCTAssertEqual(elsewhereCommand(bead: "yd-x", ask: tokenAsk, chosen: 0, refused: true, sealed: true), "yardr bead answer yd-x 18 --secret")
     }
 
+    /// Apple lets an app use Face ID only with a usage string, but the
+    /// simulator lets one without it through, so no walk there would show it
+    /// missing: the built app is read, for the string in the bead's words.
+    func testTheBuiltAppCarriesTheFaceIDString() {
+        XCTAssertEqual(
+            Bundle.main.object(forInfoDictionaryKey: "NSFaceIDUsageDescription") as? String,
+            "Check that it is you before a weighty answer, a secret or a switch goes to your yard"
+        )
+    }
+
     func testAPhoneWithoutAScreenLockTakesTheNumberTypedBack() {
         XCTAssertEqual(gateOf(canEvaluate: true), .prompt)
         XCTAssertEqual(gateOf(canEvaluate: false), .typeBack)
