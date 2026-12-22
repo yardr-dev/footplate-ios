@@ -1041,9 +1041,17 @@ final class DecisionModel {
     /// running, even where the card has left meanwhile: the decision
     /// stands, and nothing the card shows waits on the history. An own
     /// decision marks its card covered, so the ask leaving the open list
-    /// after it reads nothing more.
+    /// after it reads nothing more, and is the one the list keeps in sight
+    /// (`Mailroom.justDecided`), where Decide is still in front of its yard:
+    /// an answer that comes after the person left is not to surface when
+    /// they come back.
     private func readQueue(of yard: String, covering: CardRef? = nil) {
-        if let covering { covered = covering }
+        if let covering {
+            covered = covering
+            if nav.place == .decide, records.kept.selected == covering.yard {
+                mailroom.justDecided = DecisionRoute(yard: covering.yard, bead: covering.bead, ask: covering.ask)
+            }
+        }
         let mailroom = self.mailroom
         Task { @MainActor in await mailroom.fetchWhole(yard) }
     }

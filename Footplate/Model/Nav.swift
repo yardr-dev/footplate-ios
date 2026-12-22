@@ -112,7 +112,16 @@ struct SignInRequest: Hashable, Sendable {
 @Observable
 final class Nav {
     /// The selected tab.
-    var place: Place
+    var place: Place {
+        didSet {
+            guard place != oldValue else { return }
+            for observer in placeObservers.values { observer(place) }
+        }
+    }
+    /// Told of each change of `place`, as the mailroom tells of its boards: a
+    /// model that keeps something only while its place is in front hears it go,
+    /// whether or not the place's screen is drawn.
+    @ObservationIgnored private var placeObservers: [UUID: @MainActor (Place) -> Void] = [:]
     /// The decisions pushed onto the decide stack.
     var decidePath: [DecisionRoute]
     /// The lines and beads pushed onto the lines stack.
@@ -159,6 +168,12 @@ final class Nav {
         self.renaming = false
         self.signIn = nil
         self.notice = nil
+    }
+
+    func observePlace(_ observer: @escaping @MainActor (Place) -> Void) -> UUID {
+        let id = UUID()
+        placeObservers[id] = observer
+        return id
     }
 
     /// Opens Chat on the conversation: the yard is selected where it is not,

@@ -37,6 +37,11 @@ final class Mailroom {
     /// Each followed yard's board, by its name at the edge: none for
     /// a yard not read since its follower was made.
     private(set) var boards: [String: Board] = [:]
+    /// The ask this phone decided last, while the Decide place is in front of
+    /// its yard: set where a decision's own read is made (`DecisionModel`),
+    /// cleared when the place leaves the front or another yard is selected
+    /// (`DecisionsModel`), and replaced by the next decision.
+    var justDecided: DecisionRoute? = nil
 
     private let clock: any Clock
     private let now: @Sendable () -> Date

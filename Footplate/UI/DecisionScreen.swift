@@ -4,7 +4,12 @@ import UIKit
 // The decide place and one decision (design 3.5): the open asks newest
 // first (the beads by their newest ask, each bead's asks in the order they
 // were asked), each a card — the only cards in the app — the weighty lines
-// first; then Decided, one line each. One decision is pushed onto the
+// first; where none waits, a mark over "Nothing waits for you." stands there
+// instead; then the two quiet groups (below); and last the decided, folded
+// into one row, `Decided` with its count, which opens them in place, one line
+// each, with the ask this phone decided last in sight under it while it is
+// shut. A yard not read yet says so in place of the list, since the mark is
+// for a yard that was read and holds no question. One decision is pushed onto the
 // place's stack: the weighty lines first, the ask line (the bead and the
 // ask, who asks, how long ago), the question, its context (always, its lines
 // in place), then About and Activity, two buttons that open its own bead in
@@ -50,7 +55,7 @@ struct DecisionsScreen: View {
 
     var body: some View {
         NavigationStack(path: $nav.decidePath) {
-            list(model.state)
+            content
                 .yardPlace(inbox: inbox, nav: nav, title: "Decide")
                 .navigationDestination(for: DecisionRoute.self) { route in
                     DecisionScreen(model: decision, yard: route.yard, bead: route.bead, ask: route.ask)
@@ -71,65 +76,118 @@ struct DecisionsScreen: View {
         }
     }
 
+    /// The list, or for a yard not read yet its sentence, as the other places
+    /// say it: the list's mark is for a yard that was read. One view in each
+    /// case, so the header and the path are put on it once.
     @ViewBuilder
-    private func list(_ state: DecisionsState) -> some View {
-        if state.open.isEmpty, state.defaulting.isEmpty, state.defaulted.isEmpty, state.decided.isEmpty {
-            nothingWaits
+    private var content: some View {
+        if let nothing = inbox.state.nothing {
+            Text(nothing)
+                .themeType(.body)
+                .foregroundStyle(ThemeColor.textSecondary.color)
+                .frame(maxWidth: .infinity, alignment: .leading)
                 .padding(.horizontal, 20)
                 .padding(.vertical, 20)
-            Spacer()
+                .frame(maxHeight: .infinity, alignment: .top)
         } else {
-            ScrollView {
-                VStack(alignment: .leading, spacing: 12) {
-                    // The asks the yard will take the default of are no wait,
-                    // so with only those the list says so first.
-                    if state.open.isEmpty, !state.defaulting.isEmpty || !state.defaulted.isEmpty {
-                        nothingWaits
-                            .padding(.horizontal, 4)
-                    }
-                    ForEach(Array(state.open.enumerated()), id: \.offset) { _, card in
-                        Button {
-                            model.open(card)
-                        } label: {
-                            decisionCard(card)
-                        }
-                        .buttonStyle(.plain)
-                    }
-                    quietGroup("Will take their default", state.defaulting)
-                    quietGroup("Taken by default", state.defaulted)
-                    if !state.decided.isEmpty {
-                        Text("Decided")
-                            .themeType(.section)
-                            .foregroundStyle(ThemeColor.textPrimary.color)
-                            .padding(.top, 12)
-                            .padding(.leading, 4)
-                        ForEach(Array(state.decided.enumerated()), id: \.offset) { _, line in
-                            VStack(alignment: .leading, spacing: 2) {
-                                Text(line.question)
-                                    .themeType(.body)
-                                    .foregroundStyle(ThemeColor.textPrimary.color)
-                                    .lineLimit(1)
-                                Text(line.what)
-                                    .themeType(.meta)
-                                    .foregroundStyle(ThemeColor.textSecondary.color)
-                                    .lineLimit(2)
-                            }
-                            .frame(maxWidth: .infinity, alignment: .leading)
-                            .padding(.horizontal, 4)
-                        }
-                    }
-                }
-                .padding(.horizontal, 16)
-                .padding(.vertical, 16)
-            }
+            list(model.state)
         }
     }
 
+    private func list(_ state: DecisionsState) -> some View {
+        ScrollView {
+            VStack(alignment: .leading, spacing: 12) {
+                // The asks the yard will take the default of are no wait, so
+                // with only those the list says so first, as with none at all.
+                if state.open.isEmpty {
+                    nothingWaits
+                }
+                ForEach(Array(state.open.enumerated()), id: \.offset) { _, card in
+                    Button {
+                        model.open(card)
+                    } label: {
+                        decisionCard(card)
+                    }
+                    .buttonStyle(.plain)
+                }
+                quietGroup("Will take their default", state.defaulting)
+                quietGroup("Taken by default", state.defaulted)
+                if !state.decided.isEmpty {
+                    decidedRow(state)
+                    if state.decidedOpen {
+                        ForEach(Array(state.decided.enumerated()), id: \.offset) { _, line in
+                            decidedLine(line)
+                        }
+                    } else if let line = state.justDecided {
+                        decidedLine(line)
+                    }
+                }
+            }
+            .padding(.horizontal, 16)
+            .padding(.vertical, 16)
+        }
+    }
+
+    /// The mark over its sentence, centred, with room round it: one thing to
+    /// VoiceOver.
     private var nothingWaits: some View {
-        Text("Nothing waits on you.")
-            .themeType(.body)
-            .foregroundStyle(ThemeColor.textSecondary.color)
-            .frame(maxWidth: .infinity, alignment: .leading)
+        VStack(spacing: 8) {
+            Image(systemName: "checkmark.circle")
+                .font(.system(size: 32))
+                .accessibilityHidden(true)
+            Text("Nothing waits for you.")
+                .themeType(.body)
+                .multilineTextAlignment(.center)
+        }
+        .foregroundStyle(ThemeColor.textSecondary.color)
+        .frame(maxWidth: .infinity)
+        .padding(.vertical, 24)
+        .accessibilityElement(children: .combine)
+    }
+
+    /// The history, folded to its name and its count, with the chevron turned
+    /// while its lines stand under it.
+    private func decidedRow(_ state: DecisionsState) -> some View {
+        Button {
+            model.toggleDecided()
+        } label: {
+            HStack(spacing: 8) {
+                Text("Decided")
+                    .themeType(.section)
+                    .foregroundStyle(ThemeColor.textPrimary.color)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                Text("\(state.decided.count)")
+                    .themeType(.meta)
+                    .foregroundStyle(ThemeColor.textSecondary.color)
+                Image(systemName: "chevron.down")
+                    .font(.system(size: 13, weight: .semibold))
+                    .foregroundStyle(ThemeColor.textSecondary.color)
+                    .rotationEffect(.degrees(state.decidedOpen ? 180 : 0))
+                    .accessibilityHidden(true)
+            }
+            .padding(.horizontal, 4)
+            .frame(minHeight: 48)
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .accessibilityAddTraits(.isHeader)
+        .accessibilityValue(state.decidedOpen ? "expanded" : "collapsed")
+        .accessibilityIdentifier("decide-decided")
+    }
+
+    private func decidedLine(_ line: DecidedLine) -> some View {
+        VStack(alignment: .leading, spacing: 2) {
+            Text(line.question)
+                .themeType(.body)
+                .foregroundStyle(ThemeColor.textPrimary.color)
+                .lineLimit(1)
+            Text(line.what)
+                .themeType(.meta)
+                .foregroundStyle(ThemeColor.textSecondary.color)
+                .lineLimit(2)
+        }
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .padding(.horizontal, 4)
     }
 
     /// A group of asks that name a default, quiet beside the waiting cards:

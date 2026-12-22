@@ -22,7 +22,8 @@ import XCTest
 // cards, Change, and the two quiet groups, in dark and light, as do the list
 // of asks newest first and the card's sheets (About, an about bead pushed on it,
 // and Activity), its ask line, and the recommended option's why under its
-// row.
+// row. The list's history is drawn folded and open, the mark stands where
+// nothing waits, and a yard not read yet draws its sentence and no mark.
 // Hand-run for the bead note; the gate runs it too, and it only
 // asserts that each
 // screen renders non-empty at phone size. PNGs land in
@@ -347,6 +348,123 @@ final class DecisionScreenshotTests: XCTestCase {
         try await renderSheetScreens()
         try await renderSeveralScreens()
         try await renderAskFileScreens()
+        try await renderDecidedScreens()
+    }
+
+    // The history folded into one row and opened, in the dark and the light
+    // looks (footplate-ios-hrxw): nothing waiting, with the mark, folded; the
+    // same with the ask this phone decided last under the shut row, and open;
+    // cards over the shut row; and a yard not read yet, which says so with no
+    // mark. The words on each screen are read back from its picture, since the
+    // model's state is not what is drawn. PNGs land in
+    // `TEST_RUNNER_DECISION_SHOTS_DIR`.
+    private func renderDecidedScreens() async throws {
+        let scene = try XCTUnwrap(
+            UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }.first,
+            "no window scene to render in"
+        )
+        let fake = FakeYard()
+        let records = Records(secret: MemoryShelf(), plain: MemoryShelf(), origin: fake.origin)
+        records.keepSession(account: fake.email, session: fake.session())
+        records.keepYard(PairedYard(name: "", yard: "south", user: "jo", device: "phone", token: "yardr-dev-south-1"))
+        records.noteNotificationsAsked()
+        let nav = Nav(place: .decide)
+        let home = FakeFollowed()
+        let mailroom = Mailroom()
+        mailroom.setFollowers(["": home])
+        let now = parseInstant("2026-10-08T11:30:00Z")!
+        let zone = TimeZone(secondsFromGMT: 0)!
+        let inbox = InboxModel(
+            pairer: Pairer(edge: try fake.edge(), records: records),
+            records: records, followers: { ["": home] }, mailroom: mailroom, nav: nav, now: { now }, zone: { zone }
+        )
+        let history = [
+            DecidedAsk(
+                bead: "yd-land", beadTitle: "Land the departures cache", ask: 91,
+                question: "Land the departures cache today?", state: "answered", option: 1, optionLabel: "Land it today"
+            ),
+            DecidedAsk(bead: "yd-greet", beadTitle: "The greeting", ask: 5, question: "What should the tone of the greeting be?", state: "declined"),
+            DecidedAsk(
+                bead: "yd-tidy", beadTitle: "Tidy the sidings", ask: 9, question: "Remove the merged worktrees now?",
+                state: "put aside", returnAt: "2026-10-09T09:00:00Z"
+            ),
+        ]
+        var state = Loaded(
+            me: Me(user: "jo", saidBy: "phone", yard: "south"), head: 151, settings: Settings(), user: User(name: "jo"),
+            crew: [], users: [User(name: "jo")], inbox: Inbox(), notifications: Notifications(), asks: OpenQueue()
+        )
+        state.asks = OpenQueue(open: [], decided: history)
+        home.up(state)
+        let decisions = DecisionsModel(records: records, mailroom: mailroom, nav: nav, now: { now }, zone: { zone })
+        let conversation = ConversationModel(mailroom: mailroom, now: { now }, zone: { zone })
+        let decision = DecisionModel(
+            mailroom: mailroom, records: records, nav: nav, conversation: conversation, unlock: FakeUnlock(),
+            now: { now }, zone: { zone }
+        )
+        // A yard that has not been read: its follow is down.
+        let away = FakeFollowed()
+        away.state.status = .down(words: "The yard is away: the edge cannot reach it.", short: "yard away")
+        let awayRoom = Mailroom()
+        awayRoom.setFollowers(["": away])
+        let awayInbox = InboxModel(
+            pairer: Pairer(edge: try fake.edge(), records: records),
+            records: records, followers: { ["": away] }, mailroom: awayRoom, nav: nav, now: { now }, zone: { zone }
+        )
+        let awayDecisions = DecisionsModel(records: records, mailroom: awayRoom, nav: nav, now: { now }, zone: { zone })
+        XCTAssertEqual(awayInbox.state.nothing, "Nothing from south yet: yard away")
+        let dir = ProcessInfo.processInfo.environment["DECISION_SHOTS_DIR"]
+            .map { URL(fileURLWithPath: $0) }
+            ?? FileManager.default.temporaryDirectory.appendingPathComponent("decision-shots")
+        try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
+
+        for (style, look) in [(UIUserInterfaceStyle.dark, "dark"), (.light, "light")] {
+            func shot(_ inbox: InboxModel, _ decisions: DecisionsModel, _ name: String) async throws -> String {
+                let picture = try await renderScreenshot(
+                    DecisionsScreen(inbox: inbox, model: decisions, decision: decision, nav: nav),
+                    scene: scene, size: CGSize(width: 402, height: 874), style: style,
+                    to: dir.appendingPathComponent("decided-\(name)-\(look).png")
+                )
+                return try words(in: picture)
+            }
+            home.up(state)
+            mailroom.justDecided = nil
+            let folded = try await shot(inbox, decisions, "none-folded")
+            XCTAssertTrue(folded.contains("Nothing waits for you"), folded)
+            XCTAssertTrue(folded.contains("Decided"), folded)
+            XCTAssertFalse(folded.contains("Land it today"), "a folded history draws no line: \(folded)")
+
+            mailroom.justDecided = DecisionRoute(yard: "", bead: "yd-land", ask: 91)
+            let last = try await shot(inbox, decisions, "none-last")
+            XCTAssertTrue(last.contains("Nothing waits for you"), last)
+            XCTAssertTrue(last.contains("Decided"), last)
+            XCTAssertTrue(last.contains("answered: Land it today"), last)
+            XCTAssertFalse(last.contains("declined"), "one line, not the history: \(last)")
+
+            decisions.toggleDecided()
+            let open = try await shot(inbox, decisions, "none-open")
+            XCTAssertTrue(open.contains("Nothing waits for you"), open)
+            XCTAssertTrue(open.contains("Decided"), open)
+            XCTAssertTrue(open.contains("answered: Land it today"), open)
+            XCTAssertTrue(open.contains("declined"), open)
+            decisions.toggleDecided()
+
+            var waiting = state
+            waiting.asks = OpenQueue(open: [
+                OpenAsk(bead: "yd-links", beadTitle: "Move the links", ask: 3, question: "Move this yard's links to the declared source now?", asker: "yardmaster", since: "2026-10-08T09:30:00Z"),
+                OpenAsk(bead: "yd-map", beadTitle: "Who wrote in", ask: 7, question: "Who is U024BE7LH on slack?", asker: "yardmaster", since: "2026-10-08T10:30:00Z"),
+            ], decided: history)
+            home.up(waiting)
+            mailroom.justDecided = nil
+            let cards = try await shot(inbox, decisions, "cards-folded")
+            XCTAssertTrue(cards.contains("Who is"), cards)
+            XCTAssertTrue(cards.contains("Decided"), cards)
+            XCTAssertFalse(cards.contains("Nothing waits for you"), "no mark over cards: \(cards)")
+            XCTAssertFalse(cards.contains("declined"), cards)
+
+            let unread = try await shot(awayInbox, awayDecisions, "unread")
+            XCTAssertTrue(unread.contains("Nothing from south yet"), unread)
+            XCTAssertFalse(unread.contains("Nothing waits for you"), "the mark is for a yard that was read: \(unread)")
+        }
     }
 
     // An ask's default in the dark and the light looks (footplate-ios-zyqf):
@@ -730,6 +848,8 @@ final class DecisionScreenshotTests: XCTestCase {
             decisions.state.decided.map(\.what),
             ["answered: 1, 3 · The race in the queue; The stale cache", "answered: Warm"]
         )
+        // The shot is of the decided lines, so the history is opened.
+        decisions.toggleDecided()
 
         for (style, look) in [(UIUserInterfaceStyle.dark, "dark"), (.light, "light")] {
             func shot(_ view: some View, _ name: String, height: CGFloat = 874) async throws {

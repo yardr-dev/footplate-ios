@@ -4,7 +4,10 @@ import Foundation
 // model/DecisionsModel.kt): the selected yard's open asks as cards, the
 // beads newest first as the desktop's Decide column stands them
 // (`decideOrder`), the weighty lines first on each, and the decided under
-// them, each as the yard last listed them. The open cards move when the `noted` event's
+// them, folded into one row, each as the yard last listed them. The row is
+// shut each time the place comes into front, and under it, while it is shut,
+// stands the ask this phone decided last (`Mailroom.justDecided`) until the
+// place is left or another yard selected. The open cards move when the `noted` event's
 // open-only re-read says so, never before: a pick, a Later or a Decline is
 // the yard's to record. The decided are read whole (`UserAsks`) when the
 // place appears or reloads in front, after the person's own decision, when
@@ -72,6 +75,11 @@ struct DecisionsState: Equatable, Sendable {
     var defaulted: [DefaultRow] = []
     /// The decided, newest first, as the yard lists them.
     var decided: [DecidedLine] = []
+    /// The decided lines stand under their row: it is shut until tapped.
+    var decidedOpen: Bool = false
+    /// The ask this phone decided last, one of `decided`, so that it says
+    /// what the yard recorded: it stands under the row while that is shut.
+    var justDecided: DecidedLine? = nil
 }
 
 /// How many days back "Taken by default" keeps an ask the yard took: the
@@ -112,6 +120,12 @@ final class DecisionsModel {
     /// more and the ask's row moves to "Taken by default" at once, not at the
     /// next whole read (footplate-ios-kddj).
     private(set) var gone = 0
+    /// The list's history row is open (`toggleDecided`); shut again when the
+    /// place leaves the front, so it is shut each time the place comes back,
+    /// and as it was while a card is pushed over the list and left.
+    private var decidedOpen = false
+    /// The yard the records had selected at their last change.
+    private var selectedYard: String?
 
     init(
         records: Records,
@@ -126,9 +140,36 @@ final class DecisionsModel {
         self.now = now
         self.zone = zone
         seenDefaulting = openDefaults()
+        selectedYard = records.kept.selected
         _ = mailroom.observeBoards { [weak self] in
             self?.boardChanged()
         }
+        _ = records.observe { [weak self] kept in
+            self?.selectionChanged(kept.selected)
+        }
+        _ = nav.observePlace { [weak self] place in
+            if place != .decide { self?.endVisit() }
+        }
+    }
+
+    /// Opens the history under its row, or shuts it.
+    func toggleDecided() {
+        decidedOpen.toggle()
+    }
+
+    /// The records moved. What the place kept for the yard before is none of
+    /// another's.
+    private func selectionChanged(_ yard: String?) {
+        guard yard != selectedYard else { return }
+        selectedYard = yard
+        endVisit()
+    }
+
+    /// The place left the front, or another yard stands in it: the history is
+    /// folded, and the line of the last decision goes.
+    private func endVisit() {
+        decidedOpen = false
+        mailroom.justDecided = nil
     }
 
     var state: DecisionsState {
@@ -234,12 +275,17 @@ final class DecisionsModel {
         guard let yard, let board else { return DecisionsState() }
         let now = now()
         let zone = zone()
+        let decided = board.decided.map {
+            DecidedLine(bead: $0.bead, ask: $0.ask, question: $0.question, what: became($0, now: now, zone: zone))
+        }
         return DecisionsState(
             open: decideOrder(board.waitingAsks).map { card($0, now: now) },
             defaulting: defaultingRows(board.open, yard: yard, now: now, zone: zone),
             defaulted: defaultedRows(board.decided, now: now, zone: zone),
-            decided: board.decided.map {
-                DecidedLine(bead: $0.bead, ask: $0.ask, question: $0.question, what: became($0, now: now, zone: zone))
+            decided: decided,
+            decidedOpen: decidedOpen,
+            justDecided: mailroom.justDecided.flatMap { last in
+                last.yard == yard ? decided.first { $0.bead == last.bead && $0.ask == last.ask } : nil
             }
         )
     }

@@ -256,7 +256,8 @@ final class DemoScreenTests: XCTestCase {
         app.navigationBars.buttons.element(boundBy: 0).tap()
 
         // The one question: opened, a pick made, answered and gone from
-        // the waiting, written under Decided.
+        // the waiting, kept in sight under the folded Decided row, which
+        // opens to the one decided before it.
         app.tabBars.buttons["Decide"].tap()
         let question = app.buttons.matching(NSPredicate(format: "label CONTAINS 'Land the departures cache'")).firstMatch
         XCTAssertTrue(question.waitForExistence(timeout: 10))
@@ -269,6 +270,22 @@ final class DemoScreenTests: XCTestCase {
         app.buttons["Pick"].tap()
         XCTAssertTrue(app.staticTexts["answered: Land it today"].waitForExistence(timeout: 10))
         XCTAssertFalse(question.exists)
+        XCTAssertTrue(app.staticTexts["Nothing waits for you."].exists)
+        XCTAssertFalse(app.staticTexts["answered: In minutes"].exists, "the history is folded")
+        attach(app, "Demo decide with nothing waiting")
+        let decided = app.buttons["decide-decided"]
+        XCTAssertEqual(decided.value as? String, "collapsed")
+        decided.tap()
+        XCTAssertTrue(app.staticTexts["answered: In minutes"].waitForExistence(timeout: 10))
+        XCTAssertTrue(app.staticTexts["answered: Land it today"].exists)
+        XCTAssertEqual(decided.value as? String, "expanded")
+        attach(app, "Demo decide with the history open")
+        // Leaving Decide folds it again, and the last pick goes with it.
+        app.tabBars.buttons["Lines"].tap()
+        app.tabBars.buttons["Decide"].tap()
+        XCTAssertTrue(app.staticTexts["Nothing waits for you."].waitForExistence(timeout: 10))
+        XCTAssertEqual(decided.value as? String, "collapsed")
+        XCTAssertFalse(app.staticTexts["answered: Land it today"].exists)
 
         // The line, and a bead's card with no page to open in a browser.
         app.tabBars.buttons["Lines"].tap()

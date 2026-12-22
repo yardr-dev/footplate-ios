@@ -190,10 +190,18 @@ its sheet would be empty, and a bead named in the context opens About at that
 bead. The recommended option says why under its own row; a recommendation none
 of the options holds stands past them. Ask about this stands under Later and
 Decline, which opens the coordinator's conversation with the bead's id first in
-its draft. The Decide list stands the asks that wait newest first, the beads by
-their newest ask and each bead's own asks in the order they were asked. A run
-card shows the command, its description and each file it carries, each opened
-whole.
+its draft. A run card shows the command, its description and each file it
+carries, each opened whole.
+
+The Decide list shows what waits and nothing else. It stands the asks that wait
+newest first, the beads by their newest ask and each bead's own asks in the
+order they were asked, and where none waits, a mark over `Nothing waits for
+you.` Under them come the two groups of the asks that name a default (below),
+and last one row, `Decided` with its count, which opens the decided ones in
+place, one line each. The row is shut each time Decide comes into front. While
+it is shut, the ask you decided last on this phone stands under it, with what
+the yard recorded, until you leave Decide, select another yard or decide the
+next one. A yard not read yet says so in place of the list, with no mark.
 
 A card may carry follow-on commands: run asks the yard filed to follow it, which
 run with it, in order. The card draws each under its own, after `then, on
@@ -213,13 +221,13 @@ an ask is no wait. It is not a card among the ones that wait, it is in no count
 that calls you (the Decide tab's, a yard's `N to decide` in the drawer, a crew
 member's `waiting on you`) and it makes no notification; a default the yard
 drops, which leaves a plain wait, is all of those again. The Decide list keeps
-these asks in two quiet groups of rows under the cards. `Will take their
-default` holds the open ones, soonest first, each with what the yard takes and
-when. `Taken by default` holds the ones the yard took in the last three days,
-newest first, until a pick of yours replaces the yard's. A default the yard
-takes while the list is in front moves its row from the first group to the
-second at once. An open card of such an
-ask says under its options `No answer by 15:04: takes 2 · After Friday`, with
+these asks in two quiet groups of rows between the waiting ones and `Decided`.
+`Will take their default` holds the open ones, soonest first, each with what the
+yard takes and when. `Taken by default` holds the ones the yard took in the
+last three days, newest first, until a pick of yours replaces the yard's; those
+stand among the decided too. A default the yard takes while the list is in
+front moves its row from the first group to the second at once. An open card of
+such an ask says under its options `No answer by 15:04: takes 2 · After Friday`, with
 the day first where the time is not today, and marks the option `default`,
 quietly, beside `recommended`. Nothing is preselected. A card the yard took says
 `Taken by default at 15:04: 2 · After Friday`, the time being when the yard took

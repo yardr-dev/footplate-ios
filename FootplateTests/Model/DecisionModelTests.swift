@@ -1354,15 +1354,22 @@ final class DecisionModelTests: XCTestCase {
 
     // What the yard took of the person's own decision is read at once: the
     // whole queue, once per decision, however it was made; a decision the
-    // yard refused reads nothing.
+    // yard refused reads nothing. The list keeps the last one the phone made
+    // in sight, under the folded history, until the place is left or another
+    // yard selected; the fold is shut each time the place comes back.
     func testEachOwnDecisionTheYardTookReadsTheWholeQueueOnceAndARefusedOneReadsNone() async {
         func whole(_ count: Int) async {
             _ = await waitFor("\(count) whole reads", state: { self.calls("UserAsks").count }) { $0 == count }
         }
+        // A second paired yard, for a change of yard.
+        records.keepYard(PairedYard(name: "south", yard: "south", user: "jo", device: "phone", token: "yardr-dev-south-1"))
+        records.select("laptop")
         // A pick, past the unlock where the pick is weighty: the card goes
         // back to the list, which holds the ask as decided at once.
         let list = decisions()
         _ = await waitFor("the open asks", state: { list.state }) { $0.open.count == 3 }
+        XCTAssertNil(list.state.justDecided)
+        XCTAssertFalse(list.state.decidedOpen)
         let map = await opened("yd-map", 7)
         map.choose(1)
         unlock.promptResults = [true]
@@ -1377,14 +1384,36 @@ final class DecisionModelTests: XCTestCase {
         XCTAssertEqual(nav.decidePath, [])
         await whole(1)
         map.leave()
+        XCTAssertEqual(
+            list.state.justDecided,
+            DecidedLine(bead: "yd-map", ask: 7, question: "Who is U024BE7LH on slack?", what: "answered: jo")
+        )
 
-        // An approval of a run ask.
+        // An approval of a run ask, which replaces the line.
         let tidy = await opened("yd-tidy", 9)
         unlock.promptResults = [true]
+        fake.nextFor(yard: "laptop", path: "/user/call/UserAsks", FakeResponse.json(200, Self.asks(
+            open: [Self.links], decided: [Self.tidyApproved, Self.mapAnswered, Self.greetDeclined]
+        )))
         await tidy.approve()
         XCTAssertEqual(calls("ApproveAsk").count, 1)
         await whole(2)
         tidy.leave()
+        _ = await waitFor("the approval's line", state: { list.state.justDecided?.bead }) { $0 == "yd-tidy" }
+        XCTAssertEqual(list.state.justDecided?.what, "answered")
+
+        // The history opens under its row, and stays open while a card is
+        // pushed over the list and left. Leaving Decide shuts it and drops
+        // the line; coming back brings neither back.
+        list.toggleDecided()
+        nav.openDecision(yard: "laptop", bead: "yd-greet", ask: 5)
+        nav.closeDecision(yard: "laptop", bead: "yd-greet", ask: 5)
+        XCTAssertTrue(list.state.decidedOpen)
+        nav.place = .lines
+        XCTAssertNil(list.state.justDecided)
+        nav.place = .decide
+        XCTAssertFalse(list.state.decidedOpen)
+        XCTAssertNil(list.state.justDecided)
 
         // The giving of a secret.
         let login = await opened("yd-login", 34)
@@ -1396,10 +1425,23 @@ final class DecisionModelTests: XCTestCase {
 
         // Later and Decline.
         let links = await opened("yd-links", 3)
+        fake.nextFor(yard: "laptop", path: "/user/call/UserAsks", FakeResponse.json(200, Self.asks(
+            open: [Self.map], decided: [Self.linksAside, Self.greetDeclined]
+        )))
         await links.later()
         XCTAssertEqual(calls("DeferAsk").count, 1)
         await whole(4)
         links.leave()
+        _ = await waitFor("the put-aside line", state: { list.state.justDecided?.what }) { $0 == "put aside until 12:00" }
+
+        // Another yard takes the line with it, and it stays gone on the way
+        // back.
+        list.toggleDecided()
+        records.select("south")
+        records.select("laptop")
+        XCTAssertFalse(list.state.decidedOpen)
+        XCTAssertNil(list.state.justDecided)
+
         let greet = await opened("yd-map", 7)
         greet.declineWords("not now")
         await greet.decline()
@@ -1408,7 +1450,10 @@ final class DecisionModelTests: XCTestCase {
         await whole(5)
         greet.leave()
 
-        // A pick the yard refuses is none of the yard's: nothing is read.
+        // A pick the yard refuses is none of the yard's: nothing is read, and
+        // nothing is kept in sight.
+        nav.place = .lines
+        nav.place = .decide
         let refused = await opened("yd-map", 7)
         refused.choose(2)
         unlock.promptResults = [true]
@@ -1417,6 +1462,22 @@ final class DecisionModelTests: XCTestCase {
         XCTAssertEqual(refused.state.refusal, "that ask is not open")
         try? await Task.sleep(for: .milliseconds(100))
         XCTAssertEqual(calls("UserAsks").count, 5)
+        XCTAssertNil(mailroom.justDecided)
+        refused.leave()
+
+        // An answer that lands after the person left Decide keeps no line for
+        // their return.
+        let late = await opened("yd-map", 7)
+        late.choose(1)
+        unlock.holdNextPrompt = true
+        let held = Task { @MainActor in await late.pick() }
+        await unlock.waitForPrompt()
+        nav.place = .chat
+        await unlock.resumePrompt(true)
+        await held.value
+        await whole(6)
+        XCTAssertNil(mailroom.justDecided)
+        late.leave()
     }
 
     // Another client decides the open card's ask: the card reads the
@@ -1445,6 +1506,7 @@ final class DecisionModelTests: XCTestCase {
         XCTAssertEqual(calls("UserAsks").count, 2)
         XCTAssertFalse(list.state.open.contains { $0.bead == "yd-map" })
         XCTAssertEqual(list.state.decided.first { $0.bead == "yd-map" }?.what, "answered: jo")
+        XCTAssertNil(list.state.justDecided, "decided on another device: not this phone's")
         map.leave()
 
         // yd-links stays open through its note: its card reads nothing,
@@ -2806,6 +2868,7 @@ final class DecisionModelTests: XCTestCase {
     private static let mapAnswered = #"{"bead": "yd-map", "bead_title": "Who wrote in", "ask": 7, "question": "Who is U024BE7LH on slack?", "asker": "yardmaster", "since": "2026-10-08T09:30:00Z", "state": "answered", "option": 1, "option_label": "jo"}"#
     private static let mapDeclined = #"{"bead": "yd-map", "bead_title": "Who wrote in", "ask": 7, "question": "Who is U024BE7LH on slack?", "asker": "yardmaster", "since": "2026-10-08T09:30:00Z", "state": "declined", "words": "ask me on Monday", "identity": {"source": "slack", "sender": "U024BE7LH"}, "weight": [{"class": "as-user", "line": "writes who a sender is"}]}"#
     private static let tokenDeclined = #"{"bead": "yd-token", "bead_title": "The callback token", "ask": 18, "question": "What is the callback token?", "asker": "yardmaster", "since": "2026-10-08T09:30:00Z", "state": "declined", "secret": {"source": "crm", "env": ["CRM_UPDATE_TOKEN"], "line": "the token the yard calls back with"}, "weight": [{"class": "credential", "line": "gives a credential or an address to the yard"}]}"#
+    private static let tidyApproved = #"{"bead": "yd-tidy", "bead_title": "Tidy the sidings", "ask": 9, "question": "Remove the merged worktrees now?", "asker": "yardmaster", "since": "2026-10-08T09:30:00Z", "state": "answered"}"#
     private static let greetDeclined = #"{"bead": "yd-greet", "bead_title": "The greeting", "ask": 5, "question": "What should the tone of the greeting be?", "asker": "yardmaster", "since": "2026-10-08T09:30:00Z", "state": "declined", "words": "the greeting can wait"}"#
 
     /// A source add as a yard writes it (docs/api.md, `asks[].run`), with
