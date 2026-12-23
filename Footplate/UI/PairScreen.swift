@@ -37,8 +37,7 @@ struct PairScreen: View {
                         .themeType(.title)
                         .accessibilityAddTraits(.isHeader)
                 }
-                (Text("Pair this phone with a yard. Its operator opens a code with ")
-                    + Text("yardr user device pair").font(ThemeType.code.font))
+                Text("Pair this phone with a yard. In footplate on your computer, choose \"Pair a phone\" and scan the code.")
                     .themeType(.body)
                     .foregroundStyle(ThemeColor.textSecondary.color)
                 if let notice = model.notice {

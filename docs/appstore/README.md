@@ -26,7 +26,7 @@ The other fields are on the page of the iOS version.
 | `name.txt` | App Information, Name | 2 to 30 characters | 15 |
 | `subtitle.txt` | App Information, Subtitle | 30 characters | 25 |
 | `promotional-text.txt` | Version page, Promotional Text | 170 characters | 155 |
-| `description.txt` | Version page, Description | 4,000 characters, plain text | 2,477 |
+| `description.txt` | Version page, Description | 4,000 characters, plain text | 2,474 |
 | `keywords.txt` | Version page, Keywords | 100 bytes, keywords of more than two characters | 90 |
 | `shots/iphone/` | Version page, iPhone screenshots, the 6.9 inch display | 1 to 10 files, `.jpeg`, `.jpg` or `.png`, no alpha, 1260 x 2736, 1290 x 2796 or 1320 x 2868 | 6 to upload, each 1320 x 2868, no alpha |
 | `shots/iphone-medium/` | Version page, iPhone screenshots, the required Dynamic Island medium display | 1 to 10 files, `.jpeg`, `.jpg` or `.png`, no alpha, 1179 x 2556 or 1206 x 2622 | 6 to upload, each 1206 x 2622, no alpha |
@@ -128,6 +128,7 @@ names in lowercase, even at the start of a sentence, as the design system has it
 | The Android Keystore | The Keychain, this device only (`Yard/Records.swift`) | "the iOS Keychain, on this phone only" |
 | yardr.dev/privacy says what the app keeps and sends | The page covers both apps, and the policy has its own field (Privacy Policy URL) | dropped |
 | While the app is open, it tells you | The permission prompt says the same (`UI/YardTabs.swift`) | kept, with "if you allow notifications" |
+| On your own machine, a yardr command shows both | footplate on the computer has Pair a phone, and the first screen sends a new person there (`UI/PairScreen.swift`) | In footplate on your computer, "Pair a phone" shows both |
 
 New sentences, beyond the ones the table covers: Try a demo, which the first
 screen offers (`Demo/`); the drawer sentence, about the button at the top left

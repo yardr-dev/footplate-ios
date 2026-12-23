@@ -7,7 +7,8 @@ import XCTest
 // screen a person with no yard sees, with the button, and the demo's tabs
 // under their banner with the data the yard makes up, Chat on the
 // coordinator's conversation with the crew sheet and the yard drawer over it,
-// in the system's dark and light, at phone and pad size. Hand-run for the bead note; the gate
+// in the system's dark and light, at phone and pad size, the Pair screen at the
+// largest text size too. Hand-run for the bead note; the gate
 // runs it too, and it asserts that each screen renders non-empty, that the
 // demo has data to draw and that the question's card opened from Chat draws
 // as the one over Decide's list. PNGs land in
@@ -44,8 +45,21 @@ final class DemoScreenshotTests: XCTestCase {
         // The camera is there on a phone, so the screen is drawn as a
         // phone's: Scan, Type the code and Try a demo.
         let screen = PairScreen(model: pair, scannerAvailable: true, onDemo: {})
-        try await render(screen, scene: scene, size: phone, style: .dark, to: dir.appendingPathComponent("first-iphone-dark.png"))
-        try await render(screen, scene: scene, size: phone, style: .light, to: dir.appendingPathComponent("first-iphone-light.png"))
+        // The sentence a new person reads first stands whole, at the default
+        // text size and at the largest (footplate-ios-hkkt). It is read off the
+        // picture, punctuation aside: OCR reads a quote mark its own way.
+        let sentence = "Pair this phone with a yard In footplate on your computer choose Pair a phone and scan the code"
+        for (text, tag) in [(DynamicTypeSize.large, ""), (.accessibility5, "-ax5")] {
+            for (style, word) in [(UIUserInterfaceStyle.dark, "dark"), (.light, "light")] {
+                let shot = try await renderScreenshot(
+                    screen.environment(\.dynamicTypeSize, text), scene: scene, size: phone, style: style,
+                    to: dir.appendingPathComponent("first\(tag)-iphone-\(word).png")
+                )
+                let read = try words(in: shot).filter { $0.isLetter || $0.isWhitespace }
+                    .split(whereSeparator: \.isWhitespace).joined(separator: " ")
+                XCTAssertTrue(read.contains(sentence), "the sentence is not whole in \(word) at \(text): \(read)")
+            }
+        }
         try await render(screen, scene: scene, size: pad, style: .dark, to: dir.appendingPathComponent("first-ipad-dark.png"))
     }
 

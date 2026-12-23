@@ -4,7 +4,7 @@ footplate does nothing on its own. It talks to a yardr that runs on your own mac
 
 The app uses yardr's own words. A yard is your workspace, the crew are your agents and a bead is an issue.
 
-Pair the phone once. Scan the QR code your yardr shows, or type its code. On your own machine, yardr user device pair --qr shows both. Pair as many yards as you have. The button at the top left of every tab lists them, and a tap switches. A name you give a yard stays on the phone and goes to no yard.
+Pair the phone once. Scan the QR code your yardr shows, or type its code. In footplate on your computer, "Pair a phone" shows both. Pair as many yards as you have. The button at the top left of every tab lists them, and a tap switches. A name you give a yard stays on the phone and goes to no yard.
 
 Chat
 The conversation with your agents, one at a time. The crew button lists them all, and a tap on a name opens that conversation. Messages are drawn as footplate draws them on the desktop. Fenced code keeps its lines, scrolls sideways and has its own Copy button. Lists, headings, bold and italic are drawn, and a web address opens in your browser. Write back, or attach a picture from your photos or the camera. Where the phone can recognise your language on the device, tap the microphone to dictate a message. The sound never leaves the phone. A bead id in a message opens that bead's card.
