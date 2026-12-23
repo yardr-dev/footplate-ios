@@ -105,8 +105,6 @@ Under `Footplate/`:
   Upgrade notices on too; Shell cards and General cards on only after the
   phone's unlock and then with `weighed`, which a cancelled unlock never sends
   and a phone with no screen lock cannot give.
-  A swipe that shuts the drawer may begin on a switch, which takes it for a
-  press: `YardTabs` turns nothing once the drawer is shut.
   A yard that refuses the call as one it does not have says footplate's
   old-yard sentence (`SettingSwitch.refusal`). The drawer's foot is the selected
   yard's: an operator's has the Providers entry (`InboxState.providers`) and
@@ -202,7 +200,10 @@ Under `Footplate/`:
   opens, `CrewScreen`), at 85 per cent of the width and at most 360 points over a scrim, which
   a scrim tap, Back (Escape or the accessibility escape) or a swipe toward its
   edge shuts and nothing opens from the screen's edge, where the system's back
-  is; and `YardSwitchView`, the yard drawer `YardTabs` puts in it (the file
+  is; the swipe that shuts it presses nothing, since every row, button and
+  switch in it takes its press through `PanelPress`, which acts once the touch
+  is over and only where the panel still stands;
+  and `YardSwitchView`, the yard drawer `YardTabs` puts in it (the file
   keeps the name of the sheet it replaced): the yards, the current one's row a
   menu with Rename this yard and Forget this yard, Pair another yard last, and
   a foot with the Providers entry and the yard's switches, pinned under the

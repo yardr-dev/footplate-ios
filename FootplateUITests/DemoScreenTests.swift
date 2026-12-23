@@ -123,8 +123,14 @@ final class DemoScreenTests: XCTestCase {
         app.openDrawer()
         XCTAssertTrue(notices.waitForExistence(timeout: 5))
         XCTAssertEqual(notices.value as? String, "1", "the swipe that shut the drawer turned the switch")
-        app.closeDrawerBySwipe()
+        // Nor is it a press of a row it begins on: the Providers sheet does
+        // not come up as the drawer shuts.
+        let providers = app.buttons["Providers"]
+        XCTAssertTrue(providers.waitForExistence(timeout: 5))
+        let row = providers.coordinate(withNormalizedOffset: CGVector(dx: 0.92, dy: 0.5))
+        row.press(forDuration: 0.05, thenDragTo: row.withOffset(CGVector(dx: -220, dy: 0)))
         XCTAssertTrue(waitFor { !self.yardSwitchLeave(app).exists })
+        XCTAssertFalse(app.navigationBars["Providers"].waitForExistence(timeout: 2), "the swipe that shut the drawer pressed Providers")
 
         // The drawer opens on the first tap in a place visited for the
         // first time too, tapped straight after the tab change.

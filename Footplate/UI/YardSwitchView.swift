@@ -28,6 +28,9 @@ struct YardSwitchView: View {
     var onForget: () -> Void = {}
     var onSwitch: (SettingSwitch, Bool) -> Void = { _, _ in }
     var onProviders: () -> Void = {}
+    /// Every button and switch here takes its press through this: the drawer's
+    /// swipe may begin on one.
+    @Environment(\.panelPress) private var press
     /// What a pinned foot leaves the list at the least: two yards of 64 and
     /// Pair another yard's 48, as tall as the person's text makes them.
     @ScaledMetric private var listRoom: CGFloat = 176
@@ -118,7 +121,7 @@ struct YardSwitchView: View {
                             .padding(.horizontal, 20)
                     }
                     if yard.canPairAgainByQR {
-                        Button("Pair again by QR", action: onPairAgainByQR)
+                        Button("Pair again by QR") { press { onPairAgainByQR() } }
                             .themeType(.meta)
                             .foregroundStyle(ThemeColor.textAccent.color)
                             .frame(maxWidth: .infinity, minHeight: 44, alignment: .leading)
@@ -132,7 +135,9 @@ struct YardSwitchView: View {
             // The next yard to come. The demo yard is nothing to pair
             // another beside, and pairing a real one is what leaving it is
             // for.
-            Button(action: onPairAnother) {
+            Button {
+                press { onPairAnother() }
+            } label: {
                 HStack(spacing: 10) {
                     Image(systemName: "plus")
                         .font(.system(size: 16, weight: .semibold))
@@ -167,8 +172,8 @@ struct YardSwitchView: View {
     private func yardButton(_ yard: YardRow) -> some View {
         if yard.selected, !state.demo {
             Menu {
-                Button("Rename this yard", action: onRename)
-                Button("Forget this yard", role: .destructive, action: onForget)
+                Button("Rename this yard") { press { onRename() } }
+                Button("Forget this yard", role: .destructive) { press { onForget() } }
             } label: {
                 label(of: yard, chevron: true)
             }
@@ -177,7 +182,7 @@ struct YardSwitchView: View {
             .accessibilityHint("Rename or forget this yard")
         } else {
             Button {
-                onSelect(yard.name)
+                press { onSelect(yard.name) }
             } label: {
                 label(of: yard, chevron: false)
             }
@@ -251,7 +256,9 @@ struct YardSwitchView: View {
                     .padding(.top, 12)
                     .padding(.bottom, 4)
                 if state.providers {
-                    Button(action: onProviders) {
+                    Button {
+                        press { onProviders() }
+                    } label: {
                         HStack(spacing: 8) {
                             Text("Providers")
                                 .themeType(.label)
@@ -268,7 +275,7 @@ struct YardSwitchView: View {
                     .buttonStyle(.plain)
                 }
                 ForEach(state.switches, id: \.of) { row in
-                    SwitchRowView(row: settled ? SwitchRow(of: row.of, on: row.on) : row, onChange: { onSwitch(row.of, $0) })
+                    SwitchRowView(row: settled ? SwitchRow(of: row.of, on: row.on) : row, onChange: { on in press { onSwitch(row.of, on) } })
                         .padding(.bottom, 8)
                 }
                 if state.notOperator {

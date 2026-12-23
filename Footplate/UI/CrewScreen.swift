@@ -9,6 +9,8 @@ import SwiftUI
 struct CrewScreen: View {
     @Bindable var model: InboxModel
     @Bindable var notifier: Notifier
+    /// A row takes its press through this: the sheet's swipe may begin on one.
+    @Environment(\.panelPress) private var press
 
     var body: some View {
         VStack(spacing: 0) {
@@ -126,7 +128,7 @@ struct CrewScreen: View {
 
     private func inboxButton(_ row: Row) -> some View {
         Button {
-            model.open(row.name)
+            press { model.open(row.name) }
         } label: {
             inboxRow(row)
         }

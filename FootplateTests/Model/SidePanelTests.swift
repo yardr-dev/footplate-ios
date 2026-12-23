@@ -3,10 +3,11 @@ import SwiftUI
 import XCTest
 
 // The one header's two drawn pieces held to their numbers (the one-header
-// design, 3.2 and 3.3): the burger's strokes, the side panel's width, and
-// which drag closes it. What stands on screen is the screenshot suites' to
-// show (TabsScreenshotTests, DemoScreenshotTests), and the burger, the scrim,
-// Escape and the swipe are YardDrawerTests', by hand in a simulator.
+// design, 3.2 and 3.3): the burger's strokes, the side panel's width, which
+// drag closes it, and when a press in it does nothing. What stands on screen is
+// the screenshot suites' to show (TabsScreenshotTests, DemoScreenshotTests),
+// and the burger, the scrim, Escape and the swipe are YardDrawerTests', by hand
+// in a simulator.
 @MainActor
 final class SidePanelTests: XCTestCase {
     /// The box of each subpath of `path`, as `addRect` draws them.
@@ -91,5 +92,29 @@ final class SidePanelTests: XCTestCase {
         XCTAssertTrue(closes(80, .trailing))
         XCTAssertFalse(closes(-80, .trailing))
         XCTAssertTrue(closes(30, predicted: 200, .trailing))
+    }
+
+    func testAPressInAPanelWaitsForTheTouchAndDoesNothingOnceItIsShut() async {
+        var shown = true
+        var ran = 0
+        // Fulfilled when the press asks whether its panel is shown, which it
+        // does after the touch: nothing here waits on the clock.
+        var looked = expectation(description: "a press on a shown panel looks")
+        let press = PanelPress {
+            looked.fulfill()
+            return shown
+        }
+
+        press { ran += 1 }
+        XCTAssertEqual(ran, 0, "not before the touch is over")
+        await fulfillment(of: [looked], timeout: 5)
+        XCTAssertEqual(ran, 1, "a plain tap acts")
+
+        // The swipe that shuts the panel is over before the press looks.
+        looked = expectation(description: "a press whose panel has shut looks")
+        press { ran += 1 }
+        shown = false
+        await fulfillment(of: [looked], timeout: 5)
+        XCTAssertEqual(ran, 1, "a shut panel's press does nothing")
     }
 }

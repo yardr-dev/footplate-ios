@@ -49,15 +49,16 @@ final class YardDrawerTests: XCTestCase {
             XCTAssertTrue(title.exists, "the place stands where it was")
         }
 
-        // Nothing opens it from the screen's edge: a drag from the left edge
-        // across the screen leaves the place as it was.
-        app.tabBars.buttons["Chat"].tap()
-        XCTAssertTrue(app.anyPlaceTitle.waitForExistence(timeout: 10))
+        // Nothing opens it from the screen's edge. Use Pages because a drag
+        // across Chat can begin and end on one of its full-width crew rows.
+        app.tabBars.buttons["Pages"].tap()
+        let pagesTitle = app.placeTitle("Pages")
+        XCTAssertTrue(pagesTitle.waitForExistence(timeout: 10))
         let edge = app.coordinate(withNormalizedOffset: CGVector(dx: 0.0, dy: 0.5))
         let middle = app.coordinate(withNormalizedOffset: CGVector(dx: 0.6, dy: 0.5))
         edge.press(forDuration: 0.05, thenDragTo: middle)
         XCTAssertFalse(app.eventually { app.drawer.exists }, "an edge swipe does not open the drawer")
-        XCTAssertTrue(app.anyPlaceTitle.exists)
+        XCTAssertTrue(pagesTitle.exists)
     }
 
     @MainActor

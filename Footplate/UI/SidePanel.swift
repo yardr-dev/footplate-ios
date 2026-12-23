@@ -12,7 +12,8 @@ import UIKit
 // the scrim, the Escape key, the accessibility escape, a swipe toward the edge
 // the panel came from, or a choice the content makes by clearing the flag
 // closes it. Nothing opens it from the screen's edge: the left edge swipe is
-// the system's back inside a place's stack.
+// the system's back inside a place's stack. The swipe that closes it presses
+// nothing it began on: what it shows takes each press by `PanelPress`.
 struct SidePanel<Content: View>: View {
     /// The edge it comes from, and goes back to.
     var edge: HorizontalEdge
@@ -60,6 +61,7 @@ struct SidePanel<Content: View>: View {
 
     private var panel: some View {
         content()
+            .environment(\.panelPress, PanelPress { isPresented })
             .frame(maxWidth: .infinity, maxHeight: .infinity)
             .background(ThemeColor.surfaceApp.color.ignoresSafeArea())
             // The hairline on the panel's inner edge, as the design page
@@ -107,5 +109,37 @@ struct SidePanel<Content: View>: View {
         let toward: CGFloat = edge == .leading ? -1 : 1
         guard abs(translation.width) > abs(translation.height) else { return false }
         return translation.width * toward > 60 || predicted.width * toward > 160
+    }
+}
+
+/// How what a side panel shows takes a press: a row, a button or a switch. The
+/// swipe that shuts the panel may begin on one, which takes the same touch for a
+/// press of its own, as the panel's drag runs beside theirs. So the action waits
+/// until the touch is over, by when that swipe has shut the panel, and then does
+/// nothing. Cancelling the press while the finger moves would not do instead: of
+/// the ways tried only `disabled` cancels a button's, which greys the rows, and
+/// a switch still turns.
+struct PanelPress {
+    /// Whether the panel is still shown; outside a panel, always.
+    var shown: @MainActor () -> Bool = { true }
+
+    @MainActor
+    func callAsFunction(_ action: @escaping @MainActor () -> Void) {
+        Task {
+            guard shown() else { return }
+            action()
+        }
+    }
+}
+
+private struct PanelPressKey: EnvironmentKey {
+    static var defaultValue: PanelPress { PanelPress() }
+}
+
+extension EnvironmentValues {
+    /// The press of the side panel a view stands in, which the panel sets.
+    var panelPress: PanelPress {
+        get { self[PanelPressKey.self] }
+        set { self[PanelPressKey.self] = newValue }
     }
 }

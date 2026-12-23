@@ -69,6 +69,16 @@ final class ChatScreenTests: XCTestCase {
         app.closeCrewSheetBySwipe()
         XCTAssertTrue(waitFor { !app.crewSheet.exists }, "a swipe toward the edge shuts the sheet")
         XCTAssertTrue(app.placeTitle("signalman").exists)
+        // Nor is it a press of a row it begins on: another crew member's, and
+        // Chat stays on the signalman's conversation.
+        app.openCrewSheet()
+        let shunter = app.crewRow("shunter")
+        XCTAssertTrue(shunter.waitForExistence(timeout: 5))
+        let row = shunter.coordinate(withNormalizedOffset: CGVector(dx: 0.08, dy: 0.5))
+        row.press(forDuration: 0.05, thenDragTo: row.withOffset(CGVector(dx: 220, dy: 0)))
+        XCTAssertTrue(waitFor { !app.crewSheet.exists }, "a swipe toward the edge shuts the sheet")
+        XCTAssertFalse(app.placeTitle("shunter").waitForExistence(timeout: 2), "the swipe pressed the shunter's row")
+        XCTAssertTrue(app.placeTitle("signalman").exists)
 
         // The yardmaster's row brings the first conversation back.
         app.openConversation("yardmaster")
