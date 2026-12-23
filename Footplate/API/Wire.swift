@@ -261,6 +261,22 @@ struct Settings: Equatable, Sendable {
     /// Empty to a device that is no operator's, and on a yard from before
     /// the key, which the Shell cards row reads alike: off.
     var shellCards: String = ""
+    /// `true` or `false`: whether the yardmaster may file a general card.
+    /// Always there for an operator's device, so empty is a yard from before
+    /// the switch, which has no row for it; empty to any other device.
+    var generalCards: String = ""
+    /// `notify` or `off`: whether the yard mails of a new release. Empty as
+    /// `generalCards` is.
+    var autoUpgrade: String = ""
+
+    /// The value of the switch's setting, empty where the yard told none.
+    func value(of setting: SettingSwitch) -> String {
+        switch setting {
+        case .shellCards: shellCards
+        case .generalCards: generalCards
+        case .upgradeNotices: autoUpgrade
+        }
+    }
 }
 
 /// What `ProviderStatus` answers: one entry for each harness kind whose
@@ -1069,6 +1085,8 @@ extension Settings: Codable {
         case blobMaxBytes = "blob_max_bytes"
         case filesMax = "files_max"
         case shellCards = "shell_cards"
+        case generalCards = "general_cards"
+        case autoUpgrade = "auto_upgrade"
     }
     init(from decoder: Decoder) throws {
         let box = try decoder.container(keyedBy: CodingKeys.self)
@@ -1076,6 +1094,8 @@ extension Settings: Codable {
         blobMaxBytes = box.string(.blobMaxBytes)
         filesMax = box.string(.filesMax)
         shellCards = box.string(.shellCards)
+        generalCards = box.string(.generalCards)
+        autoUpgrade = box.string(.autoUpgrade)
     }
 }
 

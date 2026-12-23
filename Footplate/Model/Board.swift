@@ -133,12 +133,16 @@ struct Board: Equatable, Sendable {
     var beadEvents: [String: Int64] = [:]
     /// The seq of the last event applied.
     var applied: Int64
-    /// Whether the yardmaster may file a shell card, as the yard last said
-    /// it, for a device that is the yard's operator's; nil for any other,
-    /// whom the yard tells nothing of it and who is offered no Shell cards
-    /// row. An operator's device whose yard sends no `shell_cards` (one
-    /// from before the key) reads off, as footplate reads it.
-    var shellCards: Bool? = nil
+    /// The yard's switches and whether each stands on, as the yard last said
+    /// it, for a device that is the yard's operator's; empty for any other,
+    /// whom the yard tells nothing of them and who is offered no row. An
+    /// operator's device always has Shell cards, off where its yard sends no
+    /// `shell_cards` (one from before the key, or that never set it), as
+    /// footplate reads it; any other switch its yard does not tell is not
+    /// here, since that yard is from before the switch and refuses it.
+    var switches: [SettingSwitch: Bool] = [:]
+    /// The device is the yard's operator's.
+    var isOperators: Bool { switches[.shellCards] != nil }
 
     init(me: String, head: Int64) {
         self.me = me
@@ -183,11 +187,11 @@ struct Board: Equatable, Sendable {
             board = moved
         } else if event.kind == "reaction" {
             board = moved.react(event)
-        } else if event.kind == "setting_changed", event.text("key") == shellCardsKey, !event.text("value").isEmpty {
+        } else if event.kind == "setting_changed", let turned = SettingSwitch(rawValue: event.text("key")), !event.text("value").isEmpty {
             // The switch moved, here or on the yard's machine: the yard
             // tells its value to the operator's devices alone, so there is
             // nothing to move on any other, and no value says nothing.
-            if moved.shellCards != nil { moved.shellCards = event.text("value") == "true" }
+            if moved.switches[turned] != nil { moved.switches[turned] = turned.isOn(event.text("value")) }
             board = moved
         } else {
             board = moved
@@ -449,15 +453,14 @@ struct Board: Equatable, Sendable {
         // The yard's operator is the user it names; a yard that names none
         // has no operator's device.
         if !loaded.settings.operator.isEmpty, loaded.settings.operator == me {
-            board.shellCards = loaded.settings.shellCards == "true"
+            for one in SettingSwitch.allCases {
+                let value = loaded.settings.value(of: one)
+                if one == .shellCards || !value.isEmpty { board.switches[one] = one.isOn(value) }
+            }
         }
         return board.notices(loaded.notifications.notifications)
     }
 }
-
-/// The key of the yard's one switch the phone turns: whether the
-/// yardmaster may file a shell card.
-let shellCardsKey = "shell_cards"
 
 private func withReactionChanges(_ reactions: [Reaction], _ changes: [String: String]) -> [Reaction] {
     if changes.isEmpty { return reactions }

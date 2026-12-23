@@ -101,26 +101,32 @@ final class DemoTransportTests: XCTestCase {
         XCTAssertEqual(refused, .refused(code: "error", message: "That harness is not installed or has no sign-in way."))
     }
 
-    // The Shell cards switch of the demo yard, as a real yard has it: off
-    // at the start, refused on without `weighed` before anything is written,
-    // turned on with it and off without, and read back as it stands, with
-    // the one switch it has.
-    func testTheShellCardsSwitchIsOffAtTheStartAndTakesOnOnlyWeighed() async throws {
+    // The switches of the demo yard, as a real yard has them: a weighty one
+    // refused on without `weighed` before anything is written, turned on with
+    // it and off without, upgrade notices taking none either way, each read
+    // back as it stands, and any other key refused with the three named.
+    func testAWeightySwitchTakesOnOnlyWeighedAndUpgradeNoticesTakesNone() async throws {
         let client = try client(DemoTransport())
-        let at = try await client.settings()
-        XCTAssertEqual(at.shellCards, "false")
-        let unweighed = await raisedApiError { _ = try await client.setSwitch(key: "shell_cards", on: true, actor: "guest") }
-        XCTAssertEqual(unweighed, .refused(code: "error", message: "turning shell_cards on is weighty code: it takes weighed"))
-        let stillOff = try await client.settings()
-        XCTAssertEqual(stillOff.shellCards, "false")
-        let on = try await client.setSwitch(key: "shell_cards", on: true, actor: "guest", weighed: true)
-        XCTAssertEqual(on, SwitchChange(key: "shell_cards", was: false, now: true))
-        let nowOn = try await client.settings()
-        XCTAssertEqual(nowOn.shellCards, "true")
-        let off = try await client.setSwitch(key: "shell_cards", on: false, actor: "guest")
-        XCTAssertEqual(off, SwitchChange(key: "shell_cards", was: true, now: false))
-        let none = await raisedApiError { _ = try await client.setSwitch(key: "general_cards", on: false, actor: "guest") }
-        XCTAssertEqual(none, .refused(code: "error", message: "no switch \"general_cards\"; there is: shell_cards"))
+        for turned in SettingSwitch.allCases {
+            let key = turned.key
+            _ = try await client.setSwitch(key: key, on: false, actor: "guest")
+            if turned != .upgradeNotices {
+                let unweighed = await raisedApiError { _ = try await client.setSwitch(key: key, on: true, actor: "guest") }
+                XCTAssertEqual(unweighed, .refused(code: "error", message: "turning \(key) on is weighty code: it takes weighed"))
+                let stillOff = try await client.settings()
+                XCTAssertEqual(stillOff.value(of: turned), "false")
+            }
+            let on = try await client.setSwitch(key: key, on: true, actor: "guest", weighed: turned != .upgradeNotices)
+            XCTAssertEqual(on, SwitchChange(key: key, was: false, now: true))
+            let nowOn = try await client.settings()
+            XCTAssertEqual(nowOn.value(of: turned), turned == .upgradeNotices ? "notify" : "true")
+            let off = try await client.setSwitch(key: key, on: false, actor: "guest")
+            XCTAssertEqual(off, SwitchChange(key: key, was: true, now: false))
+        }
+        let none = await raisedApiError { _ = try await client.setSwitch(key: "max_sessions", on: false, actor: "guest") }
+        XCTAssertEqual(none, .refused(
+            code: "error", message: "no switch \"max_sessions\"; there is: shell_cards, general_cards, auto_upgrade"
+        ))
     }
 
     func testAWriteIsToldToTheStreamOpenBeforeItAndToOneOpenedAfterIt() async throws {

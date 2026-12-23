@@ -81,15 +81,17 @@ class FakeEdgeResponseTests(unittest.TestCase):
     def test_another_accounts_yard_answers_settings_as_a_member_reads_them(self):
         canned = json.loads(fake_edge.REPLIES["Settings"])["result"]
         self.assertEqual(canned["operator"], "jo")
-        self.assertIn("shell_cards", canned)
+        for switch in fake_edge.SWITCHES:
+            self.assertIn(switch, canned)
         for own in (None, "", "south", "laptop"):
             self.assertEqual(fake_edge.settings_for(fake_edge.REPLIES["Settings"], own), fake_edge.REPLIES["Settings"], own)
         member = json.loads(fake_edge.settings_for(fake_edge.REPLIES["Settings"], "alice/lab"))["result"]
         self.assertEqual(member["operator"], "alice")
-        self.assertNotIn("shell_cards", member, "a yard tells a member no Shell cards")
+        for switch in fake_edge.SWITCHES:
+            self.assertNotIn(switch, member, "a yard tells a member no switch")
         # Nothing else of the board's settings is touched.
         for key in canned:
-            if key not in ("operator", "shell_cards"):
+            if key not in ("operator", *fake_edge.SWITCHES):
                 self.assertEqual(member[key], canned[key], key)
         self.assertIsNone(fake_edge.settings_for(None, "alice/lab"))
 

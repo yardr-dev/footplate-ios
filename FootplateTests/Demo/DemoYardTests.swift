@@ -225,26 +225,29 @@ final class DemoYardTests: XCTestCase {
         XCTAssertEqual(yard.events.count, 1)
     }
 
-    // The Shell cards switch: off as a yard starts, and a change of it is
-    // the `setting_changed` a device of the operator is told its value by,
-    // which moves the board's switch, the demo's device being its operator.
-    func testTheShellCardsSwitchIsToldAsASettingChangeTheBoardReads() throws {
+    // The switches: general cards alone on, as a yard starts, and a change of
+    // one is the `setting_changed` a device of the operator is told its value
+    // by, in the setting's own words, which moves the board's switch, the
+    // demo's device being its operator.
+    func testASwitchIsToldAsASettingChangeTheBoardReads() throws {
         var yard = demoYard()
-        XCTAssertEqual(yard.settings.shellCards, "false")
+        XCTAssertEqual(SettingSwitch.allCases.map { yard.settings.value(of: $0) }, ["false", "true", "off"])
         var board = Board.of(loaded(yard))
-        XCTAssertEqual(board.shellCards, false)
-        let change = yard.setShellCards(true)
-        XCTAssertEqual(change, SwitchChange(key: "shell_cards", was: false, now: true))
-        XCTAssertEqual(yard.settings.shellCards, "true")
-        let event = try XCTUnwrap(yard.events.last)
-        XCTAssertEqual(event.kind, "setting_changed")
-        XCTAssertEqual(event.text("key"), "shell_cards")
-        XCTAssertEqual(event.text("value"), "true")
-        board = board.apply(event).board
-        XCTAssertEqual(board.shellCards, true)
-        XCTAssertEqual(yard.setShellCards(false), SwitchChange(key: "shell_cards", was: true, now: false))
-        board = board.apply(try XCTUnwrap(yard.events.last)).board
-        XCTAssertEqual(board.shellCards, false)
+        XCTAssertEqual(board.switches, [.shellCards: false, .generalCards: true, .upgradeNotices: false])
+        for (turned, on, value) in [
+            (SettingSwitch.shellCards, true, "true"), (.shellCards, false, "false"),
+            (.generalCards, false, "false"), (.generalCards, true, "true"),
+            (.upgradeNotices, true, "notify"), (.upgradeNotices, false, "off"),
+        ] {
+            XCTAssertEqual(yard.set(turned, on: on), SwitchChange(key: turned.key, was: !on, now: on))
+            XCTAssertEqual(yard.settings.value(of: turned), value)
+            let event = try XCTUnwrap(yard.events.last)
+            XCTAssertEqual(event.kind, "setting_changed")
+            XCTAssertEqual(event.text("key"), turned.key)
+            XCTAssertEqual(event.text("value"), value)
+            board = board.apply(event).board
+            XCTAssertEqual(board.switches[turned], on)
+        }
     }
 
     func testLaterAndDeclineTakeTheQuestionOffTheListToo() throws {

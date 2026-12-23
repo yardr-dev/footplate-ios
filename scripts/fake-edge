@@ -175,11 +175,16 @@ def bead_page(bead, yard):
     )
 
 
+# The keys of the yard's switches, as Footplate/Model/SettingSwitch.swift has
+# them.
+SWITCHES = ("shell_cards", "general_cards", "auto_upgrade")
+
+
 def settings_for(answer, yard):
     """The Settings a yard answers a device that is no operator's: another
     account's yard is named `owner/yard` at the edge, and its operator is that
     owner, never the user (jo) this stand-in pairs, so the phone is a member
-    there. A yard tells `shell_cards` to its operator's devices alone. The
+    there. A yard tells its switches to its operator's devices alone. The
     account's own yard and a yard of its own hold no slash, and answer as
     they are canned."""
     if not answer or "/" not in (yard or ""):
@@ -188,7 +193,8 @@ def settings_for(answer, yard):
     result = reply.get("result")
     if isinstance(result, dict):
         result["operator"] = yard.split("/", 1)[0]
-        result.pop("shell_cards", None)
+        for switch in SWITCHES:
+            result.pop(switch, None)
     return json.dumps(reply, sort_keys=True, separators=(",", ":"))
 
 

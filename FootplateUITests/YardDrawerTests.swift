@@ -16,8 +16,8 @@ import XCTest
 // the pairing stands for what runs next. Pair another yard opens the Pair
 // cover; a yard of another account's, paired through it, is the member's:
 // choosing a yard selects it, shuts the drawer and keeps the place, and the
-// member's foot has the one line in place of Providers and the Shell cards
-// switch. The gate never runs them.
+// member's foot has the one line in place of Providers and the yard's
+// switches. The gate never runs them.
 final class YardDrawerTests: XCTestCase {
     private let memberLine = "Providers and Shell cards are the operator's"
 
@@ -118,12 +118,14 @@ final class YardDrawerTests: XCTestCase {
         let app = launched()
         forgetTheMembersYard(app)
 
-        // The operator's foot: the Providers entry and the Shell cards switch,
+        // The operator's foot: the Providers entry and the yard's switches,
         // under the one yard's row, with the count in the head.
         app.openDrawer()
         XCTAssertTrue(app.staticTexts["1 paired"].exists)
         XCTAssertTrue(app.buttons["Providers"].exists)
-        XCTAssertTrue(app.switches["Shell cards"].exists)
+        for name in ["Shell cards", "General cards", "Upgrade notices"] {
+            XCTAssertTrue(app.switches[name].exists, name)
+        }
         XCTAssertFalse(app.staticTexts[memberLine].exists)
         attach(app, "Drawer with one yard")
 
@@ -172,7 +174,7 @@ final class YardDrawerTests: XCTestCase {
         }
         XCTAssertTrue(app.staticTexts[memberLine].waitForExistence(timeout: 10), "the member's foot is the one line")
         XCTAssertFalse(app.buttons["Providers"].exists, "a member has no Providers")
-        XCTAssertFalse(app.switches["Shell cards"].exists, "a member has no Shell cards")
+        XCTAssertFalse(app.switches.firstMatch.exists, "a member has no switch")
         attach(app, "Drawer with a member's yard")
         app.closeDrawerBySwipe()
         XCTAssertTrue(app.eventually { !app.drawer.exists })

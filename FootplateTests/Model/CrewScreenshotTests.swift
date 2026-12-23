@@ -23,7 +23,8 @@ import XCTest
 // of another account's the account is a member of, and with a yard of each
 // way its channel can stand (footplate-ios-ja7d), and the yard drawer of an
 // operator's device with its Shell cards row off, on and from before the
-// switch (footplate-ios-m49h; the drawer is footplate-ios-dvqk's, and the
+// switch (footplate-ios-m49h), and with the yard's three switches
+// (footplate-ios-vakw; the drawer is footplate-ios-dvqk's, and the
 // shots still carry the names of the sheet it replaced). Hand-run for the bead
 // note; the gate runs it too, and it only asserts that each screen
 // renders non-empty at phone size, and, of a conversation, that an older page
@@ -1193,26 +1194,55 @@ final class CrewScreenshotTests: XCTestCase {
         // The operator sees the switch off, then on only after the unlock
         // and the yard's answer. Capture the same yard drawer in each state
         // and appearance.
-        XCTAssertEqual(inbox.state.shellCards, ShellCardsRow(on: false))
+        XCTAssertEqual(inbox.state.row(.shellCards), SwitchRow(of: .shellCards, on: false))
         try await shoot("off")
-        await inbox.turnShellCards(true)
+        await inbox.turn(.shellCards, on: true)
         XCTAssertEqual(unlock.reasons, ["turn on shell cards in south"])
         XCTAssertEqual(home.switches.map { $0.1 }, [true])
         XCTAssertEqual(home.switches.map { $0.2 }, [true])
-        XCTAssertEqual(inbox.state.shellCards, ShellCardsRow(on: true))
+        XCTAssertEqual(inbox.state.row(.shellCards), SwitchRow(of: .shellCards, on: true))
         try await shoot("on")
-        await inbox.turnShellCards(false)
+        await inbox.turn(.shellCards, on: false)
         home.switchRefuse = .refused(code: "error", message: "no such method SetSwitch")
-        await inbox.turnShellCards(true)
-        XCTAssertEqual(inbox.state.shellCards, ShellCardsRow(on: false, said: shellCardsTooOld))
+        await inbox.turn(.shellCards, on: true)
+        XCTAssertEqual(inbox.state.row(.shellCards), SwitchRow(of: .shellCards, on: false, said: SettingSwitch.shellCards.tooOld))
         try await shoot("old")
         try await renderScreenshot(
             YardSwitchView(state: inbox.state).environment(\.dynamicTypeSize, .accessibility3),
             scene: scene, size: phone, style: .light, to: dir.appendingPathComponent("switch-shell-cards-old-ax.png")
         )
+        // A yard that tells all three switches: the drawer whole in light and
+        // dark, on the smallest phone, at the largest standard text size and at
+        // the largest of all. Three sentences pinned under the list would push
+        // the yards out of the small and the large ones (footplate-ios-vakw):
+        // the list keeps its room, down to Pair another yard, in each.
+        homeLoaded.settings = Settings(operator: "jo", shellCards: "false", generalCards: "true", autoUpgrade: "off")
+        home.up(homeLoaded)
+        home.switchRefuse = nil
+        await inbox.turn(.shellCards, on: true)
+        await inbox.turn(.shellCards, on: false)
+        XCTAssertEqual(inbox.state.switches, [
+            SwitchRow(of: .shellCards, on: false), SwitchRow(of: .generalCards, on: true),
+            SwitchRow(of: .upgradeNotices, on: false),
+        ])
+        let drawer = CGSize(width: 341, height: 874)
+        for (name, size, text) in [
+            ("three", drawer, DynamicTypeSize.large), ("three-xxxl", drawer, .xxxLarge),
+            ("three-se", CGSize(width: 318, height: 667), .large), ("three-se-xxxl", CGSize(width: 318, height: 667), .xxxLarge),
+            ("three-ax5", CGSize(width: 341, height: 2600), .accessibility5),
+        ] {
+            for (style, word) in [(UIUserInterfaceStyle.light, "light"), (.dark, "dark")] {
+                let shot = try await renderScreenshot(
+                    YardSwitchView(state: inbox.state).environment(\.dynamicTypeSize, text),
+                    scene: scene, size: size, style: style, to: dir.appendingPathComponent("switches-\(name)-\(word).png")
+                )
+                let seen = try words(in: shot)
+                XCTAssertTrue(seen.contains("Pair another"), "the list is pushed out of \(name): \(seen)")
+            }
+        }
         // The member's yard has none.
         inbox.select("alice/lab")
-        XCTAssertNil(inbox.state.shellCards)
+        XCTAssertNil(inbox.state.row(.shellCards))
         try await renderScreenshot(
             YardSwitchView(state: inbox.state), scene: scene, size: phone, style: .light,
             to: dir.appendingPathComponent("switch-shell-cards-member.png")
@@ -1344,7 +1374,7 @@ final class CrewScreenshotTests: XCTestCase {
     /// taller than the drawer, so its list scrolls, and what it holds takes
     /// in the Pair another yard row under the rows. Rename and Forget are the
     /// current row's menu now (footplate-ios-dvqk), and the foot, Providers
-    /// and the Shell cards switch, stands pinned under the list: it is in
+    /// and the yard's switches, stands pinned under the list: it is in
     /// view whatever the list's offset.
     func testYardSwitchOfThirteenYardsScrollsToItsButtons() async throws {
         let scene = try XCTUnwrap(
@@ -1396,7 +1426,7 @@ final class CrewScreenshotTests: XCTestCase {
         // is not.
         var operators = InboxState(head: "Yard 4 · jo", yards: rows)
         operators.providers = true
-        operators.shellCards = ShellCardsRow(on: false)
+        operators.switches = SettingSwitch.allCases.map { SwitchRow(of: $0, on: false) }
         let pinned = try await renderWindow(
             YardSwitchView(state: operators), scene: scene, to: dir.appendingPathComponent("switch-thirteen-foot.png")
         )
@@ -1408,6 +1438,19 @@ final class CrewScreenshotTests: XCTestCase {
         XCTAssertTrue(shown.contains("Providers"), "the foot stands in view over a long list: \(shown)")
         XCTAssertTrue(shown.contains("Shell cards"), "the foot stands in view over a long list: \(shown)")
         XCTAssertFalse(shown.contains("Pair another yard"), "the add row is the list's end, below the fold")
+        // What a refused change says takes from the list, and leaves the foot
+        // pinned where the person is pressing.
+        operators.switches[1].said = SettingSwitch.generalCards.noLock
+        pinned.isHidden = true
+        let refused = try await renderWindow(
+            YardSwitchView(state: operators), scene: scene, to: dir.appendingPathComponent("switch-thirteen-refused.png")
+        )
+        defer { refused.isHidden = true }
+        let after = try words(in: UIGraphicsImageRenderer(bounds: refused.bounds, format: format).image { _ in
+            refused.drawHierarchy(in: refused.bounds, afterScreenUpdates: true)
+        })
+        XCTAssertTrue(after.contains("no screen lock"), "the row says why: \(after)")
+        XCTAssertTrue(after.contains("Upgrade notices"), "the foot stays pinned: \(after)")
     }
 
     private func render(_ view: some View, scene: UIWindowScene, to file: URL) async throws {

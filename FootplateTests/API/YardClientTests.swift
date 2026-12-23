@@ -86,11 +86,13 @@ final class YardClientTests: XCTestCase {
                 let settings = try await laptop.settings()
                 XCTAssertEqual(settings.operator, "jo")
                 XCTAssertEqual(settings.shellCards, "false")
+                XCTAssertEqual(settings.generalCards, "true")
+                XCTAssertEqual(settings.autoUpgrade, "off")
                 // Empty where the yard sends none: a device that is no
                 // operator's is told nothing of it, and nor is a yard from
                 // before the key tell anyone.
                 let bare = try JSONDecoder().decode(Settings.self, from: Data(#"{"operator": "jo"}"#.utf8))
-                XCTAssertEqual(bare.shellCards, "")
+                XCTAssertEqual(SettingSwitch.allCases.map { bare.value(of: $0) }, ["", "", ""])
             }),
             ("GetUser", #"{"name":"jo"}"#, {
                 let user = try await laptop.getUser(name: "jo")
@@ -661,14 +663,14 @@ final class YardClientTests: XCTestCase {
         let old = await raisedApiError { _ = try await f.laptop.setSwitch(key: "shell_cards", on: true, actor: "jo", weighed: true) }
         XCTAssertEqual(old, .refused(code: "error", message: "no such method SetSwitch"))
         XCTAssertTrue(old.isNoSuchMethod("SetSwitch"))
-        XCTAssertEqual(shellCardsWords(old), shellCardsTooOld)
+        XCTAssertEqual(SettingSwitch.shellCards.refusal(old), SettingSwitch.shellCards.tooOld)
         // One call, made once: an old yard has nothing to fall back to.
         XCTAssertEqual(fake.allRequests.map(\.path), [path])
 
         fake.setAlways(yard: "laptop", path: path) { .refused("turning shell_cards on is weighty code: it takes weighed") }
         let refused = await raisedApiError { _ = try await f.laptop.setSwitch(key: "shell_cards", on: true, actor: "jo") }
         XCTAssertFalse(refused.isNoSuchMethod("SetSwitch"))
-        XCTAssertEqual(shellCardsWords(refused), "turning shell_cards on is weighty code: it takes weighed")
+        XCTAssertEqual(SettingSwitch.shellCards.refusal(refused), "turning shell_cards on is weighty code: it takes weighed")
     }
 
     // An answer whose pairing cannot be shown (no code, no QR or no time it

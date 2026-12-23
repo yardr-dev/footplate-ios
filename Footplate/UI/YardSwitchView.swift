@@ -15,9 +15,10 @@ import SwiftUI
 // list's last row.
 // Under the list, on the sunken surface, stands the selected yard's own: its
 // name, and for the device that is its operator's the Providers entry and the
-// Shell cards switch, for any other one line that says whose they are. At the
-// standard text sizes it is pinned to the panel's foot; at accessibility sizes
-// it follows the rows in their scroll, so the rows are never pushed out.
+// yard's switches, for any other one line that says whose they are. It is
+// pinned to the panel's foot where that leaves the list room; elsewhere, on a
+// small phone or at a large text size, it follows the rows in their scroll, so
+// the rows are never pushed out.
 struct YardSwitchView: View {
     var state: InboxState
     var onSelect: (String) -> Void = { _ in }
@@ -25,35 +26,50 @@ struct YardSwitchView: View {
     var onPairAgainByQR: () -> Void = {}
     var onRename: () -> Void = {}
     var onForget: () -> Void = {}
-    var onShellCards: (Bool) -> Void = { _ in }
+    var onSwitch: (SettingSwitch, Bool) -> Void = { _, _ in }
     var onProviders: () -> Void = {}
-    @Environment(\.dynamicTypeSize) private var dynamicTypeSize
+    /// What a pinned foot leaves the list at the least: two yards of 64 and
+    /// Pair another yard's 48, as tall as the person's text makes them.
+    @ScaledMetric private var listRoom: CGFloat = 176
 
     // The rows scroll: a person with a dozen yards has more rows than the
-    // panel is tall, and Pair another yard is the last of them. At the
-    // standard sizes the selected yard's own is pinned below the list, so the
-    // operator's entries stay in reach at any scroll. At accessibility sizes
-    // the foot's sentence alone takes most of the panel, and a pinned foot
-    // leaves the rows no room (at the largest, none): the foot follows them in
-    // the one scroll instead, the rows first, then Pair another yard, then the
-    // foot.
+    // panel is tall, and Pair another yard is the last of them. The selected
+    // yard's own is pinned below the list where that leaves the list its room,
+    // so the operator's entries stay in reach at any scroll. The switches'
+    // sentences alone take most of a small phone's panel, and of any phone's
+    // at the larger text sizes, where a pinned foot would leave the rows none:
+    // there the foot follows them in the one scroll instead, the rows first,
+    // then Pair another yard, then the foot.
     var body: some View {
         VStack(spacing: 0) {
             head
-            if dynamicTypeSize.isAccessibilitySize {
+            ViewThatFits(in: .vertical) {
+                ZStack(alignment: .top) {
+                    // What must fit is the list's room over the foot as it
+                    // stands with no change underway or refused: a line that
+                    // comes under a switch takes from the list, and never
+                    // moves the foot the person is pressing in.
+                    VStack(spacing: 0) {
+                        Color.clear.frame(height: listRoom)
+                        foot(settled: true)
+                    }
+                    .hidden()
+                    VStack(spacing: 0) {
+                        ScrollView {
+                            list
+                        }
+                        .scrollBounceBehavior(.basedOnSize)
+                        .frame(idealHeight: 0, maxHeight: .infinity)
+                        foot()
+                    }
+                }
                 ScrollView {
                     VStack(spacing: 0) {
                         list
-                        foot
+                        foot()
                     }
                 }
                 .scrollBounceBehavior(.basedOnSize)
-            } else {
-                ScrollView {
-                    list
-                }
-                .scrollBounceBehavior(.basedOnSize)
-                foot
             }
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
@@ -222,9 +238,10 @@ struct YardSwitchView: View {
 
     /// The selected yard's own: nothing where the yard is not read, since
     /// until then its operator's device cannot be told from a member's.
+    /// `settled` is the foot without what a change underway or refused says.
     @ViewBuilder
-    private var foot: some View {
-        if state.providers || state.shellCards != nil || state.notOperator {
+    private func foot(settled: Bool = false) -> some View {
+        if state.providers || !state.switches.isEmpty || state.notOperator {
             VStack(alignment: .leading, spacing: 0) {
                 Text(state.headYard)
                     .themeType(.meta)
@@ -250,10 +267,11 @@ struct YardSwitchView: View {
                     }
                     .buttonStyle(.plain)
                 }
-                if let row = state.shellCards {
-                    ShellCardsSwitch(row: row, onChange: onShellCards)
+                ForEach(state.switches, id: \.of) { row in
+                    SwitchRowView(row: settled ? SwitchRow(of: row.of, on: row.on) : row, onChange: { onSwitch(row.of, $0) })
                         .padding(.bottom, 8)
-                } else if state.notOperator {
+                }
+                if state.notOperator {
                     Text(operatorsOnlyLine)
                         .themeType(.meta)
                         .foregroundStyle(ThemeColor.textSecondary.color)
@@ -269,17 +287,17 @@ struct YardSwitchView: View {
     }
 }
 
-/// What the foot says to a device that is no operator's, in place of the two
+/// What the foot says to a device that is no operator's, in place of the
 /// entries it is not offered.
 let operatorsOnlyLine = "Providers and Shell cards are the operator's"
 
-/// The Shell cards switch (yardr-dstz): the platform's switch in yardr's
+/// One of the yard's switches (yardr-dstz): the platform's switch in yardr's
 /// accent, rust when on as the design's Switch is, with its label and the
 /// app's own sentence under it. It stands as the model says: a press that
-/// the unlock cancels or the yard refuses leaves it off, since only the
+/// the unlock cancels or the yard refuses leaves it as it was, since only the
 /// yard's answer turns it.
-private struct ShellCardsSwitch: View {
-    var row: ShellCardsRow
+private struct SwitchRowView: View {
+    var row: SwitchRow
     var onChange: (Bool) -> Void
 
     var body: some View {
@@ -289,7 +307,7 @@ private struct ShellCardsSwitch: View {
                 .frame(height: 1)
                 .padding(.bottom, 8)
             Toggle(isOn: Binding(get: { row.on }, set: { onChange($0) })) {
-                Text("Shell cards")
+                Text(row.of.label)
                     .themeType(.label)
                     .foregroundStyle(ThemeColor.textPrimary.color)
             }
@@ -298,8 +316,8 @@ private struct ShellCardsSwitch: View {
             .disabled(row.turning != nil)
             // A person with VoiceOver hears the sentence the others read
             // under the switch before they turn it on.
-            .accessibilityHint(shellCardsSentence)
-            Text(shellCardsSentence)
+            .accessibilityHint(row.of.sentence)
+            Text(row.of.sentence)
                 .themeType(.meta)
                 .foregroundStyle(ThemeColor.textSecondary.color)
                 .fixedSize(horizontal: false, vertical: true)

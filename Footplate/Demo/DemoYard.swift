@@ -40,9 +40,10 @@ struct DemoYard: Sendable {
     private var board: Flows
     private var blobs: [String: Data] = [:]
     private var refs: [String: BlobRef] = [:]
-    /// Whether the yardmaster may file a shell card: off, as every yard
-    /// starts. The demo files none; the switch is the row's to turn.
-    private var shellCards = false
+    /// The switches that stand on: general cards alone, as every yard starts.
+    /// The demo files no card of either kind and mails of no release; the
+    /// switches are the rows' to turn.
+    private var switchesOn: Set<SettingSwitch> = [.generalCards]
     private var providerSteps: [String: ProviderStepResult] = [:]
 
     /// The yard as it stands when the person opens it: the times of its
@@ -487,7 +488,11 @@ struct DemoYard: Sendable {
     }
 
     var settings: Settings {
-        Settings(operator: Self.user, blobMaxBytes: "8388608", filesMax: "64", shellCards: shellCards ? "true" : "false")
+        func value(_ one: SettingSwitch) -> String { one.value(switchesOn.contains(one)) }
+        return Settings(
+            operator: Self.user, blobMaxBytes: "8388608", filesMax: "64",
+            shellCards: value(.shellCards), generalCards: value(.generalCards), autoUpgrade: value(.upgradeNotices)
+        )
     }
 
     var users: [User] {
@@ -739,15 +744,16 @@ struct DemoYard: Sendable {
         decide(bead: bead, ask: ask, state: "declined", words: words)
     }
 
-    /// Turns shell cards on or off, as the operator's device does, and
-    /// leaves the `setting_changed` a real yard's stream tells it by.
-    mutating func setShellCards(_ on: Bool) -> SwitchChange {
-        let was = shellCards
-        shellCards = on
+    /// Turns a switch on or off, as the operator's device does, and leaves
+    /// the `setting_changed` a real yard's stream tells it by, which has the
+    /// setting's own value.
+    mutating func set(_ turned: SettingSwitch, on: Bool) -> SwitchChange {
+        let was = switchesOn.contains(turned)
+        if on { switchesOn.insert(turned) } else { switchesOn.remove(turned) }
         emit(kind: "setting_changed", data: [
-            "key": .string("shell_cards"), "value": .string(on ? "true" : "false"), "via": .string("device"),
+            "key": .string(turned.key), "value": .string(turned.value(on)), "via": .string("device"),
         ])
-        return SwitchChange(key: "shell_cards", was: was, now: on)
+        return SwitchChange(key: turned.key, was: was, now: on)
     }
 
     func providers() -> ProvidersBoard {

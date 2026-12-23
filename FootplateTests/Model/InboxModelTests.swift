@@ -937,91 +937,93 @@ final class InboxModelTests: XCTestCase {
         model.select("laptop")
         // A yard not read has no row; nor has one whose operator is another
         // user (a member's device), or that names none, whatever it sends.
-        XCTAssertNil(model.state.shellCards)
+        XCTAssertNil(model.state.row(.shellCards))
         // The drawer's foot says nothing of whose they are until the yard is
         // read: an operator's device cannot be told from a member's before.
         XCTAssertFalse(model.state.notOperator)
         laptop.up(loaded(operator: "alice", shellCards: "true"))
-        XCTAssertNil(model.state.shellCards, "a member's device is offered none")
+        XCTAssertNil(model.state.row(.shellCards), "a member's device is offered none")
         XCTAssertFalse(model.state.providers)
         XCTAssertTrue(model.state.notOperator, "the foot says whose they are")
         laptop.up(loaded(operator: "", shellCards: "true"))
-        XCTAssertNil(model.state.shellCards, "a yard with no operator has no operator's device")
+        XCTAssertNil(model.state.row(.shellCards), "a yard with no operator has no operator's device")
         XCTAssertFalse(model.state.providers)
         XCTAssertTrue(model.state.notOperator)
         // A member's device is told no moves of it either, and sends nothing.
         laptop.up(loaded(operator: "alice"))
         laptop.event(event(152, "setting_changed", "alice", ["key": .string("shell_cards"), "value": .string("true")]))
-        XCTAssertNil(model.state.shellCards)
-        await model.turnShellCards(true)
+        XCTAssertNil(model.state.row(.shellCards))
+        await model.turn(.shellCards, on: true)
         XCTAssertEqual(laptop.switches.count, 0)
         XCTAssertEqual(unlock.reasons, [])
 
         // The operator's device: off where the yard says false, and where a
         // yard from before the key says nothing.
         laptop.up(loaded(operator: "jo", shellCards: "false"))
-        XCTAssertEqual(model.state.shellCards, ShellCardsRow(on: false))
+        XCTAssertEqual(model.state.row(.shellCards), SwitchRow(of: .shellCards, on: false))
         XCTAssertTrue(model.state.providers)
         XCTAssertFalse(model.state.notOperator, "the operator's foot has the entries, not the line")
         laptop.up(loaded(operator: "jo"))
-        XCTAssertEqual(model.state.shellCards, ShellCardsRow(on: false))
+        XCTAssertEqual(model.state.row(.shellCards), SwitchRow(of: .shellCards, on: false))
         laptop.up(loaded(operator: "jo", shellCards: "false"))
 
         // A failed prompt sends nothing, says nothing and leaves it off.
         unlock.promptResults = [false]
-        await model.turnShellCards(true)
+        await model.turn(.shellCards, on: true)
         XCTAssertEqual(unlock.reasons, ["turn on shell cards in laptop"])
         XCTAssertEqual(laptop.switches.count, 0)
-        XCTAssertEqual(model.state.shellCards, ShellCardsRow(on: false))
+        XCTAssertEqual(model.state.row(.shellCards), SwitchRow(of: .shellCards, on: false))
 
         // A phone with no screen lock cannot pass one: nothing is asked or
         // sent, and the row says why.
         unlock.gateValue = .typeBack
-        await model.turnShellCards(true)
+        await model.turn(.shellCards, on: true)
         XCTAssertEqual(unlock.reasons.count, 1)
         XCTAssertEqual(laptop.switches.count, 0)
-        XCTAssertEqual(model.state.shellCards, ShellCardsRow(on: false, said: shellCardsNoLock))
+        XCTAssertEqual(model.state.row(.shellCards), SwitchRow(of: .shellCards, on: false, said: SettingSwitch.shellCards.noLock))
         unlock.gateValue = .prompt
 
         // A passed prompt sends once, with weighed, and the row stands on
         // as the yard answered, before its event is heard.
         unlock.promptResults = [true]
-        await model.turnShellCards(true)
+        await model.turn(.shellCards, on: true)
         XCTAssertEqual(unlock.reasons.count, 2)
         XCTAssertEqual(laptop.switches.map { $0.0 }, ["shell_cards"])
         XCTAssertEqual(laptop.switches.map { $0.1 }, [true])
         XCTAssertEqual(laptop.switches.map { $0.2 }, [true])
-        XCTAssertEqual(model.state.shellCards, ShellCardsRow(on: true))
+        XCTAssertEqual(model.state.row(.shellCards), SwitchRow(of: .shellCards, on: true))
         // On already: nothing more is sent, and nothing asked.
-        await model.turnShellCards(true)
+        await model.turn(.shellCards, on: true)
         XCTAssertEqual(laptop.switches.count, 1)
         XCTAssertEqual(unlock.reasons.count, 2)
 
         // Off goes at once: no prompt, and no weighed.
-        await model.turnShellCards(false)
+        await model.turn(.shellCards, on: false)
         XCTAssertEqual(unlock.reasons.count, 2)
         XCTAssertEqual(laptop.switches.map { $0.1 }, [true, false])
         XCTAssertEqual(laptop.switches.map { $0.2 }, [true, false])
-        XCTAssertEqual(model.state.shellCards, ShellCardsRow(on: false))
-        await model.turnShellCards(false)
+        XCTAssertEqual(model.state.row(.shellCards), SwitchRow(of: .shellCards, on: false))
+        await model.turn(.shellCards, on: false)
         XCTAssertEqual(laptop.switches.count, 2, "off is not sent again")
 
         // It moves where the yard says it moved, on its machine or from
         // another device, and an event that carries no value moves nothing.
         laptop.event(event(153, "setting_changed", "jo", ["key": .string("shell_cards"), "value": .string("true")]))
-        XCTAssertEqual(model.state.shellCards, ShellCardsRow(on: true))
+        XCTAssertEqual(model.state.row(.shellCards), SwitchRow(of: .shellCards, on: true))
         laptop.event(event(154, "setting_changed", "jo", ["key": .string("shell_cards")]))
-        XCTAssertEqual(model.state.shellCards, ShellCardsRow(on: true))
+        XCTAssertEqual(model.state.row(.shellCards), SwitchRow(of: .shellCards, on: true))
         laptop.event(event(155, "setting_changed", "jo", ["key": .string("max_sessions"), "value": .string("false")]))
-        XCTAssertEqual(model.state.shellCards, ShellCardsRow(on: true))
+        XCTAssertEqual(model.state.row(.shellCards), SwitchRow(of: .shellCards, on: true))
         laptop.event(event(156, "setting_changed", "jo", ["key": .string("shell_cards"), "value": .string("false")]))
-        XCTAssertEqual(model.state.shellCards, ShellCardsRow(on: false))
+        XCTAssertEqual(model.state.row(.shellCards), SwitchRow(of: .shellCards, on: false))
         // Another yard's row is its own.
         home.up(loaded(operator: "jo", shellCards: "true"))
         model.select("")
-        XCTAssertEqual(model.state.shellCards, ShellCardsRow(on: true))
+        XCTAssertEqual(model.state.row(.shellCards), SwitchRow(of: .shellCards, on: true))
         model.select("laptop")
-        XCTAssertEqual(model.state.shellCards, ShellCardsRow(on: false))
+        XCTAssertEqual(model.state.row(.shellCards), SwitchRow(of: .shellCards, on: false))
+
+        await exerciseTheSwitchesUnderShellCards()
     }
 
     // A refused change is said under the row in the yard's words, and for a
@@ -1036,12 +1038,12 @@ final class InboxModelTests: XCTestCase {
         laptop.up(loaded(operator: "jo", shellCards: "false"))
 
         laptop.switchRefuse = .refused(code: "error", message: "no such method SetSwitch")
-        await model.turnShellCards(true)
+        await model.turn(.shellCards, on: true)
         XCTAssertEqual(laptop.switches.count, 1, "the call went out once, with the unlock passed")
         XCTAssertEqual(
-            model.state.shellCards,
-            ShellCardsRow(
-                on: false,
+            model.state.row(.shellCards),
+            SwitchRow(
+                of: .shellCards, on: false,
                 said: "this yard is from before the switch: turn it on on the yard's machine with yardr settings set shell_cards true"
             )
         )
@@ -1049,42 +1051,134 @@ final class InboxModelTests: XCTestCase {
         // Any other refusal is the yard's own words, and a try again clears
         // what was said before.
         laptop.switchRefuse = .refused(code: "error", message: "only the operator turns this on")
-        await model.turnShellCards(true)
+        await model.turn(.shellCards, on: true)
         XCTAssertEqual(laptop.switches.count, 2)
-        XCTAssertEqual(model.state.shellCards, ShellCardsRow(on: false, said: "only the operator turns this on"))
+        XCTAssertEqual(model.state.row(.shellCards), SwitchRow(of: .shellCards, on: false, said: "only the operator turns this on"))
         // A yard that is not reached says so as every refusal does.
         laptop.switchRefuse = .away
-        await model.turnShellCards(true)
-        XCTAssertEqual(model.state.shellCards, ShellCardsRow(on: false, said: "The yard is away: the edge cannot reach it."))
+        await model.turn(.shellCards, on: true)
+        XCTAssertEqual(model.state.row(.shellCards), SwitchRow(of: .shellCards, on: false, said: "The yard is away: the edge cannot reach it."))
         // And one that is on stays on where turning it off is refused.
         laptop.switchRefuse = nil
-        await model.turnShellCards(true)
-        XCTAssertEqual(model.state.shellCards, ShellCardsRow(on: true))
+        await model.turn(.shellCards, on: true)
+        XCTAssertEqual(model.state.row(.shellCards), SwitchRow(of: .shellCards, on: true))
         laptop.switchRefuse = .refused(code: "error", message: "only the operator turns this off")
-        await model.turnShellCards(false)
-        XCTAssertEqual(model.state.shellCards, ShellCardsRow(on: true, said: "only the operator turns this off"))
+        await model.turn(.shellCards, on: false)
+        XCTAssertEqual(model.state.row(.shellCards), SwitchRow(of: .shellCards, on: true, said: "only the operator turns this off"))
         // What was said stays with its yard, not another's.
         home.up(loaded(operator: "jo", shellCards: "false"))
         model.select("")
-        XCTAssertEqual(model.state.shellCards, ShellCardsRow(on: false))
+        XCTAssertEqual(model.state.row(.shellCards), SwitchRow(of: .shellCards, on: false))
         model.select("laptop")
 
         // While the unlock stands the row is turning, and a press is none.
         laptop.switchRefuse = nil
-        await model.turnShellCards(false)
-        XCTAssertEqual(model.state.shellCards, ShellCardsRow(on: false))
+        await model.turn(.shellCards, on: false)
+        XCTAssertEqual(model.state.row(.shellCards), SwitchRow(of: .shellCards, on: false))
         let before = laptop.switches.count
         unlock.holdNextPrompt = true
-        let turning = Task { await model.turnShellCards(true) }
+        let turning = Task { await model.turn(.shellCards, on: true) }
         await unlock.waitForPrompt()
-        XCTAssertEqual(model.state.shellCards, ShellCardsRow(on: false, turning: true))
-        await model.turnShellCards(true)
+        XCTAssertEqual(model.state.row(.shellCards), SwitchRow(of: .shellCards, on: false, turning: true))
+        await model.turn(.shellCards, on: true)
         XCTAssertEqual(laptop.switches.count, before, "a second press while it stands is none")
         XCTAssertEqual(Array(unlock.reasons.suffix(1)), ["turn on shell cards in laptop"])
         await unlock.resumePrompt(true)
         await turning.value
         XCTAssertEqual(laptop.switches.count, before + 1)
-        XCTAssertEqual(model.state.shellCards, ShellCardsRow(on: true))
+        XCTAssertEqual(model.state.row(.shellCards), SwitchRow(of: .shellCards, on: true))
+    }
+
+    // These steps extend the Shell cards row test above with the two rows
+    // under it: each reads its own on value, General cards takes the unlock
+    // as Shell cards does, and Upgrade notices takes none either way.
+    private func exerciseTheSwitchesUnderShellCards() async {
+        // This shared step used to be a separate test with a fresh follower.
+        laptop.switches.removeAll()
+        let unlock = FakeUnlock()
+        let model = inbox(unlock: unlock)
+        model.select("laptop")
+        func on() -> [SettingSwitch: Bool] {
+            Dictionary(uniqueKeysWithValues: model.state.switches.map { ($0.of, $0.on) })
+        }
+
+        // A yard that tells neither key is from before them and has neither
+        // row, whatever its stream says; and a member's device has none.
+        laptop.up(loaded(operator: "jo", shellCards: "true"))
+        laptop.event(event(152, "setting_changed", "jo", ["key": .string("general_cards"), "value": .string("true")]))
+        XCTAssertEqual(on(), [.shellCards: true])
+        await model.turn(.generalCards, on: true)
+        await model.turn(.upgradeNotices, on: true)
+        laptop.up(loaded(operator: "alice", shellCards: "true", generalCards: "true", autoUpgrade: "notify"))
+        laptop.event(event(152, "setting_changed", "alice", ["key": .string("auto_upgrade"), "value": .string("notify")]))
+        XCTAssertEqual(model.state.switches, [])
+        XCTAssertTrue(model.state.notOperator)
+        await model.turn(.upgradeNotices, on: false)
+        XCTAssertEqual(laptop.switches.count, 0)
+
+        // Each reads its own on value, and stands in the drawer's order.
+        for (general, upgrade, stands) in [
+            ("true", "off", [true, false]), ("false", "notify", [false, true]), ("notify", "true", [false, false]),
+        ] {
+            laptop.up(loaded(operator: "jo", shellCards: "false", generalCards: general, autoUpgrade: upgrade))
+            XCTAssertEqual(model.state.switches.map(\.of), [.shellCards, .generalCards, .upgradeNotices])
+            XCTAssertEqual(model.state.switches.map(\.on), [false] + stands, "\(general), \(upgrade)")
+        }
+
+        // General cards on: nothing goes on a cancelled unlock, nor on a phone
+        // with no screen lock, which is said of this switch by its name.
+        unlock.promptResults = [false, true]
+        await model.turn(.generalCards, on: true)
+        XCTAssertEqual(unlock.reasons, ["turn on general cards in laptop"])
+        XCTAssertEqual(model.state.row(.generalCards), SwitchRow(of: .generalCards, on: false))
+        unlock.gateValue = .typeBack
+        await model.turn(.generalCards, on: true)
+        XCTAssertEqual(
+            model.state.row(.generalCards)?.said,
+            "This phone has no screen lock, and turning general cards on takes its unlock: set a passcode in Settings first."
+        )
+        XCTAssertNil(model.state.row(.shellCards)?.said, "what was said stands under its own switch")
+        XCTAssertEqual(laptop.switches.count, 0)
+
+        // Upgrade notices goes at once both ways, on such a phone too, with no
+        // weighed, and leaves what General cards said.
+        await model.turn(.upgradeNotices, on: true)
+        XCTAssertEqual(model.state.row(.upgradeNotices), SwitchRow(of: .upgradeNotices, on: true))
+        await model.turn(.upgradeNotices, on: false)
+        XCTAssertEqual(model.state.row(.upgradeNotices), SwitchRow(of: .upgradeNotices, on: false))
+        XCTAssertEqual(laptop.switches.map { $0.0 }, ["auto_upgrade", "auto_upgrade"])
+        XCTAssertEqual(laptop.switches.map { $0.1 }, [true, false])
+        XCTAssertEqual(laptop.switches.map { $0.2 }, [false, false])
+        XCTAssertEqual(unlock.reasons.count, 1)
+        XCTAssertNotNil(model.state.row(.generalCards)?.said)
+
+        // A passed unlock sends General cards on with weighed; another switch
+        // turns while that unlock stands. Off takes no unlock.
+        unlock.gateValue = .prompt
+        unlock.holdNextPrompt = true
+        let turning = Task { await model.turn(.generalCards, on: true) }
+        await unlock.waitForPrompt()
+        XCTAssertEqual(model.state.row(.generalCards), SwitchRow(of: .generalCards, on: false, turning: true))
+        XCTAssertNil(model.state.row(.upgradeNotices)?.turning)
+        await model.turn(.upgradeNotices, on: true)
+        XCTAssertEqual(laptop.switches.count, 3)
+        await unlock.resumePrompt(true)
+        await turning.value
+        XCTAssertEqual(laptop.switches.last?.0, "general_cards")
+        XCTAssertEqual(laptop.switches.last?.2, true)
+        XCTAssertEqual(on(), [.shellCards: false, .generalCards: true, .upgradeNotices: true])
+        await model.turn(.generalCards, on: false)
+        XCTAssertEqual(laptop.switches.last?.2, false)
+        XCTAssertEqual(unlock.reasons.count, 2)
+
+        // The stream moves each by the setting's own value.
+        for (seq, key, value, stands) in [
+            (153, "auto_upgrade", "off", [false, false, false]), (154, "auto_upgrade", "notify", [false, false, true]),
+            (155, "general_cards", "true", [false, true, true]), (156, "general_cards", "false", [false, false, true]),
+        ] as [(Int64, String, String, [Bool])] {
+            laptop.event(event(seq, "setting_changed", "jo", ["key": .string(key), "value": .string(value)]))
+            XCTAssertEqual(model.state.switches.map(\.on), stands, "\(key) \(value)")
+        }
     }
 
     func testProvidersListLostStateOpenCardAndRefusal() async throws {
@@ -1845,7 +1939,7 @@ final class InboxModelTests: XCTestCase {
     /// asking.
     private func loaded(
         head: Int64 = 151, unreadFromSignalman: Bool = false, notices: Bool = true,
-        operator operatorName: String = "", shellCards: String = ""
+        operator operatorName: String = "", shellCards: String = "", generalCards: String = "", autoUpgrade: String = ""
     ) -> Loaded {
         var mail = [
             letter(13, "yardmaster", "jo", "The shed is painted. Shall I land it?"),
@@ -1859,7 +1953,9 @@ final class InboxModelTests: XCTestCase {
         return Loaded(
             me: Me(user: "jo", saidBy: "phone", yard: "south"),
             head: head,
-            settings: Settings(operator: operatorName, shellCards: shellCards),
+            settings: Settings(
+                operator: operatorName, shellCards: shellCards, generalCards: generalCards, autoUpgrade: autoUpgrade
+            ),
             user: User(name: "jo", cursor: unreadFromSignalman ? 10 : 12, notificationCursor: 10),
             crew: [
                 CrewMember(name: "signalman", enabled: true, state: "running", status: "idle", loginScreen: true),
@@ -2359,4 +2455,9 @@ final class FakeFollowed: Followed {
         if let answerRefuse { throw answerRefuse }
         declines.append((bead, ask, words))
     }
+}
+
+extension InboxState {
+    /// The row of one of the yard's switches, nil where the drawer has none.
+    func row(_ of: SettingSwitch) -> SwitchRow? { switches.first { $0.of == of } }
 }

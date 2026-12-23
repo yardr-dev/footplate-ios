@@ -104,8 +104,12 @@ final class DemoTests: XCTestCase {
         XCTAssertEqual(crew.headYard, "demo")
         XCTAssertEqual(crew.headUser, "guest")
         // The demo's device is its operator's, so the drawer's foot has the
-        // Providers entry and its Shell cards row, off as a yard starts.
-        XCTAssertEqual(crew.shellCards, ShellCardsRow(on: false))
+        // Providers entry and its three switches, as a yard starts: general
+        // cards alone on.
+        XCTAssertEqual(crew.switches, [
+            SwitchRow(of: .shellCards, on: false), SwitchRow(of: .generalCards, on: true),
+            SwitchRow(of: .upgradeNotices, on: false),
+        ])
         XCTAssertTrue(crew.providers)
         XCTAssertFalse(crew.notOperator)
         // The crew first, the person's own notes and the yard's row at the foot.

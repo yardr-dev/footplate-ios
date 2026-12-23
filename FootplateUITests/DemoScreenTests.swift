@@ -6,7 +6,7 @@ import XCTest
 // with no yard sees, Try a demo opens the demo yard under its banner with no
 // permission asked; the yard drawer, opened by the header's burger, counts
 // the demo and offers the way out in place of pairing another yard, with the
-// Providers entry and the Shell cards switch in its foot, the switch off,
+// Providers entry and the yard's switches in its foot, Shell cards off,
 // which a simulator with no screen lock cannot turn on (its row says so and
 // the switch stays off), on the first tap in a place visited for the first
 // time too; Chat, the first tab, standing on the yardmaster's conversation
@@ -76,9 +76,8 @@ final class DemoScreenTests: XCTestCase {
         XCTAssertFalse(app.buttons["Forget this yard"].exists)
         attach(app, "Demo yard drawer")
         // The demo's device is its yard's operator, so the foot has the
-        // Providers entry and the Shell cards switch, off, with the app's own
-        // sentence. Turning
-        // it on takes the phone's unlock: a simulator with no screen lock
+        // Providers entry and the yard's three switches, Shell cards off, with
+        // the app's own sentence. Turning it on takes the phone's unlock: a simulator with no screen lock
         // cannot give it, and the row says so; one that has one asks in the
         // system's own prompt, which the row waits on with the switch still
         // off, and an unlock cancelled (the system cancels it when the app
@@ -107,7 +106,23 @@ final class DemoScreenTests: XCTestCase {
         }
         XCTAssertEqual(shellCards.value as? String, "0")
         XCTAssertTrue(shellCards.isEnabled)
+        // General cards stands on, as a yard starts, and Upgrade notices off,
+        // which turns on at once with no unlock.
+        XCTAssertEqual(app.switches["General cards"].value as? String, "1")
+        let notices = app.switches["Upgrade notices"]
+        XCTAssertEqual(notices.value as? String, "0")
+        notices.tapTheSwitch()
+        XCTAssertTrue(waitFor { notices.value as? String == "1" }, "no unlock stands in front of it")
         attach(app, "Demo yard drawer, Shell cards after the unlock")
+        // A swipe that shuts the drawer is no press of the switch it begins
+        // on, which runs its own touch beside the panel's: Upgrade notices
+        // stands on when the drawer is opened again.
+        let thumb = notices.coordinate(withNormalizedOffset: CGVector(dx: 0.92, dy: 0.5))
+        thumb.press(forDuration: 0.05, thenDragTo: thumb.withOffset(CGVector(dx: -220, dy: 0)))
+        XCTAssertTrue(waitFor { !self.yardSwitchLeave(app).exists })
+        app.openDrawer()
+        XCTAssertTrue(notices.waitForExistence(timeout: 5))
+        XCTAssertEqual(notices.value as? String, "1", "the swipe that shut the drawer turned the switch")
         app.closeDrawerBySwipe()
         XCTAssertTrue(waitFor { !self.yardSwitchLeave(app).exists })
 

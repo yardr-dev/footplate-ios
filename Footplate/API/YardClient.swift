@@ -442,11 +442,11 @@ final class YardClient: Sendable {
         _ = try await call(method: "DeclineAsk", args: ["bead": bead, "ask": ask, "words": words, "actor": actor])
     }
 
-    /// Turns one of the yard's switches on or off (`shell_cards` is the
-    /// one it has): the operator's to change, so any other device is
-    /// refused in the yard's words. On is weighty, since it lets a line a
-    /// card shows run on the yard's machine, and the yard refuses it
-    /// without `weighed`: the phone's word that its person passed the unlock.
+    /// Turns one of the yard's switches (`SettingSwitch`) on or off: the
+    /// operator's to change, so any other device is refused in the yard's
+    /// words. On of one that lets a line a card shows run on the yard's
+    /// machine is weighty (`SettingSwitch.onTakesUnlock`), and the yard refuses
+    /// it without `weighed`: the phone's word that its person passed the unlock.
     /// `weighed` goes only with on, as a narrowing weighs nothing and the
     /// yard's off takes none. A yard from before the call refuses it as a
     /// method it does not have (`isNoSuchMethod`).

@@ -9,8 +9,9 @@ import Foundation
 // among them, passes the gate too. So does giving the secrets of a card
 // the phone offers, always. Where the phone has no screen lock the card
 // asks the ask's number typed back instead, and `weighed` goes on a
-// match. Turning the Shell cards switch on passes the gate as well, and
-// with no ask to type back, a phone with no screen lock cannot turn it on.
+// match. Turning on a switch that lets cards run commands (Shell cards,
+// General cards) passes the gate as well, and with no ask to type back, a
+// phone with no screen lock cannot turn it on.
 
 /// How the gate stands in front of a weighty pick on this phone.
 enum UnlockGate: Equatable, Sendable {

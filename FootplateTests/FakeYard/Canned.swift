@@ -11,7 +11,7 @@ enum Canned {
         "AddNote": #"{}"#,
         "CommentPage": #"{"result": {"hash": "a5685988", "id": "total", "heading": "The total", "version": 1}}"#,
         "Head": #"{"result": 151}"#,
-        "Settings": #"{"result": {"blob_max_bytes": "8388608", "files_max": "64", "operator": "jo", "operator_note": "I read diffs, not prose", "operator_style": "show", "shell_cards": "false"}}"#,
+        "Settings": #"{"result": {"auto_upgrade": "off", "blob_max_bytes": "8388608", "files_max": "64", "general_cards": "true", "operator": "jo", "operator_note": "I read diffs, not prose", "operator_style": "show", "shell_cards": "false"}}"#,
         "GetUser": #"{"result": {"name": "jo", "role": "operator", "cursor": 12, "notification_cursor": 10}}"#,
         "Users": #"{"result": [{"name": "jo", "role": "operator", "cursor": 0, "notification_cursor": 0}]}"#,
         "Crew": #"{"result": [{"name": "signalman", "enabled": true, "model": "sonnet", "kind": "claude", "state": "running", "status": "idle", "login_screen": true, "login_led": true, "started_at": "2026-10-08T09:30:00Z"}, {"name": "yardmaster", "enabled": true, "model": "opus", "kind": "claude", "state": "running", "status": "working", "started_at": "2026-10-08T09:30:00Z"}]}"#,

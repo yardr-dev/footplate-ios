@@ -90,14 +90,14 @@ final class Mailroom {
         watched[name]?.followed
     }
 
-    /// The Shell cards switch of the yard `name` as the yard answered its
+    /// The switch `turned` of the yard `name` as the yard answered its
     /// change, on its board at once: the `setting_changed` that follows on
     /// the stream says the same, and a later change on the yard's machine
     /// moves it again. Nothing on the board of a device that is offered no
     /// switch.
-    func told(shellCards on: Bool, in name: String) {
+    func told(_ turned: SettingSwitch, on: Bool, in name: String) {
         update(name) { board in
-            if board?.shellCards != nil { board?.shellCards = on }
+            if board?.switches[turned] != nil { board?.switches[turned] = on }
         }
     }
 

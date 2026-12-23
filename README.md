@@ -27,8 +27,8 @@ demo` in the demo). A tap on another yard selects it, shuts the drawer and
 leaves the person in the place they were in. The current yard's row is a menu
 with Rename this yard and Forget this yard, and Pair another yard is the last
 row. Under the list, on its own surface, stands what is the selected yard's: on
-a device that is its operator's the Providers entry and the Shell cards
-switch, and on a member's one line, that Providers and Shell cards are the
+a device that is its operator's the Providers entry and the yard's switches
+(Shell cards, General cards, Upgrade notices), and on a member's one line, that Providers and Shell cards are the
 operator's.
 
 Chat, the first tab, is one conversation: the one the person last opened in
@@ -104,6 +104,13 @@ sends nothing. Turning it off goes at once. What the yard refuses is said under
 the row in its words, and a yard from before the switch says that it is, with
 the command that turns it on on its own machine. The row stands as the yard
 tells it, here or on the yard's machine.
+
+Two more switches stand under it. General cards lets the yardmaster file a card
+that runs a yardr command with no card of its own, and turning it on is behind
+the unlock as Shell cards is. Upgrade notices has the yard mail its operator
+when a new release of yardr is out, installs nothing, and goes at once both
+ways. A yard that tells neither is from before them, and the drawer has no row
+for them.
 
 The decision card links the sign-in page. The login's one-time code can be
 given on any link. Any other secret, one field per asked name, is given

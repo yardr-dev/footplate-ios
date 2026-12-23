@@ -97,8 +97,15 @@ struct TabsView: View {
                         nav.confirmingForget = true
                     },
                     // The drawer stays: the row says how the change came out.
-                    onShellCards: { on in
-                        Task { await inbox.turnShellCards(on) }
+                    // A swipe that shuts it may begin on a switch, which takes
+                    // the touch for a press of its own, as the panel's gesture
+                    // runs beside it. The task runs once the touch is over, by
+                    // when that swipe has shut the drawer: it turns nothing.
+                    onSwitch: { turned, on in
+                        Task {
+                            guard nav.yardListShown else { return }
+                            await inbox.turn(turned, on: on)
+                        }
                     },
                     onProviders: {
                         nav.yardListShown = false

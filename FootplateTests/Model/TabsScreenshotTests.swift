@@ -267,7 +267,7 @@ final class TabsScreenshotTests: XCTestCase {
         // the second away, and the foot of the selected one, whose device is
         // its operator's. The place stays under the scrim.
         var operators = loaded()
-        operators.settings = Settings(operator: "jo", shellCards: "false")
+        operators.settings = Settings(operator: "jo", shellCards: "false", generalCards: "true", autoUpgrade: "off")
         home.up(operators)
         nav.place = .decide
         nav.yardListShown = true
@@ -283,8 +283,8 @@ final class TabsScreenshotTests: XCTestCase {
         // pushes them out (the standard sizes, above, pin it). As it opens the
         // drawer shows its head, its rows and Pair another yard: "laptop" is a
         // word only a row says, since the foot repeats the current yard's
-        // name. Scrolled from its top to its end, the foot's two entries and
-        // the last line of its sentence come into view too.
+        // name. Scrolled from its top to its end, the foot's entries and the
+        // last line of the last one's sentence come into view too.
         for (textSize, shot) in [(DynamicTypeSize.accessibility3, "drawer-ax3"), (.accessibility5, "drawer-ax")] {
             let opened = try await render(
                 tabs().environment(\.dynamicTypeSize, textSize),
@@ -298,15 +298,15 @@ final class TabsScreenshotTests: XCTestCase {
                 YardSwitchView(state: inbox.state).environment(\.dynamicTypeSize, textSize),
                 scene: scene, size: drawerSize, to: dir.appendingPathComponent("\(shot)-foot-iphone.png")
             )
-            for word in ["Providers", "Shell cards", "does"] {
+            for word in ["Providers", "Shell cards", "General", "Upgrade", "installs"] {
                 XCTAssertTrue(scrolled.contains(word), "\(word) is out of reach by scrolling at \(textSize): \(scrolled)")
             }
         }
         // The device is no operator's of this yard: its foot says whose the
-        // two entries are.
+        // entries are.
         home.up(loaded())
         XCTAssertTrue(inbox.state.notOperator)
-        XCTAssertNil(inbox.state.shellCards)
+        XCTAssertNil(inbox.state.row(.shellCards))
         try await render(tabs(), scene: scene, size: phone, to: dir.appendingPathComponent("drawer-member-iphone.png"))
         nav.yardListShown = false
 

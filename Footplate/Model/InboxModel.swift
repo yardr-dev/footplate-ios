@@ -6,8 +6,8 @@ import Foundation
 // header says of it, and the yard drawer's rows, each with its waiting count or
 // its follow's word, with Pair another yard, Rename this yard and Forget this
 // yard, and on its foot, for a device that is the yard's operator's, the
-// Providers entry and the Shell cards row (yardr-dstz). The selection is the
-// records', so the app opens on it.
+// Providers entry and the rows of the yard's switches (yardr-dstz,
+// yardr-06wz). The selection is the records', so the app opens on it.
 
 /// What tapping the head line's word does, where it does anything.
 enum HeadAction: Equatable, Sendable {
@@ -40,10 +40,11 @@ struct YardRow: Equatable, Sendable {
     var canPairAgainByQR: Bool = false
 }
 
-/// The Shell cards row of the yard drawer: whether the yardmaster may file
-/// a card that runs one shell command on the yard's machine, which only the
-/// yard's operator turns on or off.
-struct ShellCardsRow: Equatable, Sendable {
+/// One switch of the yard's in the yard drawer's foot, which only the yard's
+/// operator turns on or off.
+struct SwitchRow: Equatable, Sendable {
+    /// Which switch it is: its words and what turning it on takes.
+    var of: SettingSwitch
     /// Whether the switch stands on, as the yard told it. A change that was
     /// refused or not made leaves it as it was.
     var on: Bool
@@ -55,24 +56,13 @@ struct ShellCardsRow: Equatable, Sendable {
     var said: String? = nil
 }
 
-/// What the row says under its label: the app's own sentence, as footplate
-/// and the design (yardr-dstz 3.1) have it, never a word an agent wrote.
-let shellCardsSentence = "The yardmaster may ask you to run a shell command on this yard's machine. You see the whole command before you approve it. The yard cannot check what it does."
-
-/// What the row says of a yard from before `SetSwitch`, as footplate says
-/// it: the switch is read, but the call to turn it from a device is not
-/// there, so it is turned on the yard's machine.
-let shellCardsTooOld = "this yard is from before the switch: turn it on on the yard's machine with yardr settings set shell_cards true"
-
-/// What the row says where the phone has no screen lock to pass: turning
-/// the switch on takes the unlock, and a phone with none cannot give it.
-let shellCardsNoLock = "This phone has no screen lock, and turning shell cards on takes its unlock: set a passcode in Settings first."
-
-/// The words of a refused change of the switch: a yard from before the call
-/// in the app's, with the command that turns it on there; anything else as
-/// the session says a refusal, the yard's own words among them.
-func shellCardsWords(_ error: ApiError) -> String {
-    error.isNoSuchMethod("SetSwitch") ? shellCardsTooOld : words(error)
+extension SettingSwitch {
+    /// The words of a refused change of the switch: a yard from before the
+    /// call in the app's, with the command that turns it on there; anything
+    /// else as the session says a refusal, the yard's own words among them.
+    func refusal(_ error: ApiError) -> String {
+        error.isNoSuchMethod("SetSwitch") ? tooOld : words(error)
+    }
 }
 
 /// What Chat's header says of the conversation it stands on.
@@ -123,17 +113,16 @@ struct InboxState: Equatable, Sendable {
     /// The yard is the demo's: the drawer offers the way out in place of
     /// pairing another yard, and nothing to rename or forget.
     var demo: Bool = false
-    /// The selected yard's Shell cards row; nil where the device is no
-    /// operator's (a member's) or the yard is not read, and the drawer
-    /// draws none.
-    var shellCards: ShellCardsRow? = nil
-    /// The selected yard offers the operator's Providers entry. Board
-    /// shellCards is also the operator-only yard setting, so this gate
-    /// keeps provider controls away from a member's device.
+    /// The selected yard's switches, in the order they are drawn; empty
+    /// where the device is no operator's (a member's) or the yard is not
+    /// read, and the drawer draws none.
+    var switches: [SwitchRow] = []
+    /// The selected yard offers the operator's Providers entry, which no
+    /// member's device is offered (`Board.isOperators`).
     var providers: Bool = false
     /// The selected yard is read and the device is no operator's there: the
     /// drawer's foot says what the operator has, in place of the Providers
-    /// row and the Shell cards switch. A yard not read yet says nothing,
+    /// row and the switches. A yard not read yet says nothing,
     /// since its operator's device cannot be told from a member's before the
     /// yard's settings are in.
     var notOperator: Bool = false
@@ -148,10 +137,8 @@ struct InboxState: Equatable, Sendable {
     var yardsCount: String { "\(yards.count) \(demo ? "demo" : "paired")" }
 }
 
-/// A change of the Shell cards switch, underway or refused, and the yard
-/// it was made in: the row of that yard alone shows it.
-private struct ShellCardsTurn: Equatable {
-    var yard: String
+/// A change of one switch, underway or refused, as its row says it.
+private struct SwitchTurn {
     var turning: Bool? = nil
     var said: String? = nil
 }
@@ -160,7 +147,10 @@ private struct ShellCardsTurn: Equatable {
 @Observable
 final class InboxModel {
     private(set) var forgetError: String? = nil
-    private var shellCardsTurn: ShellCardsTurn? = nil
+    /// The last change of each switch where it is underway or was refused,
+    /// by the yard it was made in: that switch's row in that yard alone
+    /// shows it, and none waits for another's.
+    private var turns: [String: [SettingSwitch: SwitchTurn]] = [:]
     private(set) var providersModel: ProvidersModel
 
     private let pairer: Pairer
@@ -173,8 +163,8 @@ final class InboxModel {
     /// The way out of a demo yard, which pairs nothing: set by the demo
     /// alone, and then the model is the demo's.
     private let leave: (@MainActor () -> Void)?
-    /// The phone's unlock, which turning the Shell cards switch on asks
-    /// for as an approval does.
+    /// The phone's unlock, which turning on a switch that lets cards run
+    /// commands asks for as an approval does.
     private let unlock: any UnlockPrompt
     private let now: @Sendable () -> Date
     private let zone: @Sendable () -> TimeZone
@@ -297,41 +287,46 @@ final class InboxModel {
         left(name)
     }
 
-    /// Turns the selected yard's Shell cards switch on or off. Off goes at
-    /// once. On lets a line a card shows run on the yard's machine, so it
+    /// Turns the switch `turned` of the selected yard on or off. Off goes at
+    /// once, and so does an on that weighs nothing. An on that lets a line a
+    /// card shows run on the yard's machine (`SettingSwitch.onTakesUnlock`)
     /// asks the phone's unlock first and only a pass sends it, with
     /// `weighed`: a cancelled unlock sends nothing and says nothing, and a
     /// phone with no screen lock, which cannot give one, says so. The
     /// switch then stands as the yard answers; a refusal, or no answer, is
     /// said under the row and the switch stays as it was told. Nothing for a
-    /// device that is offered no row, while a change is underway, or for the
-    /// state the switch is in.
-    func turnShellCards(_ on: Bool) async {
+    /// device that is offered no such row, while a change of that switch is
+    /// underway, or for the state it is in.
+    func turn(_ turned: SettingSwitch, on: Bool) async {
         guard let yard = records.kept.selectedYard,
               let followed = followers()[yard.name],
-              let standing = mailroom.boards[yard.name]?.shellCards,
+              let standing = mailroom.boards[yard.name]?.switches[turned],
               standing != on,
-              shellCardsTurn?.turning == nil
+              turns[yard.name]?[turned]?.turning == nil
         else { return }
-        shellCardsTurn = ShellCardsTurn(yard: yard.name, turning: on)
-        if on {
+        func keep(_ turn: SwitchTurn?) {
+            turns[yard.name, default: [:]][turned] = turn
+        }
+        keep(SwitchTurn(turning: on))
+        let weighed = on && turned.onTakesUnlock
+        if weighed {
             guard unlock.gate() == .prompt else {
-                shellCardsTurn = ShellCardsTurn(yard: yard.name, said: shellCardsNoLock)
+                keep(SwitchTurn(said: turned.noLock))
                 return
             }
-            guard await unlock.prompt(reason: turnOnReason("shell cards", yard: yard.title)) else {
-                shellCardsTurn = nil
+            guard await unlock.prompt(reason: turnOnReason(turned.label.lowercased(), yard: yard.title)) else {
+                keep(nil)
                 return
             }
         }
         do {
-            let change = try await followed.setSwitch(key: shellCardsKey, on: on, weighed: on)
-            mailroom.told(shellCards: change.now, in: yard.name)
-            shellCardsTurn = nil
+            let change = try await followed.setSwitch(key: turned.key, on: on, weighed: weighed)
+            mailroom.told(turned, on: change.now, in: yard.name)
+            keep(nil)
         } catch let error as ApiError {
-            shellCardsTurn = ShellCardsTurn(yard: yard.name, said: shellCardsWords(error))
+            keep(SwitchTurn(said: turned.refusal(error)))
         } catch {
-            shellCardsTurn = ShellCardsTurn(yard: yard.name, said: shellCardsWords(.down(why: "an unexpected error")))
+            keep(SwitchTurn(said: turned.refusal(.down(why: "an unexpected error"))))
         }
     }
 
@@ -417,14 +412,13 @@ final class InboxModel {
             notice: nav.notice,
             waiting: board?.waitingAsks.count ?? 0,
             demo: leave != nil,
-            shellCards: selected.flatMap { yard in
-                board?.shellCards.map { on in
-                    let turn = shellCardsTurn?.yard == yard.name ? shellCardsTurn : nil
-                    return ShellCardsRow(on: on, turning: turn?.turning, said: turn?.said)
-                }
+            switches: SettingSwitch.allCases.compactMap { one in
+                guard let yard = selected?.name, let on = board?.switches[one] else { return nil }
+                let turn = turns[yard]?[one]
+                return SwitchRow(of: one, on: on, turning: turn?.turning, said: turn?.said)
             },
-            providers: board?.shellCards != nil,
-            notOperator: board != nil && board?.shellCards == nil
+            providers: board?.isOperators == true,
+            notOperator: board?.isOperators == false
         )
     }
 }

@@ -38,7 +38,8 @@ Under `Footplate/`:
   (`Approved` among them: what an approval answers, the pairing of a pairing
   card, which it answers once and nothing prints, and what the card's
   follow-on commands did; `Follow` is one of those commands, which ride with
-  a card in its `follows`; `Settings` reads `shell_cards`, empty where the yard
+  a card in its `follows`; `Settings` reads the yard's three switches,
+  `shell_cards`, `general_cards` and `auto_upgrade`, each empty where the yard
   tells none, and `SwitchChange` is what `SetSwitch` answers, which
   `YardClient.setSwitch` sends with `weighed` only for on) and the refusal
   reading, over a transport seam that `URLSession` implements;
@@ -89,17 +90,27 @@ Under `Footplate/`:
   notification that calls the person reads `Board.waitingAsks`, never
   `Board.open`; `DecisionsModel` draws such asks, and the ones the yard took,
   as two quiet groups, and `DecisionModel` says a default on a card.
-  The yard drawer's Shell cards row (`InboxState.shellCards`, a `ShellCardsRow`)
-  stands for the device that is its yard's operator's: `Board.shellCards` is
-  nil for any other, a member's among them, and off where an operator's yard
-  tells none (one from before the key), moved by the yard's `setting_changed`
-  and by its answer (`Mailroom.told`). `InboxModel.turnShellCards` turns it:
-  off at once, on only after the phone's unlock and then with `weighed`, which
-  a cancelled unlock never sends and a phone with no screen lock cannot give.
+  The yard drawer's rows of the yard's three switches, Shell cards, General
+  cards and Upgrade notices (`InboxState.switches`, a `SwitchRow` each), stand
+  for the device that is its yard's operator's. `SettingSwitch` is the one type
+  of a switch: its key, label, sentence, on and off values (Upgrade notices is
+  `auto_upgrade`, `notify` or `off`) and whether on takes the unlock.
+  `Board.switches` keeps the ones the yard told, by switch: none for any other
+  device, a member's among them; Shell cards always for an operator's
+  (`Board.isOperators`), off where the yard tells none; and the other two only
+  where the yard tells them, since a yard that does not is from before them and
+  has no row for them. The yard's `setting_changed`, which has the setting's own
+  value, and its answer (`Mailroom.told`) move them. `InboxModel.turn(_:on:)`
+  turns one, the change underway kept by yard and switch: off at once, and
+  Upgrade notices on too; Shell cards and General cards on only after the
+  phone's unlock and then with `weighed`, which a cancelled unlock never sends
+  and a phone with no screen lock cannot give.
+  A swipe that shuts the drawer may begin on a switch, which takes it for a
+  press: `YardTabs` turns nothing once the drawer is shut.
   A yard that refuses the call as one it does not have says footplate's
-  old-yard sentence (`shellCardsWords`). The drawer's foot is the selected
+  old-yard sentence (`SettingSwitch.refusal`). The drawer's foot is the selected
   yard's: an operator's has the Providers entry (`InboxState.providers`) and
-  that row; a yard that is read and has this device no operator's
+  those rows; a yard that is read and has this device no operator's
   (`InboxState.notOperator`) has one line in their place, and a yard not yet
   read neither, since until then the two cannot be told apart. The header's
   yard line and the drawer's count read `InboxState.headYard`, `headUser` and
@@ -194,9 +205,10 @@ Under `Footplate/`:
   is; and `YardSwitchView`, the yard drawer `YardTabs` puts in it (the file
   keeps the name of the sheet it replaced): the yards, the current one's row a
   menu with Rename this yard and Forget this yard, Pair another yard last, and
-  a foot with the Providers entry and the Shell cards switch, pinned under the
-  list at the standard text sizes and after the rows, in their scroll, at
-  accessibility sizes. The shared controls (`NoteFiles` among them: a note's
+  a foot with the Providers entry and the yard's switches, pinned under the
+  list where that leaves the list room for two yards and its last row, and
+  after the rows, in their scroll, elsewhere (a small phone, a large text
+  size). The shared controls (`NoteFiles` among them: a note's
   pictures and files under its words; a letter's file rows, with their Save,
   are `ConversationScreen`'s),
   `PagesScreen` (the Pages place, the fourth tab: the selected yard's pages
@@ -224,7 +236,7 @@ Under `Footplate/`:
   blocks, a code block with its Copy), the scanner, theme and resources
   (catalogue, Plex fonts and licence).
 - `Unlock/`: which picks pass the gate and its reasons as plain
-  functions (turning the Shell cards switch on passes it too), and the
+  functions (turning Shell cards or General cards on passes it too), and the
   `LAContext` prompt behind its protocol. The prompt's usage string,
   `NSFaceIDUsageDescription`, is in `Info.plist`.
 - `Notify/`: what is told of as plain functions with the 3-second
@@ -261,8 +273,8 @@ Under `Footplate/`:
   the QR read, and the pairer (sign-in, pairing, forgetting).
 - `Demo/`: the demo yard behind Try a demo on the Pair screen, for a
   person with no yard (and for App Review): `DemoYard` is a made-up
-  yard's state and writes (its Shell cards switch, which takes an on only with
-  `weighed` as a yard does, among them; `DEMO_ASKS=1` in a UI test's launch
+  yard's state and writes (its three switches, of which Shell cards and General
+  cards take an on only with `weighed` as a yard's do, among them; `DEMO_ASKS=1` in a UI test's launch
   environment adds a run, a weighty, a secret, a sign-in code, an identity and
   a mapping ask, and `DEMO_ASKS=many` fills the yardmaster's thread with asks,
   thirty its letters name and a hundred decided ones they do not, for
