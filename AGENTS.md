@@ -119,6 +119,12 @@ Under `Footplate/`:
   (`passingTheGate`: the unlock, or the ask's number typed back) for the
   `AnswerCard` it is passed, Decide's: `DecisionModel` is its `CardKeeper`, told
   what became of the answer. A conversation answers nothing.
+  One `DecisionModel` serves every card, each in a screen of its own
+  (`.id(route)`: a screen SwiftUI keeps for a changed route does not appear
+  again, so its card would not be opened). A replaced card's screen can go, or
+  appear once more and go, after its successor's opened, so a screen leaves only
+  its own card (`leave(yard:bead:ask:)`) and `open` refuses one the decide path
+  does not end on.
   A conversation's asks stand each once (`ConversationState.rows`), each as a
   row of two lines that opens its card in Decide (`AskRow`): under the first
   letter shown that names the ask, else, in its asker's conversation, at its

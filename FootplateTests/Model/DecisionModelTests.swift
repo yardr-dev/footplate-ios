@@ -1,4 +1,6 @@
 @testable import Footplate
+import SwiftUI
+import UIKit
 import XCTest
 
 // The decisions list and one decision (design 3.5, 3.4) against the
@@ -248,6 +250,68 @@ final class DecisionModelTests: XCTestCase {
         XCTAssertTrue(calls("AnswerAsk").allSatisfy { $0["shown"] == nil }, "no follow-ons are drawn, and none is said to be")
     }
 
+    // The screen of the card a new one replaced goes after the new one opened,
+    // or appears once more and goes: the new card stays live, following its
+    // yard and taking an answer.
+    func testAnEarlierCardsScreenLateLeavesTheNewCardLive() async {
+        let orders: [(String, @MainActor (DecisionModel) -> Void)] = [
+            ("goes late", { $0.leave(yard: "laptop", bead: "yd-links", ask: 3) }),
+            ("appears and goes late", {
+                $0.open(yard: "laptop", bead: "yd-links", ask: 3)
+                $0.leave(yard: "laptop", bead: "yd-links", ask: 3)
+            }),
+        ]
+        var seq: Int64 = 152
+        for (what, earlier) in orders {
+            let model = await opened("yd-links", 3)
+            // The path is replaced, as a row of Chat replaces it.
+            nav.showDecision(yard: "laptop", bead: "yd-map", ask: 7)
+            model.open(yard: "laptop", bead: "yd-map", ask: 7)
+            earlier(model)
+            _ = await waitFor("the new card as the old screen \(what)", state: { model.state }) { $0.read && $0.ask == 7 }
+            let reads: @MainActor () -> Int = { self.calls("Bead").filter { $0["bead"] as? String == "yd-map" }.count }
+            let before = reads()
+            await noted(seq, "yd-map", open: [Self.links, Self.map, Self.tidy])
+            _ = await waitFor("the new card read again as the old screen \(what)", state: reads) { $0 > before }
+            seq += 1
+            // The pick is weighty: past the unlock only a card on the screen
+            // sends it, and the card leaves once the yard takes it.
+            model.choose(1)
+            await model.pick()
+            XCTAssertEqual(calls("AnswerAsk").last?["bead"] as? String, "yd-map", "the old screen \(what)")
+            XCTAssertEqual(nav.decidePath, [], "the old screen \(what)")
+            model.leave()
+        }
+        XCTAssertEqual(calls("AnswerAsk").count, 2)
+    }
+
+    // A card on the screen replaced by another, as a notification's tap does:
+    // SwiftUI would keep a screen whose value only changed, and a kept screen
+    // does not appear again, so the second card would never be opened.
+    func testACardReplacedOnTheScreenIsOpened() async throws {
+        let scene = try XCTUnwrap(UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }.first, "no window scene to show in")
+        let now = fixedNow
+        let inbox = InboxModel(
+            pairer: Pairer(edge: try fake.edge(), records: records), records: records,
+            followers: { [follower] in ["laptop": follower!] }, mailroom: mailroom, nav: nav,
+            unlock: unlock, now: { now }, zone: { TimeZone(secondsFromGMT: 0)! }
+        )
+        let model = decision()
+        let window = UIWindow(windowScene: scene)
+        window.rootViewController = UIHostingController(
+            rootView: DecisionsScreen(inbox: inbox, model: decisions(), decision: model, nav: nav)
+        )
+        window.makeKeyAndVisible()
+        defer {
+            window.isHidden = true
+            model.leave()
+        }
+        nav.showDecision(yard: "laptop", bead: "yd-links", ask: 3)
+        _ = await waitFor("the first card", state: { model.state }) { $0.read && $0.ask == 3 }
+        nav.showDecision(yard: "laptop", bead: "yd-map", ask: 7)
+        _ = await waitFor("the second card", state: { model.state }) { $0.read && $0.ask == 7 }
+    }
+
     func testARunAskIsApprovedBehindTheUnlock() async {
         let card = await opened("yd-tidy", 9)
         let state = card.state
@@ -443,8 +507,10 @@ final class DecisionModelTests: XCTestCase {
         XCTAssertEqual(again.state.pairing?.phase, .over(.ranOut))
         clock.update { $0 = nil }
         // Another card opening takes the screen with it.
+        nav.showDecision(yard: "laptop", bead: "yd-tidy", ask: 9)
         again.open(yard: "laptop", bead: "yd-tidy", ask: 9)
         XCTAssertNil(again.state.pairing)
+        nav.showDecision(yard: "laptop", bead: "yd-pair", ask: 65)
         again.open(yard: "laptop", bead: "yd-pair", ask: 65)
         XCTAssertNil(again.state.pairing)
         again.leave()
@@ -1536,11 +1602,13 @@ final class DecisionModelTests: XCTestCase {
 
         // The next ask has its own, as the first had, and so has this
         // one when it is opened again after it.
+        nav.showDecision(yard: "laptop", bead: "yd-map", ask: 7)
         card.open(yard: "laptop", bead: "yd-map", ask: 7)
         let next = await waitFor("the next ask", state: { card.state }) { $0.read && $0.ask == 7 }
         XCTAssertEqual(next.askLine, "yd-map · ask 7 · yardmaster · asked 2h")
         XCTAssertEqual(next.context, ["a delivery arrived from U024BE7LH in C1, who maps to nobody."])
         XCTAssertEqual(next.knownBeads, ["yd-map"], "an ask about nothing still chips its own bead")
+        nav.showDecision(yard: "laptop", bead: "yd-links", ask: 3)
         card.open(yard: "laptop", bead: "yd-links", ask: 3)
         let again = await waitFor("the first ask again", state: { card.state }) { $0.read && $0.ask == 3 }
         XCTAssertEqual(again.askLine, first.askLine)

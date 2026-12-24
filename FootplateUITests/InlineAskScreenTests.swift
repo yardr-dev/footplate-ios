@@ -106,6 +106,39 @@ final class InlineAskScreenTests: XCTestCase {
         XCTAssertTrue(app.staticTexts["answered: Land it today"].waitForExistence(timeout: 10))
     }
 
+    /// A card opened from Chat in place of one left pushed on Decide takes its
+    /// pick and leaves for the list, which only a live card does: Ask about
+    /// this moves the person to Chat with the first card still on the path,
+    /// and the next ask's row replaces it while Decide is hidden, where
+    /// SwiftUI may run the first screen's appearing and disappearing after the
+    /// second's.
+    @MainActor
+    func testACardOpenedInPlaceOfAnotherTakesItsPick() {
+        let app = demoChat(asks: true)
+        let secret = app.buttons["ask-row-yd-sec1-13"]
+        bring(secret, in: app)
+        secret.tap()
+        opensTheCard(app, "ask 13")
+        let about = app.buttons["decision-ask"]
+        XCTAssertTrue(about.waitForExistence(timeout: 10))
+        for _ in 0..<5 where !about.isHittable { app.swipeUp() }
+        about.tap()
+
+        let other = app.buttons["ask-row-yd-4k2m-3"]
+        bring(other, in: app)
+        other.tap()
+        opensTheCard(app, "ask 3")
+        let option = app.buttons.matching(NSPredicate(format: "label BEGINSWITH 'Land it today'")).firstMatch
+        XCTAssertTrue(option.waitForExistence(timeout: 10))
+        option.tap()
+        let pick = app.buttons["Pick"]
+        for _ in 0..<5 where !pick.isHittable { app.swipeUp() }
+        XCTAssertTrue(pick.isEnabled)
+        pick.tap()
+        XCTAssertTrue(app.staticTexts["answered: Land it today"].waitForExistence(timeout: 10))
+        XCTAssertTrue(app.eventually(timeout: 10) { !app.navigationBars["Decision"].exists }, "the answered card leaves for the list")
+    }
+
     @MainActor
     func testEveryKindStandsAsARowWithNothingToAnswerInTheConversation() {
         let app = demoChat(asks: true)

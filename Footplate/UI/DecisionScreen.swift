@@ -58,7 +58,13 @@ struct DecisionsScreen: View {
             content
                 .yardPlace(inbox: inbox, nav: nav, title: "Decide")
                 .navigationDestination(for: DecisionRoute.self) { route in
+                    // A screen of its own for each card: SwiftUI keeps one
+                    // whose value only changed, as when a notification's tap
+                    // replaces the path under a card on the screen, and a kept
+                    // screen does not appear again, so the new card would never
+                    // be opened. The fields are the card's too.
                     DecisionScreen(model: decision, yard: route.yard, bead: route.bead, ask: route.ask)
+                        .id(route)
                 }
         }
         // The Decided lines are the whole queue's: read when the place
@@ -349,7 +355,7 @@ struct DecisionScreen: View {
         .onAppear { model.open(yard: yard, bead: bead, ask: ask) }
         .onDisappear {
             saveTask?.cancel()
-            model.leave()
+            model.leave(yard: yard, bead: bead, ask: ask)
         }
         // Secrets the yard refused are not kept in the fields, and none
         // typed for another card's names is kept for this one.

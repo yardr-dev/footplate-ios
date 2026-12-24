@@ -687,8 +687,13 @@ final class DecisionModel {
     }
 
     /// The card of `yard`/`bead`/`ask` is shown: its bead is read, and
-    /// read again as the yard's queue moves.
+    /// read again as the yard's queue moves. A card the decide path does not
+    /// end on is refused before anything moves: the screen of a card another
+    /// has replaced can appear once more after its successor's did, and then
+    /// go. Opened, it would take the model back, and the successor's screen
+    /// would draw it, dead. An empty path refuses nothing.
     func open(yard: String, bead: String, ask: Int64) {
+        if let top = nav.decidePath.last, top != DecisionRoute(yard: yard, bead: bead, ask: ask) { return }
         let ref = CardRef(yard: yard, bead: bead, ask: ask)
         let same = card?.ref == ref
         if same, card?.active == true { return }
@@ -718,6 +723,14 @@ final class DecisionModel {
         if card?.read == nil {
             startRead()
         }
+    }
+
+    /// The screen of the card `yard`/`bead`/`ask` is gone: it leaves, unless
+    /// another card has opened since. A screen that goes after its successor
+    /// opened must not close it.
+    func leave(yard: String, bead: String, ask: Int64) {
+        guard card?.ref == CardRef(yard: yard, bead: bead, ask: ask) else { return }
+        leave()
     }
 
     /// The card is no longer on the screen.
