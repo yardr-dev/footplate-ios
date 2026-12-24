@@ -416,6 +416,40 @@ final class InboxModelTests: XCTestCase {
         XCTAssertFalse(home.acks.contains(161))
     }
 
+    /// The other order: Chat's old screen appears once more after the new
+    /// one did, as the tab comes back to it, and then goes. It names a
+    /// conversation Chat no longer stands on, so it opens nothing and takes
+    /// neither the Ask, the read nor the draft from the new one.
+    func testAScreenShownLateOpensOnlyWhatChatStandsOn() async {
+        home.pages["yardmaster|0"] = Page(letters: [letter(13, "yardmaster", "jo", "Thirteen.")], more: false)
+        home.up(loaded())
+        let model = inbox()
+        _ = await waitFor("the rows", state: { model.state }) { !$0.rows.isEmpty }
+        let conversation = conversation()
+        // Ask about this: the Ask waits, and Chat stands on the yardmaster.
+        conversation.askAbout(yard: "", bead: "yd-map")
+        nav.openConversation(yard: "", with: "yardmaster")
+        let standing = model.chat
+        // Shown ahead of the new one instead, the old screen leaves the Ask:
+        // any open that goes through takes it.
+        conversation.open(yard: "", with: "signalman", standing: standing)
+        conversation.open(yard: "", with: "yardmaster", standing: standing)
+        conversation.open(yard: "", with: "signalman", standing: standing)
+        conversation.leave(yard: "", with: "signalman")
+        // Nor the same name's in another yard.
+        conversation.open(yard: "laptop", with: "yardmaster", standing: standing)
+        conversation.leave(yard: "laptop", with: "yardmaster")
+
+        let state = await waitFor("the yardmaster's letters", state: { conversation.state }) {
+            $0.title == "yardmaster" && !$0.letters.isEmpty && !$0.reading
+        }
+        XCTAssertEqual(state.letters.map(\.seq), [13, 14])
+        XCTAssertEqual(state.draft, "yd-map ")
+        home.event(event(160, "mail", "yardmaster", ["to": .string("jo"), "to_user": .bool(true), "text": .string("One more.")]))
+        _ = await waitFor("its letter acknowledged", state: { self.home.acks }) { $0.contains(160) }
+        conversation.leave()
+    }
+
     func testAcknowledgementStopsShortOfAnUnreadLetterNotShown() async {
         // One position stands for every sender: shown yardmaster's
         // 14, the acknowledgement may not pass signalman's unread 11.

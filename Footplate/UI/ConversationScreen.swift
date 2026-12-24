@@ -125,6 +125,10 @@ struct ConversationScreen: View {
     @Bindable var line: LineModel
     var yard: String
     var with: String
+    /// The conversation Chat stands on, asked as the screen appears, so
+    /// that one shown late does not open its own (`ConversationModel.open`).
+    /// Not asked in `body`, where it would redraw the thread with the inbox.
+    var standing: () -> ConversationRoute? = { nil }
     /// A chip tapped: its bead opens in a sheet over the conversation.
     var openBead: (String) -> Void = { _ in }
     /// A row's tap, and a bead card preview's Open card: the bead's ask opens
@@ -261,7 +265,7 @@ struct ConversationScreen: View {
         .foregroundStyle(ThemeColor.textPrimary.color)
         .background(ThemeColor.surfaceApp.color.ignoresSafeArea())
         .onAppear {
-            model.open(yard: yard, with: with)
+            model.open(yard: yard, with: with, standing: standing())
             // The model's draft is the field's: one kept across a leave,
             // or one the bead card's Ask started with the bead's id.
             field = model.draftText

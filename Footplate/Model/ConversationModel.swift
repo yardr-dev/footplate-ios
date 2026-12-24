@@ -702,8 +702,14 @@ final class ConversationModel {
 
     /// The conversation `yard`/`with` is shown: read from its newest
     /// end, again whenever its yard is read again, and acknowledged
-    /// as it is shown.
-    func open(yard: String, with: String) {
+    /// as it is shown. A screen gives `standing`, the conversation Chat
+    /// stands on, and one for another is refused before anything moves:
+    /// when the tab comes back to a new conversation, the old one's screen
+    /// can appear once more after its successor, and then go. Opened, it
+    /// would take the model back, and its leave would leave the successor
+    /// with nothing read.
+    func open(yard: String, with: String, standing: ConversationRoute? = nil) {
+        if let standing, standing != ConversationRoute(yard: yard, with: with) { return }
         let same = openedYard == yard && openedWith == with
         // Any open takes the Ask, and only the conversation it names
         // keeps it.

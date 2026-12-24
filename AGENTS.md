@@ -84,7 +84,9 @@ Under `Footplate/`:
   `crewShown`, of which `showYards` and `showCrew` open one and shut the other);
   Chat has no path to push onto. `shownOf` takes `InboxModel.chat` for the
   conversation on screen, and `AppServices` tells the notifier again when the
-  kept one or a board changes.
+  kept one or a board changes. `ConversationScreen` hands `open` that same
+  conversation (`standing`), and one Chat does not stand on is refused: the
+  old conversation's screen can appear once more after the new one did.
   An open ask whose `default` the yard sends is no wait
   (`OpenAsk.waitsOnPerson`): a count, a badge, a state word or a
   notification that calls the person reads `Board.waitingAsks`, never

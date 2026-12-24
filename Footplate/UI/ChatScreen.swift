@@ -37,7 +37,7 @@ struct ChatScreen: View {
         if let route = state.chat?.route {
             // A conversation of its own for each route: its scroll, its field
             // and its sheets are the conversation's, not the next one's.
-            ConversationScreen(model: conversation, line: line, yard: route.yard, with: route.with, openBead: { id in
+            ConversationScreen(model: conversation, line: line, yard: route.yard, with: route.with, standing: { inbox.chat }, openBead: { id in
                 // A chip tapped: the yard's line is read, the bead's
                 // card is read for the sheet, and the sheet opens
                 // over the conversation, leaving the tab alone.
