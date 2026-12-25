@@ -253,11 +253,18 @@ final class DecisionModelTests: XCTestCase {
         XCTAssertEqual(card.state.error, "ask 7's number was not typed back, so nothing was done")
         XCTAssertTrue(calls("AnswerAsk").isEmpty)
         card.typed("7")
+        // The right number is used up: a pick the yard then fails leaves
+        // none typed, and it is typed again for the next.
+        fake.nextFor(yard: "laptop", path: "/user/call/AnswerAsk", .away())
         await card.pick()
-        XCTAssertEqual(calls("AnswerAsk").count, 1)
-        XCTAssertEqual(calls("AnswerAsk")[0]["option"] as? Int, 2)
-        XCTAssertEqual(calls("AnswerAsk")[0]["words"] as? String, "hal")
-        XCTAssertEqual(calls("AnswerAsk")[0]["weighed"] as? Bool, true)
+        XCTAssertEqual(card.state.typed, "")
+        XCTAssertEqual(card.state.error, "Not answered: The yard is away: the edge cannot reach it.")
+        card.typed("7")
+        await card.pick()
+        XCTAssertEqual(calls("AnswerAsk").count, 2)
+        XCTAssertEqual(calls("AnswerAsk")[1]["option"] as? Int, 2)
+        XCTAssertEqual(calls("AnswerAsk")[1]["words"] as? String, "hal")
+        XCTAssertEqual(calls("AnswerAsk")[1]["weighed"] as? Bool, true)
 
         // A login's code is always behind the gate, so the number is
         // wanted at once.

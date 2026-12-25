@@ -292,9 +292,6 @@ struct DecisionScreen: View {
     var yard: String
     var bead: String
     var ask: Int64
-    @State private var wordsField: String = ""
-    @State private var typedField: String = ""
-    @State private var declineField: String = ""
     /// What is typed for the card's secrets, by name: the model's call
     /// takes them as its argument, and they are kept nowhere else.
     @State private var secretValues: [String: String] = [:]
@@ -473,7 +470,7 @@ struct DecisionScreen: View {
                     secretField(state.codeAsk ? "The code the page gave you" : name, text: secretBinding(name))
                 }
                 if state.typeBack {
-                    field("No screen lock: type \(state.ask) back to give", text: $typedField, mono: true) { model.typed($0) }
+                    field("No screen lock: type \(state.ask) back to give", state.typed, mono: true) { model.typed($0) }
                 }
                 // Give is a tap alone: the fields' returns go to nothing.
                 Button("Give") {
@@ -484,11 +481,11 @@ struct DecisionScreen: View {
             }
             if picking {
                 let wordsOnly = state.options.isEmpty
-                field(wordsOnly ? "Your answer" : wordsLabel(state), text: $wordsField) { model.words($0) }
+                field(wordsOnly ? "Your answer" : wordsLabel(state), state.words) { model.words($0) }
                 if state.typeBack {
-                    field("No screen lock: type \(state.ask) back to pick", text: $typedField, mono: true) { model.typed($0) }
+                    field("No screen lock: type \(state.ask) back to pick", state.typed, mono: true) { model.typed($0) }
                 }
-                let ready = wordsOnly ? hasWords : pickReady(state)
+                let ready = wordsOnly ? hasWords(state) : pickReady(state)
                 Button(askPickTitle(state, wordsOnly: wordsOnly)) {
                     Task { await model.pick() }
                 }
@@ -497,7 +494,7 @@ struct DecisionScreen: View {
             }
             if approving {
                 if state.typeBack {
-                    field("No screen lock: type \(state.ask) back to approve", text: $typedField, mono: true) { model.typed($0) }
+                    field("No screen lock: type \(state.ask) back to approve", state.typed, mono: true) { model.typed($0) }
                 }
                 // Approve is a tap alone: no field's return goes to it.
                 Button("Approve") {
@@ -507,7 +504,7 @@ struct DecisionScreen: View {
                 .disabled(state.sending || state.unlocking != nil)
             }
             if state.declining {
-                field("Why not decide it", text: $declineField) { model.declineWords($0) }
+                field("Why not decide it", state.declineWords) { model.declineWords($0) }
             }
             HStack(spacing: 12) {
                 Button("Later") {
@@ -542,9 +539,9 @@ struct DecisionScreen: View {
             openPicture: { model.openPicture($0) },
             saveFile: { save($0) }
         ) {
-            field(wordsLabel(state), text: $wordsField) { model.words($0) }
+            field(wordsLabel(state), state.words) { model.words($0) }
             if state.typeBack {
-                field("No screen lock: type \(state.ask) back to pick", text: $typedField, mono: true) { model.typed($0) }
+                field("No screen lock: type \(state.ask) back to pick", state.typed, mono: true) { model.typed($0) }
             }
             Button(askPickTitle(state)) {
                 Task { await model.pick() }
@@ -560,14 +557,14 @@ struct DecisionScreen: View {
     }
 
     /// The words field holds more than white space.
-    private var hasWords: Bool {
-        !wordsField.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+    private func hasWords(_ state: DecisionState) -> Bool {
+        !state.words.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
     }
 
     /// Whether Pick can go on a card with options: something is picked, and
     /// the words are there where the pick needs them.
     private func pickReady(_ state: DecisionState) -> Bool {
-        state.several ? !state.ticked.isEmpty : state.chosen != 0 && (!state.needsWords || hasWords)
+        state.several ? !state.ticked.isEmpty : state.chosen != 0 && (!state.needsWords || hasWords(state))
     }
 
     /// Ask about this, secondary like Later: the coordinator's
@@ -653,9 +650,11 @@ struct DecisionScreen: View {
         }
     }
 
-    private func field(_ label: String, text: Binding<String>, mono: Bool = false, onChange: @escaping (String) -> Void) -> some View {
-        AskField(label: label, text: text, mono: mono)
-            .onChange(of: text.wrappedValue) { _, value in onChange(value) }
+    /// A field drawn from what the card holds, so a card opened again shows
+    /// what it will send. The same text written back is not passed on:
+    /// `typed(_:)` would clear an error not yet read.
+    private func field(_ label: String, _ value: String, mono: Bool = false, set: @escaping (String) -> Void) -> some View {
+        AskField(label: label, text: Binding(get: { value }, set: { if $0 != value { set($0) } }), mono: mono)
     }
 
     /// A field that does not echo: what is typed in it is a secret, and

@@ -72,8 +72,9 @@ final class DecisionScreenshotTests: XCTestCase {
         home.up(loaded())
         let decisions = DecisionsModel(records: records, mailroom: mailroom, nav: nav, now: { now }, zone: { TimeZone(secondsFromGMT: 0)! })
         let conversation = ConversationModel(mailroom: mailroom, now: { now }, zone: { TimeZone(secondsFromGMT: 0)! })
+        let unlock = FakeUnlock()
         let decision = DecisionModel(
-            mailroom: mailroom, records: records, nav: nav, conversation: conversation, unlock: FakeUnlock(),
+            mailroom: mailroom, records: records, nav: nav, conversation: conversation, unlock: unlock,
             notePictures: notePictures, now: { now }, zone: { TimeZone(secondsFromGMT: 0)! }
         )
         let line = LineModel(
@@ -355,11 +356,73 @@ final class DecisionScreenshotTests: XCTestCase {
         }
         XCTAssertTrue(decision.state.needsWords)
         decision.leave()
+        try await renderKeptFields(decision, of: home, unlock: unlock, scene: scene, to: dir)
         try await renderDefaultScreens()
         try await renderSheetScreens()
         try await renderSeveralScreens()
         try await renderAskFileScreens()
         try await renderDecidedScreens()
+    }
+
+    // A card opened again shows what was typed on it, since that is what an
+    // answer sends (footplate-ios-bgvr): words, the number typed back and why
+    // to decline are set on a card, it is left, and a new screen draws it.
+    // Then the number is typed into that screen, and the yard fails the pick:
+    // the card used the number up, so the field is empty, and the same text
+    // written back to it leaves the error standing.
+    private func renderKeptFields(
+        _ decision: DecisionModel, of home: FakeFollowed, unlock: FakeUnlock, scene: UIWindowScene, to dir: URL
+    ) async throws {
+        unlock.gateValue = .typeBack
+        defer {
+            unlock.gateValue = .prompt
+            home.answerRefuse = nil
+        }
+        decision.open(yard: "", bead: "yd-map", ask: 7)
+        decision.choose(2)
+        decision.words("Hal from the depot")
+        decision.typed("7777")
+        await decision.decline()
+        decision.declineWords("not this week")
+        decision.leave()
+
+        let (window, hosting) = host(DecisionScreen(model: decision, yard: "", bead: "yd-map", ask: 7), scene: scene, height: 1300)
+        defer { window.isHidden = true }
+        try await Task.sleep(for: .milliseconds(700))
+        // The windows above have said they left the card by now.
+        decision.open(yard: "", bead: "yd-map", ask: 7)
+        let picture = image(of: hosting.view, in: window)
+        try write(picture, to: dir.appendingPathComponent("opened-again.png"), height: 1300)
+        let drawn = try words(in: picture)
+        for kept in ["Hal from the depot", "7777", "not this week"] {
+            XCTAssertTrue(drawn.contains(kept), "\(kept) is not drawn: \(drawn)")
+        }
+
+        let fields = textViews(in: hosting.view)
+        let number = try XCTUnwrap(fields.first { $0.text == "7777" }, "no field holds the number")
+        number.text = ""
+        number.insertText("7")
+        XCTAssertEqual(decision.state.typed, "7", "what is typed reaches the card")
+        // A person's tap comes after the screen has drawn what they typed; a
+        // field emptied before that draw keeps the text, whatever binds it.
+        try await Task.sleep(for: .milliseconds(300))
+        home.answerRefuse = .away
+        await decision.pick()
+        let failed = "Not answered: The yard is away: the edge cannot reach it."
+        XCTAssertEqual(decision.state.error, failed)
+        let deadline = ContinuousClock.now + .seconds(10)
+        while !number.text.isEmpty, ContinuousClock.now <= deadline {
+            try await Task.sleep(for: .milliseconds(10))
+        }
+        XCTAssertEqual(number.text, "", "the field keeps a number the card has used")
+        number.delegate?.textViewDidChange?(number)
+        XCTAssertEqual(decision.state.error, failed)
+        // The other two fields reach the card too.
+        try XCTUnwrap(fields.first { $0.text == "Hal from the depot" }).insertText(" today")
+        XCTAssertEqual(decision.state.words, "Hal from the depot today")
+        try XCTUnwrap(fields.first { $0.text == "not this week" }).insertText(" either")
+        XCTAssertEqual(decision.state.declineWords, "not this week either")
+        decision.leave()
     }
 
     // The history folded into one row and opened, in the dark and the light
@@ -1404,6 +1467,11 @@ final class DecisionScreenshotTests: XCTestCase {
             }
         }
         return count
+    }
+
+    /// The text views of the screen: a card's fields among them.
+    private func textViews(in view: UIView) -> [UITextView] {
+        ((view as? UITextView).map { [$0] } ?? []) + view.subviews.flatMap { textViews(in: $0) }
     }
 
     /// The scroll views that scroll sideways: the code blocks, which are
