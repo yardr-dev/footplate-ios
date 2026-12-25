@@ -662,7 +662,10 @@ final class CrewScreenshotTests: XCTestCase {
     /// The crew's letter is the width of the conversation on no surface,
     /// and the person's own is a bubble at the right, short of the left
     /// edge (footplate-ios-qzxm); each is drawn by its Markdown, and a
-    /// bead's chip still chips in a list and not in code.
+    /// bead's chip still chips in a list and not in code. The bubble grows
+    /// with its words to 20 points short of the left on a phone and 60 on an
+    /// iPad (footplate-ios-43jb): a long letter fills it and a one word
+    /// letter stays small, upright and on its side, at a large text size too.
     func testTheCrewsLetterIsFullWidthAndThePersonsIsABubble() async throws {
         let scene = try XCTUnwrap(
             UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }.first,
@@ -697,9 +700,10 @@ final class CrewScreenshotTests: XCTestCase {
         XCTAssertEqual(blocks[0].minX, 16, accuracy: 1)
         XCTAssertEqual(blocks[0].maxX, 402 - 16, accuracy: 1)
         // The person's: inside a bubble at the right, 12 points in from its
-        // edge, and short of the left by 60 points and the bubble's padding.
+        // edge. A code block takes all the width it is offered, so this
+        // bubble is at its widest, 20 points short of the left.
         XCTAssertEqual(blocks[1].maxX, 402 - 16 - 12, accuracy: 1)
-        XCTAssertGreaterThanOrEqual(blocks[1].minX, 16 + 60 + 12 - 1)
+        XCTAssertEqual(blocks[1].minX, 16 + 20 + 12, accuracy: 1)
         try await shootAppearances(of: window, named: "conversation-letters", in: dir)
         // At an accessibility text size the markers, the words and the code
         // grow together: the same letters, none standing on another.
@@ -710,6 +714,93 @@ final class CrewScreenshotTests: XCTestCase {
         )
         defer { large.isHidden = true }
         conversation.leave()
+
+        // Words alone make a bubble as wide as they are.
+        let (bubbled, bubbledLine) = try await openConversation([
+            Letter(seq: 16, at: "2026-10-08T09:33:00Z", from: "jo", to: "yardmaster", text: """
+            Go on and land it when the run is green, and then tell me how it went, as I am on the train now and can not see \
+            the board from here. If it is red, put it aside for me and I will look at it in the yard in the morning.
+            """),
+            Letter(seq: 17, at: "2026-10-08T09:34:00Z", from: "jo", to: "yardmaster", text: "Yes."),
+        ], boardAsks: false)
+        for (name, size, text, pad) in [
+            ("upright", CGSize(width: 402, height: 874), DynamicTypeSize.large, false),
+            ("upright-ax", CGSize(width: 402, height: 874), .accessibility2, false),
+            ("side", CGSize(width: 874, height: 402), .large, false),
+            ("side-ax", CGSize(width: 874, height: 402), .accessibility2, false),
+            ("ipad", CGSize(width: 834, height: 1194), .large, true),
+        ] {
+            let shot = try await renderScreenshot(
+                ConversationScreen(model: bubbled, line: bubbledLine, yard: "", with: "yardmaster")
+                    .environment(\.dynamicTypeSize, text)
+                    .environment(\.horizontalSizeClass, pad ? .regular : .compact)
+                    .environment(\.verticalSizeClass, pad || size.height > size.width ? .regular : .compact),
+                scene: scene, size: size, style: .light, settle: .milliseconds(1500),
+                to: dir.appendingPathComponent("conversation-bubbles-\(name).png")
+            )
+            let raised = try raisedRuns(in: shot)
+            XCTAssertEqual(raised.count, 3, "\(name): the two bubbles and the composer's box: \(raised)")
+            guard raised.count == 3 else { continue }
+            let (long, word) = (raised[0], raised[1])
+            XCTAssertEqual(long.maxX, size.width - 16, accuracy: 1, "\(name): the long letter at the right")
+            XCTAssertEqual(word.maxX, size.width - 16, accuracy: 1, "\(name): the word at the right")
+            let widest = size.width - 32 - (pad ? 60 : 20)
+            XCTAssertGreaterThan(long.width, widest - 20, "\(name): the long letter fills the bubble")
+            XCTAssertLessThanOrEqual(long.width, widest + 1, "\(name): no wider than it may be")
+            XCTAssertLessThan(word.width, 120, "\(name): one word is a small bubble")
+            if size.width < size.height {
+                XCTAssertTrue((0.85...0.9).contains(long.width / size.width), "\(name): \(long.width) of \(size.width)")
+            }
+        }
+        bubbled.leave()
+    }
+
+    /// The person's bubbles as a shot draws them, top to bottom: each run of
+    /// rows holding the raised surface, as the points it spans with its
+    /// hairline. The composer's box wears that surface too and comes last.
+    private func raisedRuns(in image: UIImage) throws -> [CGRect] {
+        let bitmap = try XCTUnwrap(image.cgImage, "nothing drawn")
+        let (width, height) = (bitmap.width, bitmap.height)
+        var pixels = [UInt8](repeating: 0, count: width * height * 4)
+        let drew = pixels.withUnsafeMutableBytes { bytes in
+            CGContext(
+                data: bytes.baseAddress, width: width, height: height, bitsPerComponent: 8,
+                bytesPerRow: width * 4, space: CGColorSpaceCreateDeviceRGB(),
+                bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue
+            )?.draw(bitmap, in: CGRect(x: 0, y: 0, width: width, height: height)) != nil
+        }
+        XCTAssertTrue(drew, "no bitmap to read the bubbles from")
+        let token = try XCTUnwrap(UIColor(named: ThemeColor.surfaceRaised.rawValue, in: .main, compatibleWith: nil))
+            .resolvedColor(with: UITraitCollection(userInterfaceStyle: .light))
+        var red: CGFloat = 0, green: CGFloat = 0, blue: CGFloat = 0, alpha: CGFloat = 0
+        XCTAssertTrue(token.getRed(&red, green: &green, blue: &blue, alpha: &alpha))
+        let want = [red, green, blue].map { Int(($0 * 255).rounded()) }
+        var runs: [CGRect] = []
+        var run: CGRect?
+        // The middle pixel of each point, of a shot drawn at the screen's own
+        // scale: one scaled down has halos by the words that read as the
+        // surface. Plain loops, as a closure to a sample takes seconds here.
+        let scale = Int(image.scale)
+        for y in 0..<height / scale {
+            var first = -1, last = -1
+            for x in 0..<width / scale {
+                let at = ((y * scale + scale / 2) * width + x * scale + scale / 2) * 4
+                if abs(Int(pixels[at]) - want[0]) <= 2, abs(Int(pixels[at + 1]) - want[1]) <= 2,
+                   abs(Int(pixels[at + 2]) - want[2]) <= 2 {
+                    if first < 0 { first = x }
+                    last = x
+                }
+            }
+            if first >= 0 {
+                let line = CGRect(x: first, y: y, width: last - first + 1, height: 1)
+                run = run?.union(line) ?? line
+            } else if let done = run {
+                runs.append(done.insetBy(dx: -1, dy: -1))
+                run = nil
+            }
+        }
+        if let run { runs.append(run.insetBy(dx: -1, dy: -1)) }
+        return runs
     }
 
     /// An older page stands above the reader, who stays on the letters they

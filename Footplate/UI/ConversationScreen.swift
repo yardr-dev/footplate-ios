@@ -156,6 +156,16 @@ struct ConversationScreen: View {
     @State private var moving = false
     @Environment(\.scenePhase) private var scenePhase
     @Environment(\.pageLinks) private var pageLinks
+    @Environment(\.horizontalSizeClass) private var widthClass
+    @Environment(\.verticalSizeClass) private var heightClass
+
+    /// The room left of the person's bubble (footplate-ios-43jb). A phone's is
+    /// small, which leaves the bubble about 87% of the screen held upright. An
+    /// iPad's conversation is the whole screen, where only the wider room keeps
+    /// the bubble near 90%.
+    private var bubbleRoom: CGFloat {
+        widthClass == .regular && heightClass == .regular ? 60 : 20
+    }
 
     /// Links in a letter: a chip opens its bead whole, a kept page's address
     /// opens the page, and any other web address opens as before.
@@ -407,9 +417,10 @@ struct ConversationScreen: View {
         Binding(get: { model.sheetShown }, set: { if $0 == nil { model.closeBeadSheet() } })
     }
 
-    /// The person's own letter is a bubble on the right, kept 60 points
-    /// from the left; any other (the crew's, the yard's notices) is
-    /// drawn the width of the conversation on no surface.
+    /// The person's own letter is a bubble on the right, as wide as its
+    /// words and no wider than the conversation less `bubbleRoom` at the left;
+    /// any other (the crew's, the yard's notices) is drawn the width of the
+    /// conversation on no surface.
     private func letterBubble(_ letter: Shown, beads: Set<String>, saving: Bool) -> some View {
         let bubble = RoundedRectangle(cornerRadius: 8)
         return VStack(alignment: letter.mine ? .trailing : .leading, spacing: letter.mine ? 2 : 6) {
@@ -452,7 +463,7 @@ struct ConversationScreen: View {
                     .padding(.horizontal, letter.mine ? 12 : 0)
             }
         }
-        .padding(.leading, letter.mine ? 60 : 0)
+        .padding(.leading, letter.mine ? bubbleRoom : 0)
         .frame(maxWidth: .infinity, alignment: letter.mine ? .trailing : .leading)
     }
 
