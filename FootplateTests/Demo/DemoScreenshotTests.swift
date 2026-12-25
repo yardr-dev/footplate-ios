@@ -10,8 +10,9 @@ import XCTest
 // in the system's dark and light, at phone and pad size, the Pair screen at the
 // largest text size too. Hand-run for the bead note; the gate
 // runs it too, and it asserts that each screen renders non-empty, that the
-// demo has data to draw and that the question's card opened from Chat draws
-// as the one over Decide's list. PNGs land in
+// demo has data to draw, that the question's card opened from Chat draws
+// as the one over Decide's list, and that the banner and the header are
+// lower at a large text size where the height is compact. PNGs land in
 // `TEST_RUNNER_DEMO_SHOTS_DIR`, or the temporary directory's `demo-shots`
 // where that names none.
 @MainActor
@@ -236,6 +237,26 @@ final class DemoScreenshotTests: XCTestCase {
             scene: scene, size: phone, style: .dark,
             to: dir.appendingPathComponent("provider-card-iphone-dark.png")
         )
+    }
+
+    // Held sideways a phone is wide enough for large text side by side and too
+    // low to stand one thing over another: the demo's banner, and a place's
+    // header with a word beside its name, are lower where the height is compact
+    // (footplate-ios-9yj0). At the default size they are a row either way.
+    func testLargeTextStandsInARowWhereTheHeightIsCompact() {
+        func height(_ view: some View, _ text: DynamicTypeSize, _ heightClass: UserInterfaceSizeClass) -> CGFloat {
+            UIHostingController(
+                rootView: view.environment(\.dynamicTypeSize, text).environment(\.verticalSizeClass, heightClass)
+            ).sizeThatFits(in: CGSize(width: 750, height: CGFloat.greatestFiniteMagnitude)).height
+        }
+        let header = PlaceHeader(
+            state: InboxState(head: "demo · guest"), title: "yardmaster", word: "waiting on you", waiting: true,
+            onYards: {}, onAct: {}
+        ) { CrewButton(unread: true, action: {}) }
+        for (name, view) in [("banner", AnyView(DemoBanner(onLeave: {}))), ("header", AnyView(header))] {
+            XCTAssertLessThan(height(view, .accessibility2, .compact), height(view, .accessibility2, .regular), name)
+            XCTAssertEqual(height(view, .large, .compact), height(view, .large, .regular), name)
+        }
     }
 
     private func render(

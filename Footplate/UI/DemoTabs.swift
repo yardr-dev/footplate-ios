@@ -25,11 +25,14 @@ struct DemoTabs: View {
 struct DemoBanner: View {
     var onLeave: () -> Void
     @Environment(\.dynamicTypeSize) private var dynamicTypeSize
+    @Environment(\.verticalSizeClass) private var verticalSizeClass
 
     var body: some View {
         // The words and the button side by side, and one over the other
-        // where the text is too large for both to have room.
-        let layout = dynamicTypeSize.isAccessibilitySize
+        // where the text is too large for both to have room, unless the
+        // height is compact: a phone held sideways is wide enough for both
+        // and too low to stack them.
+        let layout = dynamicTypeSize.isAccessibilitySize && verticalSizeClass != .compact
             ? AnyLayout(VStackLayout(alignment: .leading, spacing: 4))
             : AnyLayout(HStackLayout(alignment: .center, spacing: 12))
         VStack(spacing: 0) {
@@ -44,6 +47,8 @@ struct DemoBanner: View {
                     .frame(minHeight: 48)
                     .contentShape(Rectangle())
                     .accessibilityIdentifier("demo-leave")
+                    // In the row it keeps its one line, and the words wrap.
+                    .layoutPriority(1)
             }
             .padding(.horizontal, 20)
             .padding(.vertical, 2)

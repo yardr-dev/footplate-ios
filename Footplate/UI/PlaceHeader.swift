@@ -98,6 +98,7 @@ struct PlaceHeader<Trailing: View>: View {
     /// target is, whose glyph is centred in it.
     private var edge: CGFloat
     @Environment(\.dynamicTypeSize) private var dynamicTypeSize
+    @Environment(\.verticalSizeClass) private var verticalSizeClass
 
     init(
         state: InboxState, title: String, word: String? = nil, waiting: Bool = false, edge: CGFloat = 6,
@@ -141,9 +142,10 @@ struct PlaceHeader<Trailing: View>: View {
     /// The place's name, and the word beside it where there is one. The name
     /// gives way to the end first, as the design page draws it; at an
     /// accessibility size the word stands under it, since the title never
-    /// wraps.
+    /// wraps, unless the height is compact: a phone held sideways is wide
+    /// enough for both and too low for a third line.
     private var titleRow: some View {
-        let layout = dynamicTypeSize.isAccessibilitySize
+        let layout = dynamicTypeSize.isAccessibilitySize && verticalSizeClass != .compact
             ? AnyLayout(VStackLayout(alignment: .leading, spacing: 0))
             : AnyLayout(HStackLayout(alignment: .firstTextBaseline, spacing: 8))
         return layout {
