@@ -310,6 +310,13 @@ final class AppServices {
         demo?.setForeground(foreground)
     }
 
+    /// The app is in the back: nothing is followed, so no count of a member
+    /// working is carried over it.
+    func wentToBack() {
+        mailroom.forgetWork()
+        demo?.mailroom.forgetWork()
+    }
+
     /// What the screen shows, as far as a notification cares: what
     /// arrives on it is read where it stands.
     func syncShown() {
@@ -413,6 +420,8 @@ private struct FootplateScene: View {
         .onOpenURL { url in services.openWake(url) }
         .onChange(of: scenePhase, initial: true) { _, phase in
             services.setForeground(phase == .active)
+            // Not on `.inactive`, which a swipe for Control Center is too.
+            if phase == .background { services.wentToBack() }
             if phase == .active {
                 services.syncShown()
                 Task { await services.notifier.refresh() }

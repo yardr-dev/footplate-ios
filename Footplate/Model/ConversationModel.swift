@@ -154,20 +154,25 @@ struct Attached: Equatable, Sendable {
 /// the phone's memory allows, far under the yard's own (64 files a mail).
 let maxAttached = 10
 
-/// The word under the letters while `count` picked pictures are prepared,
-/// none where none does.
-func attachingWords(_ count: Int) -> String? {
-    switch count {
-    case ...0: return nil
-    case 1: return "Preparing the picture…"
-    default: return "Preparing \(count) pictures…"
-    }
+/// One pick as the composer's row draws it, a tile from the moment it is
+/// picked.
+struct ComposerTile: Equatable, Sendable, Identifiable {
+    var id: UUID
+    var name: String
+    /// The picture, once it is prepared.
+    var bytes: Data? = nil
+    /// Being prepared, or on its way to the yard: the tile shows it.
+    var busy: Bool = false
+    /// False once a send has begun to upload it: the letter carries it
+    /// then, whatever a cross would say.
+    var removable: Bool = true
 }
 
 /// One pick of the letter's row: its picture once it is prepared, and its
 /// task while it is being read from Photos or shrunk.
 private struct Pick {
     var id: UUID
+    var name: String
     var picture: Attached? = nil
     var task: Task<Void, Never>? = nil
 }
@@ -222,6 +227,9 @@ enum ConversationRow: Equatable, Sendable, Identifiable {
     enum ID: Hashable, Sendable {
         case letter(Int64)
         case ask(String)
+        /// The line under the last row that says the member is at work,
+        /// which is no row of the thread's own but is scrolled to as one.
+        case work
     }
 
     var id: ID {
@@ -244,6 +252,10 @@ struct ConversationState: Equatable, Sendable {
     /// A crew member's state word, in meta beside the name.
     var state: String? = nil
     var waiting: Bool = false
+    /// What the member is at work on, said under the last letter once the
+    /// first page is read: nil for anyone who is no crew member, and for one
+    /// who is neither working nor blocked.
+    var work: CrewWork? = nil
     /// Oldest first, the newest at the foot.
     var letters: [Shown] = []
     /// The asks no letter shown names, oldest first.
@@ -265,6 +277,8 @@ struct ConversationState: Equatable, Sendable {
     var attached: [Attached] = []
     /// How many picked pictures are being prepared.
     var attaching: Int = 0
+    /// The picked pictures as they are drawn, in the order picked.
+    var tiles: [ComposerTile] = []
     /// Why a page or a letter did not go, under the field.
     var error: String? = nil
     /// The picture opened full, drawn over the conversation.
@@ -302,6 +316,8 @@ struct ComposerShown: Equatable, Sendable {
     var sending: Bool = false
     var attached: [Attached] = []
     var attaching: Int = 0
+    /// The picked pictures as they are drawn, in the order picked.
+    var tiles: [ComposerTile] = []
     var error: String? = nil
     var dictation: DictationShown = DictationShown()
 }
@@ -482,6 +498,17 @@ final class ConversationModel {
     /// has its place from the moment it is picked, so a shrink that ends
     /// before an earlier pick's does not move ahead of it.
     private var picks: [Pick] = []
+    /// The picks a send under way is uploading or has uploaded, and those not
+    /// yet put at the yard.
+    private var carrying: Set<UUID> = []
+    private var uploading: Set<UUID> = []
+    /// The sends whose letter has not come back yet, oldest first: for each,
+    /// the newest event applied when it was begun. The yard answers a send
+    /// with no seq of its letter.
+    private var awaitedSends: [(id: UUID, after: Int64, text: String, files: [MailFile])] = []
+    /// The person's own letters that came back from a send made on the
+    /// conversation as it stands, which come up from the composer.
+    private(set) var sentLetters: Set<Int64> = []
     private var fetched: [String: Picture] = [:]
     /// What was done to each file tapped Save on, by hash; none at rest.
     private var fileStates: [String: FileState] = [:]
@@ -593,6 +620,7 @@ final class ConversationModel {
         state.sending = composing.sending
         state.attached = composing.attached
         state.attaching = composing.attaching
+        state.tiles = composing.tiles
         state.error = composing.error
         state.dictation = composing.dictation
         return state
@@ -607,6 +635,13 @@ final class ConversationModel {
             sending: sending.contains(ConversationKey(yard: yard, with: with)),
             attached: picks.compactMap(\.picture),
             attaching: picks.filter { $0.picture == nil }.count,
+            tiles: picks.map { pick in
+                ComposerTile(
+                    id: pick.id, name: pick.name, bytes: pick.picture?.bytes,
+                    busy: pick.picture == nil || uploading.contains(pick.id),
+                    removable: !carrying.contains(pick.id)
+                )
+            },
             error: sendError,
             dictation: dictationShown
         )
@@ -668,6 +703,9 @@ final class ConversationModel {
             title: with,
             state: stateWord,
             waiting: stateWord == waitingOnYou,
+            // Under the letters only once they are read, else it would stand
+            // at the top of an empty thread and be pushed down.
+            work: pageRead ? mailroom.work[yard]?[with] : nil,
             letters: letters,
             put: put,
             more: pageMore,
@@ -726,6 +764,9 @@ final class ConversationModel {
         activeRead = nil
         reading = false
         dropPreparing()
+        // The thread is drawn anew, so nothing on it comes up again.
+        awaitedSends = []
+        sentLetters = []
         // A new open is told the unheard line again, once.
         unheardTold = false
         unheardLine = nil
@@ -785,6 +826,8 @@ final class ConversationModel {
         activeRead = nil
         reading = false
         dropPreparing()
+        awaitedSends = []
+        sentLetters = []
         fullHash = nil
         sheetBead = nil
         for task in fetching.values { task.cancel() }
@@ -882,7 +925,7 @@ final class ConversationModel {
             guard !Task.isCancelled else { return }
             self?.landed(shrunk, id: id, named: named)
         }
-        picks.append(Pick(id: id, task: task))
+        picks.append(Pick(id: id, name: named, task: task))
         return (id, task)
     }
 
@@ -1188,11 +1231,29 @@ final class ConversationModel {
         }
         do {
             var files: [MailFile] = []
+            let sent = Set(attached.map(\.id))
+            carrying.formUnion(sent)
+            uploading.formUnion(sent)
+            // Whatever ends the send: the tiles come back to rest.
+            defer {
+                carrying.subtract(sent)
+                uploading.subtract(sent)
+            }
             for picture in attached {
                 let blob = try await followed.putBlob(picture.bytes)
                 files.append(MailFile(hash: blob.hash, name: picture.name))
+                uploading.remove(picture.id)
             }
-            try await followed.mail(to: with, text: text, files: files)
+            let awaited = UUID()
+            if visit == generation {
+                awaitedSends.append((awaited, mailroom.boards[yard]?.applied ?? 0, text, files))
+            }
+            do {
+                try await followed.mail(to: with, text: text, files: files)
+            } catch {
+                awaitedSends.removeAll { $0.id == awaited }
+                throw error
+            }
             for (picture, file) in zip(attached, files) {
                 await pictures.keep(hash: file.hash, bytes: picture.bytes)
             }
@@ -1205,7 +1266,6 @@ final class ConversationModel {
                 draftText = ""
                 draftRevision &+= 1
             }
-            let sent = Set(attached.map(\.id))
             picks.removeAll { sent.contains($0.id) }
         } catch let error as ApiError {
             guard active, openedYard == yard, openedWith == with, draftRevision == revision else { return }
@@ -1382,6 +1442,7 @@ final class ConversationModel {
         }
         guard let board = mailroom.boards[yard] else { return }
         pageLetters = withEvents(board.lettersWith(with))
+        markSent()
         showVisible()
         fetchShown()
         lookupShown()
@@ -1394,6 +1455,22 @@ final class ConversationModel {
                 guard gen == self.generation else { return }
                 await self.read(yard: yard, with: with, before: 0)
             }
+        }
+    }
+
+    /// Marks the letters that came back from a send begun on this screen:
+    /// each of the person's own, newer than its send and with its words and
+    /// files, answers that send. The yard's `Mail` answer has no letter seq,
+    /// so matching the payload keeps another device's different letter still.
+    private func markSent() {
+        guard !awaitedSends.isEmpty, pageRead, let yard = openedYard, let board = mailroom.boards[yard] else { return }
+        for letter in mergedLetters(board) where letter.from == board.me && !sentLetters.contains(letter.seq) {
+            let files = letter.files.map { MailFile(hash: $0.hash, name: $0.name) }
+            guard let matching = awaitedSends.firstIndex(where: {
+                letter.seq > $0.after && letter.text == $0.text && files == $0.files
+            }) else { continue }
+            awaitedSends.remove(at: matching)
+            sentLetters.insert(letter.seq)
         }
     }
 
@@ -1455,6 +1532,7 @@ final class ConversationModel {
             pageRead = true
             reading = false
             activeRead = nil
+            markSent()
             showVisible()
             fetchShown()
             lookupShown()

@@ -14,8 +14,8 @@ import XCTest
 // the crew's mail, the composer's box (its arrow dim while the field is
 // empty, its plus's menu, three pictures picked at once from the library,
 // each with its own cross, enabling the arrow on their own, taken back
-// one by one, and a letter of three sent with its pictures under the
-// ceiling),
+// one by one, and a letter of three sent with its pictures in their
+// tiles),
 // a letter sent, a fenced one whose Copy puts its code
 // alone on the pasteboard, the one question answered and
 // the line are walked; and Pair a real yard leaves for the first screen with
@@ -174,7 +174,8 @@ final class DemoScreenTests: XCTestCase {
         pickThreePhotos(app, shot: "Demo photo picker with three selected")
         XCTAssertTrue(removes.firstMatch.waitForExistence(timeout: 10), "run on a simulator whose library holds three photos")
         XCTAssertTrue(waitFor { removes.count == 3 })
-        XCTAssertTrue(send.isEnabled)
+        // A tile has its cross while its picture is still being prepared.
+        XCTAssertTrue(waitFor { send.isEnabled })
         attach(app, "Demo composer with three pictures")
         removes.element(boundBy: 1).tap()
         XCTAssertTrue(waitFor { removes.count == 2 })
@@ -189,6 +190,7 @@ final class DemoScreenTests: XCTestCase {
         // its words, the composer emptied.
         pickThreePhotos(app)
         XCTAssertTrue(waitFor { removes.count == 3 })
+        XCTAssertTrue(waitFor { send.isEnabled })
         field.tap()
         field.typeText("Three from the library")
         app.buttons["Send"].tap()
@@ -199,7 +201,7 @@ final class DemoScreenTests: XCTestCase {
         XCTAssertTrue(waitFor { sentPictures.count == 3 })
         for index in 0..<sentPictures.count {
             let frame = sentPictures.element(boundBy: index).frame
-            XCTAssertLessThanOrEqual(frame.height, 321, "a sent picture shrinks into the 320 ceiling")
+            XCTAssertLessThanOrEqual(frame.height, 101, "a sent picture stands in its tile")
             XCTAssertLessThanOrEqual(frame.width, app.frame.width, "a sent picture stands within the window")
         }
         attach(app, "Demo conversation with a letter of three pictures")
@@ -351,8 +353,10 @@ final class DemoScreenTests: XCTestCase {
         XCTAssertTrue(app.buttons["Try a demo"].waitForExistence(timeout: 10))
     }
 
-    /// The demo conversation's tiny board stands at its natural
-    /// 8x8 point size, centred in the reader's window.
+    /// The demo conversation's tiny board stands in its tile, which is what a
+    /// tap or VoiceOver lands on, centred in the reader's window. That it is
+    /// drawn at its own size is the window test's to see
+    /// (`CrewScreenshotTests`).
     @MainActor
     private func assertTinyDemoPicture(_ app: XCUIApplication) {
         var found: XCUIElement?
@@ -390,8 +394,8 @@ final class DemoScreenTests: XCTestCase {
             return
         }
         attach(app, "Demo board.png letter")
-        XCTAssertEqual(board.frame.width, 8, accuracy: 1, "the 8x8 picture stands at its natural width")
-        XCTAssertEqual(board.frame.height, 8, accuracy: 1, "the 8x8 picture stands at its natural height")
+        XCTAssertEqual(board.frame.width, 100, accuracy: 1, "the tiny picture's tile is as wide as any")
+        XCTAssertEqual(board.frame.height, 100, accuracy: 1, "the tiny picture's tile is as tall as any")
     }
 
     /// The yard drawer's way out, apart from the banner's.

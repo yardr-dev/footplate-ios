@@ -52,6 +52,54 @@ extension View {
     }
 }
 
+/// Items left to right, wrapping onto rows. It takes the width it is offered,
+/// or, where it `hugs`, no more than its widest row, so that a bubble of them
+/// is as narrow as they are.
+struct FlowLayout: Layout {
+    var spacing: CGFloat = 8
+    var rowSpacing: CGFloat = 8
+    var hugs = false
+
+    func sizeThatFits(proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) -> CGSize {
+        let width = proposal.width ?? .infinity
+        var height: CGFloat = 0
+        var rowWidth: CGFloat = 0
+        var rowHeight: CGFloat = 0
+        var widest: CGFloat = 0
+        for view in subviews {
+            let size = view.sizeThatFits(.unspecified)
+            if rowWidth > 0, rowWidth + spacing + size.width > width {
+                height += rowHeight + rowSpacing
+                rowWidth = 0
+                rowHeight = 0
+            }
+            rowWidth += (rowWidth > 0 ? spacing : 0) + size.width
+            rowHeight = max(rowHeight, size.height)
+            widest = max(widest, rowWidth)
+        }
+        return CGSize(width: hugs || !width.isFinite ? widest : width, height: height + rowHeight)
+    }
+
+    func placeSubviews(in bounds: CGRect, proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) {
+        var x = bounds.minX
+        var y = bounds.minY
+        var rowHeight: CGFloat = 0
+        for view in subviews {
+            let size = view.sizeThatFits(.unspecified)
+            // Half a point of room: a hugging row's width is its items' own
+            // sum, which the bounds may round a hair under.
+            if x > bounds.minX, x + size.width > bounds.maxX + 0.5 {
+                x = bounds.minX
+                y += rowHeight + rowSpacing
+                rowHeight = 0
+            }
+            view.place(at: CGPoint(x: x, y: y), proposal: ProposedViewSize(size))
+            x += size.width + spacing
+            rowHeight = max(rowHeight, size.height)
+        }
+    }
+}
+
 /// A sentence the person is told once, with its dismissal: over the
 /// places and the Pair screen.
 struct NoticeRow: View {

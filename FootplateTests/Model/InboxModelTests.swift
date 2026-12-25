@@ -625,7 +625,35 @@ final class InboxModelTests: XCTestCase {
         XCTAssertGreaterThanOrEqual(home.asked.count, 2)
         let again = await waitFor("read again", state: { conversation.state }) { !$0.reading }
         XCTAssertEqual(again.letters.map(\.seq), [13, 14, 170])
+        // The thread was opened anew, so nothing on it comes up from the
+        // composer (footplate-ios-ks1s).
+        XCTAssertEqual(conversation.sentLetters, [])
+
+        // A letter sent from the thread as it stands is in it as soon as its
+        // event comes, and is the one that comes up from the composer; a
+        // letter that arrives stands where it is.
+        conversation.draft("And push.")
+        await conversation.send()
+        home.event(event(171, "mail", "yardmaster", ["to": .string("jo"), "text": .string("Landed."), "to_user": .bool(true)]))
+        XCTAssertEqual(conversation.sentLetters, [])
+        // A different letter from another device can arrive while Mail's
+        // event is in flight; it does not answer this send.
+        home.event(event(172, "mail", "jo", ["to": .string("yardmaster"), "text": .string("From another device.")]))
+        XCTAssertEqual(conversation.sentLetters, [])
+        home.event(event(173, "mail", "jo", ["to": .string("yardmaster"), "text": .string("And push.")]))
+        XCTAssertEqual(conversation.state.letters.map(\.seq), [13, 14, 170, 171, 172, 173])
+        XCTAssertEqual(conversation.sentLetters, [173])
+        // Nor the person's own letter from elsewhere, with no send awaited,
+        // one the yard refused among them.
+        home.event(event(174, "mail", "jo", ["to": .string("yardmaster"), "text": .string("From the desk.")]))
+        conversation.draft("Not sent.")
+        home.mailRefuse = .away
+        await conversation.send()
+        home.mailRefuse = nil
+        home.event(event(175, "mail", "jo", ["to": .string("yardmaster"), "text": .string("From the desk again.")]))
+        XCTAssertEqual(conversation.sentLetters, [173])
         conversation.leave()
+        XCTAssertEqual(conversation.sentLetters, [])
     }
 
     func testAskingTheYardmasterStartsTheDraftWithTheBead() async {
@@ -1405,6 +1433,80 @@ final class InboxModelTests: XCTestCase {
         XCTAssertEqual(mailroom.boards[""]?.stateOf("relief"), "working")
     }
 
+    /// The line under a crew member's conversation follows the status the
+    /// yard serves (footplate-ios-rpk6): working, counted from the first
+    /// sight of it and kept while it stays, blocked, and nothing for any
+    /// other state, for anyone who is no crew member, before the first page
+    /// is read, while the yard is away or after the app was in the back.
+    func testTheLineOfWorkFollowsTheMembersStatus() async {
+        home.up(loaded())
+        home.holdPageCalls([1])
+        let conversation = conversation()
+        conversation.open(yard: "", with: "relief")
+        _ = await waitFor("the page asked", state: { self.home.asked.count }) { $0 == 1 }
+        let start = Date()
+        home.event(event(158, "crew_status", "", ["crew": .string("relief"), "status": .string("working")]))
+        _ = await waitFor("relief working", state: { conversation.state }) { $0.state == "working" }
+        XCTAssertNil(conversation.state.work, "not ahead of the letters")
+        home.releasePageCall(1)
+        let working = await waitFor("the line", state: { conversation.state }) { $0.work != nil }
+        guard case .working(let since) = working.work else { return XCTFail("no count: \(String(describing: working.work))") }
+        XCTAssertGreaterThanOrEqual(since, start)
+
+        // Said again, or moved by anything else: the same count goes on.
+        home.event(event(159, "crew_status", "", ["crew": .string("relief"), "status": .string("working")]))
+        home.event(event(160, "mail", "relief", ["to": .string("jo"), "text": .string("Nearly there."), "to_user": .bool(true)]))
+        _ = await waitFor("the letter", state: { conversation.state }) { $0.letters.count == 1 }
+        XCTAssertEqual(conversation.state.work, .working(since: since))
+
+        // Blocked stands still; idle, unknown and no status at all say
+        // nothing, and working again counts from anew.
+        var seq: Int64 = 160
+        func status(_ said: String) {
+            seq += 1
+            home.event(event(seq, "crew_status", "", ["crew": .string("relief"), "status": .string(said)]))
+        }
+        status("blocked")
+        _ = await waitFor("blocked", state: { conversation.state }) { $0.work == .blocked }
+        for said in ["idle", "unknown", ""] {
+            status("working")
+            _ = await waitFor("working before \(said)", state: { conversation.state }) { $0.work != nil }
+            status(said)
+            _ = await waitFor("nothing for \(said)", state: { conversation.state }) { $0.work == nil }
+        }
+        status("working")
+        let again = await waitFor("working again", state: { conversation.state }) { $0.work != nil }
+        guard case .working(let later) = again.work else { return XCTFail("no count") }
+        XCTAssertGreaterThan(later, since)
+
+        // A yard that is away says nothing, and one heard again counts anew.
+        home.state.status = .down(words: "The yard is away", short: "away")
+        _ = await waitFor("away", state: { conversation.state }) { $0.work == nil }
+        home.state.status = .up
+        _ = await waitFor("heard again", state: { conversation.state }) { $0.work != nil }
+
+        // The app in the back follows nothing, so no count goes over it.
+        mailroom.forgetWork()
+        XCTAssertNil(conversation.state.work)
+        status("working")
+        _ = await waitFor("seen again", state: { conversation.state }) { $0.work != nil }
+
+        // A stopped member says nothing, nor does one at a login screen.
+        var stopped = loaded(head: 302)
+        stopped.crew = [
+            CrewMember(name: "relief", enabled: true, state: "stopped", status: "working"),
+            CrewMember(name: "signalman", enabled: true, state: "running", status: "working", loginScreen: true),
+        ]
+        home.up(stopped)
+        _ = await waitFor("stopped", state: { conversation.state }) { $0.work == nil }
+        for name in ["signalman", "jo"] {
+            conversation.open(yard: "", with: name)
+            _ = await waitFor("the page of \(name)", state: { conversation.state }) { !$0.reading }
+            XCTAssertNil(conversation.state.work, name)
+        }
+        conversation.leave()
+    }
+
     func testFilesInALetterAreRowsOfTheirNameAndSize() async {
         home.up(loaded())
         let notes = BlobRef(hash: String(repeating: "bb", count: 32), kind: "text/plain", bytes: 4, name: "notes.txt")
@@ -1526,6 +1628,10 @@ final class InboxModelTests: XCTestCase {
         _ = await waitFor("the field emptied", state: { conversation.state }) {
             $0.attached.isEmpty && $0.draft.isEmpty && !$0.sending
         }
+        // A same-words letter from another device without these pictures is
+        // not the letter that answered this send.
+        home.event(event(169, "mail", "jo", ["to": .string("yardmaster"), "text": .string("The yard, painted.")]))
+        XCTAssertEqual(conversation.sentLetters, [])
         // The letter arrives with its files: drawn at once, from the kept
         // bytes, with nothing asked of the yard.
         home.pages["yardmaster|0"] = Page(letters: [
@@ -1541,6 +1647,7 @@ final class InboxModelTests: XCTestCase {
         }
         XCTAssertEqual(shown.letters.first { $0.seq == 170 }?.images.map(\.bytes), [shed, signal])
         XCTAssertTrue(home.blobAsked.isEmpty)
+        XCTAssertEqual(conversation.sentLetters, [170])
         conversation.leave()
 
         // A Photos read that finishes after leaving and reopening the same
@@ -1639,6 +1746,9 @@ final class InboxModelTests: XCTestCase {
         }
         XCTAssertEqual(failed.error, "The picture did not go: The yard is away: the edge cannot reach it.")
         XCTAssertEqual(failed.attached.map(\.bytes), [shed])
+        // Its tile is at rest again, with its cross.
+        XCTAssertEqual(failed.tiles.map(\.busy), [false])
+        XCTAssertEqual(failed.tiles.map(\.removable), [true])
         // Two pictures, refused at the upload and again at the mail, with the
         // blobs put: the row stays whole, the words are the plural's, and no
         // picture entered the cache for a letter that did not go.
@@ -1655,6 +1765,8 @@ final class InboxModelTests: XCTestCase {
         let refused = conversation.state
         XCTAssertEqual(refused.error, "The pictures did not go: The yard is away: the edge cannot reach it.")
         XCTAssertEqual(refused.attached.map(\.bytes), [shed, yard])
+        XCTAssertEqual(refused.tiles.map(\.busy), [false, false])
+        XCTAssertEqual(refused.tiles.map(\.removable), [true, true])
         XCTAssertEqual(refused.draft, "Land it.")
         XCTAssertFalse(kept(shed) || kept(yard))
         // Sent at last, the pictures are kept for the letter to draw.
@@ -1675,9 +1787,13 @@ final class InboxModelTests: XCTestCase {
         let picks = [first, second, third].enumerated().map { number, bytes in
             conversation.attach(bytes: bytes, name: "photo \(number + 1)", yard: "", with: "yardmaster")!
         }
-        // Every pick shrinks on its own: the line counts three, the row is empty.
+        // Every pick shrinks on its own: a tile apiece in the order picked,
+        // each showing that it is being prepared, and no picture yet.
         XCTAssertEqual(conversation.state.attaching, 3)
-        XCTAssertEqual(attachingWords(conversation.state.attaching), "Preparing 3 pictures…")
+        XCTAssertEqual(conversation.state.tiles.map(\.name), ["photo 1.jpg", "photo 2.jpg", "photo 3.jpg"])
+        XCTAssertEqual(conversation.state.tiles.map(\.busy), [true, true, true])
+        XCTAssertEqual(conversation.state.tiles.map(\.removable), [true, true, true])
+        XCTAssertEqual(conversation.state.tiles.map(\.bytes), [nil, nil, nil])
         XCTAssertTrue(conversation.state.attached.isEmpty)
         // The last shrinks first, then the first, then the middle one; the
         // middle one lands between them, where it was picked.
@@ -1688,15 +1804,16 @@ final class InboxModelTests: XCTestCase {
         await gate.release(first)
         await picks[0].task.value
         XCTAssertEqual(conversation.state.attached.map(\.bytes), [first, third])
-        // One left: the line says the picture, not a count.
-        XCTAssertEqual(attachingWords(conversation.state.attaching), "Preparing the picture…")
+        // One left: its tile alone still says it is being prepared.
+        XCTAssertEqual(conversation.state.tiles.map(\.busy), [false, true, false])
+        XCTAssertEqual(conversation.state.tiles.map(\.bytes), [first, nil, third])
         await gate.release(second)
         await picks[1].task.value
         let landed = conversation.state
         XCTAssertEqual(landed.attached.map(\.bytes), [first, second, third])
         XCTAssertEqual(landed.attached.map(\.name), ["photo 1.jpg", "photo 2.jpg", "photo 3.jpg"])
         XCTAssertEqual(landed.attaching, 0)
-        XCTAssertNil(attachingWords(landed.attaching))
+        XCTAssertEqual(landed.tiles.map(\.busy), [false, false, false])
         conversation.leave()
     }
 
@@ -1801,8 +1918,17 @@ final class InboxModelTests: XCTestCase {
         conversation.draft("Both.")
         var sending = await startSend()
         XCTAssertEqual(home.mailCalls, 0)
+        home.holdPut = 2
         await gate.release(first)
+        _ = await waitFor("the second upload", state: { self.home.putHeld }) { $0 }
+        // The first is at the yard and the second on its way: the letter
+        // carries both now, so neither has a cross, and only the second
+        // says it is being sent.
+        XCTAssertEqual(conversation.state.tiles.map(\.busy), [false, true])
+        XCTAssertEqual(conversation.state.tiles.map(\.removable), [false, false])
+        home.releasePut()
         await sending.value
+        XCTAssertTrue(conversation.state.tiles.isEmpty)
         XCTAssertEqual(home.put, [first, second])
         XCTAssertEqual(home.sentFiles, [[MailFile(hash: sha256Hex(first), name: "photo 1.jpg"), MailFile(hash: sha256Hex(second), name: "photo 2.jpg")]])
         XCTAssertEqual(conversation.state.draft, "")
@@ -1818,7 +1944,8 @@ final class InboxModelTests: XCTestCase {
             name: "photo 6", yard: "", with: "yardmaster", visit: visit
         )!
         XCTAssertEqual(conversation.state.attaching, 1)
-        XCTAssertEqual(attachingWords(conversation.state.attaching), "Preparing the picture…")
+        XCTAssertEqual(conversation.state.tiles.map(\.name), ["photo 6.jpg"])
+        XCTAssertEqual(conversation.state.tiles.map(\.busy), [true])
         conversation.draft("From Photos.")
         sending = await startSend()
         XCTAssertEqual(home.mailCalls, 1)
@@ -2080,6 +2207,9 @@ final class FakeFollowed: Followed {
     var mailCalls = 0
     var holdNextMail = false
     var put: [Data] = []
+    /// Holds the put of this number, counted from one, until `releasePut`.
+    var holdPut = 0
+    private var pendingPut: CheckedContinuation<Void, Never>?
     var blobs: [String: Data] = [:]
     var blobAsked: [String] = []
     /// What the blob call throws, where set.
@@ -2247,7 +2377,15 @@ final class FakeFollowed: Followed {
     func putBlob(_ bytes: Data) async throws -> BlobRef {
         if let refuse { throw refuse }
         put.append(bytes)
+        if put.count == holdPut { await withCheckedContinuation { pendingPut = $0 } }
         return putAnswers(bytes)
+    }
+
+    var putHeld: Bool { pendingPut != nil }
+
+    func releasePut() {
+        pendingPut?.resume()
+        pendingPut = nil
     }
 
     func blob(hash: String) async throws -> Data? {

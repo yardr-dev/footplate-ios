@@ -659,6 +659,140 @@ final class CrewScreenshotTests: XCTestCase {
         conversation.leave()
     }
 
+    /// A letter's pictures are square tiles of one size in rows that wrap,
+    /// each picture fitted whole and never made larger than it is
+    /// (footplate-ios-dh7w), upright and on the side: one picture, a wide, a
+    /// tall and a tiny one together, and more than a row's worth. The
+    /// composer's are the same tiles, smaller, and one on its way to the yard
+    /// says so and has no cross.
+    func testALettersPicturesAreEqualSquareTiles() async throws {
+        let scene = try XCTUnwrap(
+            UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }.first,
+            "no window scene to render in"
+        )
+        // Colours no part of the app wears, one to a picture.
+        let pink = UIColor(red: 0.80, green: 0.05, blue: 0.40, alpha: 1)
+        let cyan = UIColor(red: 0.05, green: 0.65, blue: 0.65, alpha: 1)
+        let violet = UIColor(red: 0.40, green: 0.10, blue: 0.90, alpha: 1)
+        let yellow = UIColor(red: 0.95, green: 0.75, blue: 0.05, alpha: 1)
+        let blue = UIColor(red: 0.05, green: 0.35, blue: 0.90, alpha: 1)
+        var blobs: [String: Data] = [:]
+        func picture(_ width: CGFloat, _ height: CGFloat, _ color: UIColor, _ name: String) -> (data: Data, ref: BlobRef) {
+            let format = UIGraphicsImageRendererFormat()
+            format.scale = 1
+            format.preferredRange = .standard
+            let data = UIGraphicsImageRenderer(size: CGSize(width: width, height: height), format: format).pngData { context in
+                color.setFill()
+                context.fill(CGRect(x: 0, y: 0, width: width, height: height))
+            }
+            let hash = sha256Hex(data)
+            blobs[hash] = data
+            return (data, BlobRef(hash: hash, kind: "image/png", bytes: Int64(data.count), name: name))
+        }
+        let one = picture(300, 300, blue, "one.png")
+        let wide = picture(600, 200, pink, "wide.png")
+        let tall = picture(200, 600, cyan, "tall.png")
+        let tiny = picture(24, 24, violet, "tiny.png")
+        let many = (0..<7).map { picture(300 + CGFloat($0), 240, yellow, "many \($0 + 1).png") }
+        let letters = [
+            Letter(seq: 13, at: "2026-10-08T09:30:00Z", from: "yardmaster", to: "jo", text: "One picture.", files: [one.ref]),
+            Letter(seq: 14, at: "2026-10-08T09:31:00Z", from: "jo", to: "yardmaster", text: "Three shapes.", files: [wide.ref, tall.ref, tiny.ref]),
+            Letter(seq: 15, at: "2026-10-08T09:32:00Z", from: "yardmaster", to: "jo", text: "Seven.", files: many.map(\.ref)),
+        ]
+        var home: FakeFollowed?
+        let (conversation, line) = try await openConversation(letters, boardAsks: false) {
+            $0.blobs = blobs
+            home = $0
+        }
+        let deadline = ContinuousClock.now + .seconds(10)
+        while !conversation.state.letters.allSatisfy({ $0.images.allSatisfy { $0.bytes != nil } }), ContinuousClock.now <= deadline {
+            try await Task.sleep(for: .milliseconds(10))
+        }
+        let dir = try shotsDirectory()
+
+        /// The tiles' ground, one patch to a tile, sized as a tile is.
+        func tiles(_ side: CGFloat, in image: UIImage) throws -> [CGRect] {
+            try patches(of: try token(.surfaceSunken), tolerance: 2, in: image).filter {
+                abs($0.width - side) <= 1 && abs($0.height - side) <= 1
+            }
+        }
+        /// The size each picture is drawn at, from its own colour.
+        func drawn(_ color: UIColor, in image: UIImage) throws -> [CGSize] {
+            try patches(of: color, tolerance: 12, in: image).filter { $0.width > 8 }.map(\.size)
+        }
+        func shot(_ name: String, _ size: CGSize) async throws -> UIImage {
+            try await renderScreenshot(
+                ConversationScreen(model: conversation, line: line, yard: "", with: "yardmaster")
+                    .environment(\.horizontalSizeClass, .compact)
+                    .environment(\.verticalSizeClass, size.height > size.width ? .regular : .compact),
+                scene: scene, size: size, style: .light, settle: .milliseconds(1500),
+                to: dir.appendingPathComponent("\(name).png")
+            )
+        }
+
+        // A tall window, to hold every letter at once.
+        let upright = try await shot("conversation-tiles-upright", CGSize(width: 402, height: 1100))
+        XCTAssertEqual(try tiles(100, in: upright).count, 11, "one, three and seven tiles of 100 points")
+        // Fitted whole, centred and never enlarged: the wide one is 92 across,
+        // the tall one 92 high, and the tiny one its own 24.
+        for (color, size, what) in [
+            (pink, CGSize(width: 92, height: 31), "wide"), (cyan, CGSize(width: 31, height: 92), "tall"),
+            (violet, CGSize(width: 24, height: 24), "tiny"), (blue, CGSize(width: 92, height: 92), "one"),
+        ] {
+            let found = try drawn(color, in: upright)
+            XCTAssertEqual(found.count, 1, "\(what): \(found)")
+            XCTAssertEqual(found.first?.width ?? 0, size.width, accuracy: 1, what)
+            XCTAssertEqual(found.first?.height ?? 0, size.height, accuracy: 1, what)
+        }
+        // Three to a row upright, so the seven stand in three rows.
+        let rows = try tiles(100, in: upright).map(\.minY).reduce(into: [CGFloat]()) { rows, y in
+            if !rows.contains(where: { abs($0 - y) <= 2 }) { rows.append(y) }
+        }
+        XCTAssertEqual(rows.count, 5, "one row for the one, one for the three and three for the seven: \(rows)")
+
+        let side = try await shot("conversation-tiles-side", CGSize(width: 874, height: 402))
+        XCTAssertGreaterThanOrEqual(try tiles(100, in: side).count, 7, "the seven, whole, on the side")
+
+        // Two pictures picked: the same tiles at 64 points, each with its
+        // cross. This window stands to the end: a hidden one leaves the
+        // conversation a moment later, and the picks with it.
+        try await Task.sleep(for: .seconds(1))
+        let composing = try await renderWindow(
+            ConversationScreen(model: conversation, line: line, yard: "", with: "yardmaster"),
+            scene: scene, style: .light, to: dir.appendingPathComponent("conversation-tiles-composer.png")
+        )
+        defer { composing.isHidden = true }
+        /// The window as it stands, written and read back in points.
+        func standing(_ name: String) async throws -> UIImage {
+            try await Task.sleep(for: .milliseconds(600))
+            let file = dir.appendingPathComponent("\(name).png")
+            try snapshot(composing, to: file)
+            return try XCTUnwrap(UIImage(data: try Data(contentsOf: file), scale: 3))
+        }
+        conversation.attach(bytes: wide.data, name: "photo 1", yard: "", with: "yardmaster")
+        conversation.attach(bytes: tall.data, name: "photo 2", yard: "", with: "yardmaster")
+        let picked = ContinuousClock.now + .seconds(10)
+        while conversation.state.attached.count < 2, ContinuousClock.now <= picked {
+            try await Task.sleep(for: .milliseconds(10))
+        }
+        let composer = try await standing("conversation-tiles-composer")
+        XCTAssertEqual(try tiles(64, in: composer).count, 2, "two tiles of 64 points")
+
+        // The first on its way to the yard says so on its tile.
+        let followed = try XCTUnwrap(home)
+        followed.holdPut = 1
+        let sending = Task { await conversation.send() }
+        let held = ContinuousClock.now + .seconds(10)
+        while !followed.putHeld, ContinuousClock.now <= held {
+            try await Task.sleep(for: .milliseconds(10))
+        }
+        XCTAssertEqual(conversation.state.tiles.map(\.busy), [true, true])
+        _ = try await standing("conversation-tiles-sending")
+        followed.releasePut()
+        await sending.value
+        conversation.leave()
+    }
+
     /// The crew's letter is the width of the conversation on no surface,
     /// and the person's own is a bubble at the right, short of the left
     /// edge (footplate-ios-qzxm); each is drawn by its Markdown, and a
@@ -755,10 +889,8 @@ final class CrewScreenshotTests: XCTestCase {
         bubbled.leave()
     }
 
-    /// The person's bubbles as a shot draws them, top to bottom: each run of
-    /// rows holding the raised surface, as the points it spans with its
-    /// hairline. The composer's box wears that surface too and comes last.
-    private func raisedRuns(in image: UIImage) throws -> [CGRect] {
+    /// The image's pixels, red, green, blue and alpha, and its size in them.
+    private func pixels(of image: UIImage) throws -> ([UInt8], Int, Int) {
         let bitmap = try XCTUnwrap(image.cgImage, "nothing drawn")
         let (width, height) = (bitmap.width, bitmap.height)
         var pixels = [UInt8](repeating: 0, count: width * height * 4)
@@ -769,12 +901,65 @@ final class CrewScreenshotTests: XCTestCase {
                 bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue
             )?.draw(bitmap, in: CGRect(x: 0, y: 0, width: width, height: height)) != nil
         }
-        XCTAssertTrue(drew, "no bitmap to read the bubbles from")
-        let token = try XCTUnwrap(UIColor(named: ThemeColor.surfaceRaised.rawValue, in: .main, compatibleWith: nil))
+        XCTAssertTrue(drew, "no bitmap to read from")
+        return (pixels, width, height)
+    }
+
+    /// A token's colour in the light appearance.
+    private func token(_ color: ThemeColor) throws -> UIColor {
+        try XCTUnwrap(UIColor(named: color.rawValue, in: .main, compatibleWith: nil))
             .resolvedColor(with: UITraitCollection(userInterfaceStyle: .light))
+    }
+
+    private func channels(of color: UIColor) throws -> [Int] {
         var red: CGFloat = 0, green: CGFloat = 0, blue: CGFloat = 0, alpha: CGFloat = 0
-        XCTAssertTrue(token.getRed(&red, green: &green, blue: &blue, alpha: &alpha))
-        let want = [red, green, blue].map { Int(($0 * 255).rounded()) }
+        XCTAssertTrue(color.getRed(&red, green: &green, blue: &blue, alpha: &alpha))
+        return [red, green, blue].map { Int(($0 * 255).rounded()) }
+    }
+
+    /// Each connected patch of a colour in a shot drawn at the screen's own
+    /// scale, as the points its bounds span, read from the middle pixel of
+    /// each point.
+    private func patches(of color: UIColor, tolerance: Int, in image: UIImage) throws -> [CGRect] {
+        let (pixels, width, height) = try pixels(of: image)
+        let want = try channels(of: color)
+        let scale = Int(image.scale)
+        let (across, down) = (width / scale, height / scale)
+        var left = [Bool](repeating: false, count: across * down)
+        for y in 0..<down {
+            for x in 0..<across {
+                let at = ((y * scale + scale / 2) * width + x * scale + scale / 2) * 4
+                left[y * across + x] = abs(Int(pixels[at]) - want[0]) <= tolerance
+                    && abs(Int(pixels[at + 1]) - want[1]) <= tolerance
+                    && abs(Int(pixels[at + 2]) - want[2]) <= tolerance
+            }
+        }
+        var patches: [CGRect] = []
+        var stack: [Int] = []
+        for start in 0..<across * down where left[start] {
+            left[start] = false
+            stack.append(start)
+            var (minX, maxX, minY, maxY) = (across, 0, down, 0)
+            while let at = stack.popLast() {
+                let (x, y) = (at % across, at / across)
+                (minX, maxX, minY, maxY) = (min(minX, x), max(maxX, x), min(minY, y), max(maxY, y))
+                for (next, inside) in [(at - 1, x > 0), (at + 1, x < across - 1), (at - across, y > 0), (at + across, y < down - 1)]
+                where inside && left[next] {
+                    left[next] = false
+                    stack.append(next)
+                }
+            }
+            patches.append(CGRect(x: minX, y: minY, width: maxX - minX + 1, height: maxY - minY + 1))
+        }
+        return patches
+    }
+
+    /// The person's bubbles as a shot draws them, top to bottom: each run of
+    /// rows holding the raised surface, as the points it spans with its
+    /// hairline. The composer's box wears that surface too and comes last.
+    private func raisedRuns(in image: UIImage) throws -> [CGRect] {
+        let (pixels, width, height) = try pixels(of: image)
+        let want = try channels(of: try token(.surfaceRaised))
         var runs: [CGRect] = []
         var run: CGRect?
         // The middle pixel of each point, of a shot drawn at the screen's own
@@ -801,6 +986,86 @@ final class CrewScreenshotTests: XCTestCase {
         }
         if let run { runs.append(run.insetBy(dx: -1, dy: -1)) }
         return runs
+    }
+
+    /// The line under the last letter says that a crew member works, with the
+    /// seconds, or is blocked, and goes when the status does; the thread stays
+    /// at its foot as it comes and goes (footplate-ios-rpk6).
+    func testTheLineOfWorkStandsUnderTheLastLetterAndTheThreadStaysAtItsFoot() async throws {
+        let scene = try XCTUnwrap(
+            UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }.first,
+            "no window scene to render in"
+        )
+        let letters = (0..<14).map { number -> Letter in
+            let mine = number % 3 == 2
+            return Letter(
+                seq: 13 + Int64(number), at: "2026-10-08T09:30:00Z",
+                from: mine ? "jo" : "yardmaster", to: mine ? "yardmaster" : "jo",
+                text: "Letter \(number + 1): the shed is painted and the run is green."
+            )
+        }
+        var home: FakeFollowed?
+        // The member is seen working seven seconds ago, so the line says so.
+        let (conversation, line) = try await openConversation(
+            letters, boardAsks: false, prepare: { home = $0 }, seenAt: { Date().addingTimeInterval(-7) }
+        )
+        let followed = try XCTUnwrap(home)
+        let dir = try shotsDirectory()
+        // Under a header, as the app stands it: the thread's scroll view then
+        // reaches no edge of the screen and has no inset of its own.
+        let window = try await renderWindow(
+            VStack(spacing: 0) {
+                Text("yardmaster").frame(maxWidth: .infinity, minHeight: 48)
+                ConversationScreen(model: conversation, line: line, yard: "", with: "yardmaster")
+            },
+            scene: scene, style: .light, to: dir.appendingPathComponent("conversation-working.png")
+        )
+        defer { window.isHidden = true }
+        let scroll = try XCTUnwrap(verticalScroll(in: window), "the conversation's scroll view")
+        XCTAssertGreaterThan(scroll.contentSize.height, scroll.bounds.height, "a thread that scrolls")
+
+        /// Waits out the scroll, then reads the screen: at the foot, saying
+        /// `says` and neither of the other words. At the foot the last row or
+        /// line rests on the composer, the thread's 16 points of padding below.
+        func check(_ name: String, says: String?) async throws {
+            var offsets: [Int] = []
+            for _ in 0..<6 {
+                try await Task.sleep(for: .milliseconds(200))
+                offsets.append(Int(scroll.contentOffset.y))
+            }
+            let foot = scroll.contentSize.height - scroll.bounds.height + scroll.adjustedContentInset.bottom
+            XCTAssertGreaterThanOrEqual(scroll.contentOffset.y, foot - 17, "\(name): at the foot of \(Int(foot)), after \(offsets)")
+            let file = dir.appendingPathComponent("conversation-\(name).png")
+            try snapshot(window, to: file)
+            let shown = try words(in: try XCTUnwrap(UIImage(contentsOfFile: file.path)))
+            XCTAssertEqual(shown.contains("Working"), says == "Working", "\(name): \(shown)")
+            XCTAssertEqual(shown.contains("is blocked"), says == "is blocked", "\(name): \(shown)")
+        }
+        func status(_ seq: Int64, _ said: String) {
+            followed.event(Event(
+                seq: seq, kind: "crew_status", actor: "", at: "2026-10-08T11:00:00Z", bead: "",
+                data: ["crew": .string("yardmaster"), "status": .string(said)]
+            ))
+        }
+
+        try await check("working", says: "Working")
+        status(152, "blocked")
+        try await check("blocked", says: "is blocked")
+        status(153, "idle")
+        try await check("idle", says: nil)
+        // Once gone and back, the line is scrolled to as it was at first.
+        status(154, "working")
+        try await check("working-again", says: "Working")
+        // A reader up the thread is left where they are.
+        scroll.contentOffset.y = -scroll.adjustedContentInset.top
+        try await Task.sleep(for: .milliseconds(500))
+        let up = scroll.contentOffset.y
+        status(155, "idle")
+        try await Task.sleep(for: .milliseconds(900))
+        status(156, "working")
+        try await Task.sleep(for: .milliseconds(900))
+        XCTAssertEqual(scroll.contentOffset.y, up, accuracy: 1, "a reader up the thread stays there")
+        conversation.leave()
     }
 
     /// An older page stands above the reader, who stays on the letters they
@@ -931,7 +1196,7 @@ final class CrewScreenshotTests: XCTestCase {
     /// `prepare` is handed the fake yard before the conversation opens.
     private func openConversation(
         _ letters: [Letter], moreAsks: [OpenAsk] = [], moreDecided: [DecidedAsk] = [], boardAsks: Bool = true,
-        prepare: (FakeFollowed) -> Void = { _ in }
+        prepare: (FakeFollowed) -> Void = { _ in }, seenAt: @escaping @Sendable () -> Date = { Date() }
     ) async throws -> (ConversationModel, LineModel) {
         let fake = FakeYard()
         let records = Records(secret: MemoryShelf(), plain: MemoryShelf(), origin: fake.origin)
@@ -939,7 +1204,7 @@ final class CrewScreenshotTests: XCTestCase {
         records.keepYard(PairedYard(name: "", yard: "south", user: "jo", device: "phone", token: "yardr-dev-south-1"))
         records.noteNotificationsAsked()
         let home = FakeFollowed()
-        let mailroom = Mailroom()
+        let mailroom = Mailroom(now: seenAt)
         mailroom.setFollowers(["": home])
         let now = parseInstant("2026-10-08T12:00:00Z")!
         // No inbox mail: the board's letters would stand in for the

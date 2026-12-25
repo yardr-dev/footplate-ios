@@ -11,6 +11,14 @@ import Foundation
 // (`fetchWhole`): a long-lived yard's history is nearly all of the whole
 // answer, so the board holds the history as the last whole read left it.
 
+/// What a crew member's session is doing, as the foot of their conversation
+/// says it: working, counted from when the app first saw it so, or blocked.
+/// Nothing is said of any other state.
+enum CrewWork: Equatable, Sendable {
+    case working(since: Date)
+    case blocked
+}
+
 /// What is on the screen: the conversation with `party` in the yard
 /// `yard`, or that yard's notices where `party` is `yardRow`.
 struct OnScreen: Equatable, Sendable {
@@ -43,6 +51,11 @@ final class Mailroom {
     /// (`DecisionsModel`), and replaced by the next decision.
     var justDecided: DecisionRoute? = nil
 
+    /// The crew members at work, by yard and name, for the line at the foot
+    /// of a conversation: none while the yard is not followed, and a count of
+    /// working starts with the first sight of it and ends with any other state.
+    private(set) var work: [String: [String: CrewWork]] = [:]
+
     private let clock: any Clock
     private let now: @Sendable () -> Date
     private var watched: [String: (followed: any Followed, observer: UUID)] = [:]
@@ -68,6 +81,7 @@ final class Mailroom {
             entry.followed.removeObserver(entry.observer)
             watched.removeValue(forKey: name)
             boards.removeValue(forKey: name)
+            work.removeValue(forKey: name)
             lastLoaded.removeValue(forKey: name)
             loadGenerations.removeValue(forKey: name)
             revisitTasks[name]?.cancel()
@@ -160,6 +174,9 @@ final class Mailroom {
             boards[name] = board
             changed = true
         }
+        // At every change of the follower, the yard going away among them,
+        // and ahead of the observers, which read what this leaves.
+        noteWork(name)
         if changed {
             publish()
         }
@@ -343,6 +360,39 @@ final class Mailroom {
         } else {
             boards.removeValue(forKey: name)
         }
+        noteWork(name)
         publish()
+    }
+
+    /// The app went to the back, where nothing is followed: what a member did
+    /// meanwhile is not known, so no count of working is carried over it. The
+    /// next read of the yard says who is at work.
+    func forgetWork() {
+        work = [:]
+    }
+
+    /// Puts `name`'s crew at work on `work`, from the board as it stands: the
+    /// instant a member was first seen working is kept while it still is.
+    private func noteWork(_ name: String) {
+        var seen: [String: CrewWork] = [:]
+        if let followed = watched[name]?.followed, followed.state.status == .up {
+            for member in boards[name]?.crew ?? [] {
+                switch stateWord(member) {
+                case "working":
+                    if case .working(let since) = work[name]?[member.name] {
+                        seen[member.name] = .working(since: since)
+                    } else {
+                        seen[member.name] = .working(since: now())
+                    }
+                case "blocked":
+                    seen[member.name] = .blocked
+                default:
+                    break
+                }
+            }
+        }
+        // Set only where it changed: a set, even to the same, draws the
+        // screens that read it again.
+        if work[name] ?? [:] != seen { work[name] = seen.isEmpty ? nil : seen }
     }
 }

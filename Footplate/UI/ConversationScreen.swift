@@ -3,16 +3,22 @@ import SwiftUI
 import UIKit
 
 /// The foot of a conversation, which it follows: the last letter and the last
-/// row, where an ask may stand under the letter or by itself after it.
+/// row, where an ask may stand under the letter or by itself after it, and the
+/// line that says the member is at work, under them.
 struct ConversationFoot: Equatable {
     var letter: Int64?
     var row: ConversationRow.ID?
     var mine = false
+    var work = false
+
+    /// What a scroll to the foot names.
+    var target: ConversationRow.ID? { work ? .work : row }
 
     init(_ state: ConversationState, rows: [ConversationRow]) {
         letter = state.letters.last?.seq
         row = rows.last?.id
         mine = rows.last?.mine ?? false
+        work = state.work != nil
     }
 }
 
@@ -158,6 +164,7 @@ struct ConversationScreen: View {
     @Environment(\.pageLinks) private var pageLinks
     @Environment(\.horizontalSizeClass) private var widthClass
     @Environment(\.verticalSizeClass) private var heightClass
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     /// The room left of the person's bubble (footplate-ios-43jb). A phone's is
     /// small, which leaves the bubble about 87% of the screen held upright. An
@@ -184,6 +191,9 @@ struct ConversationScreen: View {
         }
         let rows = state.rows
         let foot = ConversationFoot(state, rows: rows)
+        // The letters that come up from the composer: none where less motion
+        // is asked for.
+        let sent = reduceMotion ? [] : model.sentLetters
         ZStack {
             VStack(spacing: 0) {
                 ScrollViewReader { proxy in
@@ -196,19 +206,27 @@ struct ConversationScreen: View {
                         // is not read again (MessageText above), so
                         // laying out the pages read costs the parse of
                         // each letter once.
-                        VStack(alignment: .leading, spacing: 20) {
-                            ForEach(rows) { row in
-                                // The beads of the one reading above, not
-                                // a reading per bubble: `state` rebuilds
-                                // every letter's row, so a reading here
-                                // paid it once per letter on screen
-                                // (footplate-ios-g0jx).
-                                switch row {
-                                case .letter(let letter):
-                                    letterBubble(letter, beads: state.knownBeads, saving: saving)
-                                case .ask(let ask):
-                                    AskRow(ask: ask, openAsk: openAsk)
+                        VStack(alignment: .leading, spacing: 12) {
+                            VStack(alignment: .leading, spacing: 20) {
+                                ForEach(rows) { row in
+                                    // The beads of the one reading above, not
+                                    // a reading per bubble: `state` rebuilds
+                                    // every letter's row, so a reading here
+                                    // paid it once per letter on screen
+                                    // (footplate-ios-g0jx).
+                                    switch row {
+                                    case .letter(let letter):
+                                        letterBubble(letter, beads: state.knownBeads, saving: saving)
+                                            .modifier(GrowFromComposer(grows: sent.contains(letter.seq)))
+                                    case .ask(let ask):
+                                        AskRow(ask: ask, openAsk: openAsk)
+                                    }
                                 }
+                            }
+                            // It takes its room only while it is shown.
+                            if let work = state.work {
+                                CrewWorkLine(work: work, name: with)
+                                    .id(ConversationRow.ID.work)
                             }
                         }
                         .padding(.horizontal, 16)
@@ -223,19 +241,28 @@ struct ConversationScreen: View {
                     // of the page stands in it to be named.
                     .onAppear {
                         scrollTracking.reset()
-                        if let last = foot.row {
+                        if let last = foot.target {
                             scrollToFoot(proxy, last, animated: false)
                         }
                     }
                     .onChange(of: foot) { before, foot in
                         // The first page to land opens at the foot,
                         // whatever the geometry of the empty screen
-                        // said a moment before; a later letter or ask is
-                        // followed only as the tracking allows.
-                        guard let last = foot.row else { return }
+                        // said a moment before; a later letter, ask or
+                        // line of work is followed only as the tracking
+                        // allows.
+                        guard let last = foot.target else { return }
                         if before.row == nil {
                             scrollToFoot(proxy, last, animated: false)
                         } else if scrollTracking.follows(mine: foot.mine && foot.letter != before.letter) {
+                            // A letter just sent is scrolled to at once, so
+                            // that it is seen to grow; the scroll below, which
+                            // waits, then has nothing left to do.
+                            if let letter = foot.letter, letter != before.letter, !reduceMotion, model.sentLetters.contains(letter) {
+                                Task { @MainActor in
+                                    withAnimation(.easeOut(duration: sentMotion)) { proxy.scrollTo(last, anchor: .bottom) }
+                                }
+                            }
                             scrollToFoot(proxy, last, animated: true)
                         }
                     }
@@ -439,9 +466,8 @@ struct ConversationScreen: View {
                             }
                         }
                 }
-                // By place, not by hash: a letter may carry one file twice.
-                ForEach(placedImages(letter)) { placed in
-                    pictureRow(placed.image, textAbove: !letter.text.isEmpty)
+                if !letter.images.isEmpty {
+                    pictureTiles(letter)
                 }
                 // By place, not by hash: a letter may carry one file twice.
                 ForEach(Array(letter.files.enumerated()), id: \.offset) { _, file in
@@ -507,41 +533,149 @@ struct ConversationScreen: View {
         }
     }
 
-    /// One image of a letter under its text, at no more than its
-    /// natural size: a small picture stands small, and a large one
-    /// shrinks aspect-fit into the 320-point ceiling; a tap opens
-    /// it full. A placeholder box while asked for, and with the
-    /// file's name where missed.
-    private func pictureRow(_ image: ShownImage, textAbove: Bool) -> some View {
-        let decoded = image.bytes.flatMap { UIImage(data: $0) }
-        return Group {
+    /// A letter's pictures under its text, as square tiles of one size in
+    /// rows that wrap (footplate-ios-dh7w). By place, not by hash: a letter
+    /// may carry one file twice. A tap opens a picture full.
+    private func pictureTiles(_ letter: Shown) -> some View {
+        FlowLayout(spacing: 6, rowSpacing: 6, hugs: true) {
+            ForEach(placedImages(letter)) { placed in
+                PictureTile(bytes: placed.image.bytes, name: placed.image.name, side: letterTileSide, missed: placed.image.missed)
+                    .onTapGesture {
+                        if placed.image.bytes.flatMap({ UIImage(data: $0) }) != nil { model.openPicture(placed.image.hash) }
+                    }
+            }
+        }
+        .padding(.top, letter.text.isEmpty ? 0 : 8)
+    }
+}
+
+/// How long a sent letter takes to grow into its place.
+private let sentMotion = 0.18
+
+/// A letter the person just sent comes up from the composer and grows to its
+/// place and size (footplate-ios-ks1s), easing out with no bounce; nothing
+/// waits for it. Any other letter stands where it is. It starts small at the
+/// foot of what is shown, right above the composer, however short the thread.
+private struct GrowFromComposer: ViewModifier {
+    var grows: Bool
+    @State private var arrived = false
+
+    func body(content: Content) -> some View {
+        if grows {
+            let small = !arrived
+            content
+                .visualEffect { effect, proxy in
+                    // The room between the letter and the composer.
+                    let room = proxy.bounds(of: .scrollView).map { max(0, $0.maxY - proxy.size.height) } ?? 0
+                    return effect
+                        .scaleEffect(small ? 0.6 : 1, anchor: .bottomTrailing)
+                        .offset(y: small ? room + 24 : 0)
+                        .opacity(small ? 0.4 : 1)
+                }
+                .onAppear {
+                    withAnimation(.easeOut(duration: sentMotion)) { arrived = true }
+                }
+        } else {
+            content
+        }
+    }
+}
+
+/// The line under a crew member's last letter (footplate-ios-rpk6): while
+/// their session works, three dots that move, the word and the seconds since
+/// the app first saw them working, as the desktop's footplate has it; while it
+/// waits at a prompt only a person in its pane can answer, a still dot and that
+/// they are blocked. The dots are still where the system asks for less motion.
+/// A view of its own, so that each second draws the line and no letter.
+private struct CrewWorkLine: View {
+    var work: CrewWork
+    var name: String
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+
+    var body: some View {
+        Group {
+            switch work {
+            case .working(let since):
+                HStack(spacing: 8) {
+                    Image(systemName: "ellipsis")
+                        .font(.system(.body, weight: .bold))
+                        .symbolEffect(.variableColor.iterative, options: .repeating, isActive: !reduceMotion)
+                        .accessibilityHidden(true)
+                    TimelineView(.periodic(from: since, by: 1)) { context in
+                        Text("Working \(max(0, Int(context.date.timeIntervalSince(since))))s")
+                            .monospacedDigit()
+                    }
+                }
+                .foregroundStyle(ThemeColor.textSecondary.color)
+                .accessibilityAddTraits(.updatesFrequently)
+            case .blocked:
+                HStack(spacing: 8) {
+                    Circle()
+                        .frame(width: 8, height: 8)
+                        .accessibilityHidden(true)
+                    Text("\(name) is blocked")
+                }
+                .foregroundStyle(ThemeColor.textAccent.color)
+            }
+        }
+        .themeType(.meta)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .accessibilityElement(children: .combine)
+        .accessibilityIdentifier("conversation-work")
+    }
+}
+
+/// The side of a letter's picture tile, and of the smaller one in the
+/// composer.
+private let letterTileSide: CGFloat = 100
+private let attachedTileSide: CGFloat = 64
+
+/// One picture in a square tile (footplate-ios-dh7w): fitted whole in it and
+/// centred, never made larger than it is, on a quiet ground with rounded
+/// corners. It stands a few points in from the edge, so that a square one
+/// keeps its own corners. Its name stands for a picture that cannot be had,
+/// and a spinner over one being prepared or sent.
+private struct PictureTile: View {
+    var bytes: Data?
+    var name: String
+    var side: CGFloat
+    /// Asked of the yard and not answered with one.
+    var missed = false
+    var busy = false
+
+    var body: some View {
+        let decoded = bytes.flatMap { UIImage(data: $0) }
+        let label = name.isEmpty ? "Picture" : name
+        ZStack {
+            RoundedRectangle(cornerRadius: 8)
+                .fill(ThemeColor.surfaceSunken.color)
             if let decoded {
                 Image(uiImage: decoded)
                     .resizable()
                     .aspectRatio(contentMode: .fit)
-                    .frame(maxWidth: decoded.size.width, maxHeight: min(decoded.size.height, 320))
-                    .clipShape(RoundedRectangle(cornerRadius: 8))
-                    .onTapGesture { model.openPicture(image.hash) }
-                    .accessibilityLabel(image.name.isEmpty ? "Picture" : image.name)
-            } else {
-                RoundedRectangle(cornerRadius: 8)
-                    .fill(ThemeColor.surfaceSunken.color)
-                    .frame(maxWidth: .infinity)
-                    .frame(height: 160)
-                    .overlay {
-                        // Asked and answered with nothing (or with
-                        // bytes no picture): the file's name. While
-                        // asked for, the box alone.
-                        if image.missed || image.bytes != nil {
-                            Text(image.name.isEmpty ? "Picture" : image.name)
-                                .themeType(.meta)
-                                .foregroundStyle(ThemeColor.textSecondary.color)
-                                .padding(.horizontal, 12)
-                        }
-                    }
+                    .frame(maxWidth: min(decoded.size.width, side - 8), maxHeight: min(decoded.size.height, side - 8))
+                    .accessibilityLabel(label)
+            } else if !busy, missed || bytes != nil {
+                // Asked and answered with nothing, or with bytes that are no
+                // picture: the file's name. While asked for, the ground alone.
+                Text(label)
+                    .themeType(.meta)
+                    .foregroundStyle(ThemeColor.textSecondary.color)
+                    .multilineTextAlignment(.center)
+                    .lineLimit(3)
+                    .truncationMode(.middle)
+                    .padding(6)
+            }
+            if busy {
+                ProgressView()
+                    .controlSize(.small)
+                    .padding(4)
+                    .background(ThemeColor.surfaceApp.color, in: Circle())
+                    .accessibilityLabel(bytes == nil ? "Preparing \(label)" : "Sending \(label)")
             }
         }
-        .padding(.top, textAbove ? 8 : 0)
+        .frame(width: side, height: side)
+        .contentShape(Rectangle())
     }
 }
 
@@ -578,16 +712,6 @@ private struct ConversationComposer: View {
             }
             if writable {
                 Divider().overlay(ThemeColor.borderSubtle.color)
-                // While picked pictures are prepared, the word for them; the
-                // pictures themselves stand inside the composer's box.
-                if let preparing = attachingWords(state.attaching) {
-                    Text(preparing)
-                        .themeType(.meta)
-                        .foregroundStyle(ThemeColor.textSecondary.color)
-                        .frame(maxWidth: .infinity, alignment: .leading)
-                        .padding(.horizontal, 20)
-                        .padding(.vertical, 4)
-                }
                 // What is heard and where it goes, at the first tap; or
                 // the consent that is refused, with its way to Settings.
                 if let line = state.dictation.line {
@@ -612,8 +736,8 @@ private struct ConversationComposer: View {
         let nothingToSend = (field.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty && state.attached.isEmpty && state.dictation.recording == nil) || state.sending || state.attaching > 0
         let box = RoundedRectangle(cornerRadius: 8)
         return VStack(alignment: .leading, spacing: 0) {
-            if !state.attached.isEmpty {
-                attachedRow(state.attached)
+            if !state.tiles.isEmpty {
+                attachedRow(state.tiles)
             }
             TextField("Write back", text: $field, axis: .vertical)
                 .lineLimit(1...5)
@@ -760,64 +884,50 @@ private struct ConversationComposer: View {
     }
 
     /// The pictures picked for the letter, in the order they were picked:
-    /// a row of thumbnails that scrolls sideways, each with its own cross.
-    private func attachedRow(_ attached: [Attached]) -> some View {
+    /// the letters' tiles, smaller, in a row that scrolls sideways, each with
+    /// its own cross.
+    private func attachedRow(_ tiles: [ComposerTile]) -> some View {
         ScrollView(.horizontal, showsIndicators: false) {
             HStack(spacing: 8) {
-                ForEach(attached, id: \.id) { picture in
-                    attachedThumb(picture)
+                ForEach(tiles) { tile in
+                    attachedTile(tile)
                 }
             }
-            // Inside the composer's box: the first thumbnail stands on the
-            // field's own inset.
+            // Inside the composer's box: the first tile stands on the field's
+            // own inset.
             .padding(.horizontal, 16)
         }
         .padding(.top, 12)
     }
 
-    /// One picked picture's thumbnail with the cross that takes it back,
-    /// over its corner. The cross is drawn small, on a solid dot of the
-    /// app's ground that the thumbnail holds whole (so it shows on any
-    /// picture, light or dark), while its button keeps the 48 point target;
-    /// the thumbnail takes no tap of its own.
-    private func attachedThumb(_ attached: Attached) -> some View {
+    /// One picked picture's tile with the cross that takes it back, over its
+    /// corner. The cross is drawn small, on a solid dot of the app's ground
+    /// that the tile holds whole (so it shows on any picture, light or dark),
+    /// while its button keeps the 48 point target; the tile takes no tap of
+    /// its own. A picture the send under way carries has no cross.
+    private func attachedTile(_ tile: ComposerTile) -> some View {
         ZStack(alignment: .topTrailing) {
-            if let decoded = attached.bytes.isEmpty ? nil : UIImage(data: attached.bytes) {
-                Image(uiImage: decoded)
-                    .resizable()
-                    .scaledToFill()
-                    .frame(width: 64, height: 64)
-                    .clipShape(RoundedRectangle(cornerRadius: 8))
-                    .accessibilityLabel(attached.name)
-            } else {
-                RoundedRectangle(cornerRadius: 8)
-                    .fill(ThemeColor.surfaceSunken.color)
-                    .frame(width: 64, height: 64)
-                    .overlay {
-                        Text(attached.name)
-                            .themeType(.meta)
-                            .foregroundStyle(ThemeColor.textSecondary.color)
-                            .lineLimit(2)
-                            .padding(4)
-                    }
+            PictureTile(bytes: tile.bytes, name: tile.name, side: attachedTileSide, busy: tile.busy)
+            if tile.removable {
+                Button {
+                    model.removeAttach(id: tile.id)
+                } label: {
+                    Image(systemName: "xmark")
+                        .font(.system(size: 11, weight: .bold))
+                        .foregroundStyle(ThemeColor.textPrimary.color)
+                        .frame(width: 24, height: 24)
+                        .background(ThemeColor.surfaceApp.color, in: Circle())
+                        .padding(4)
+                        .frame(width: 48, height: 48, alignment: .topTrailing)
+                        .contentShape(Rectangle())
+                }
+                .buttonStyle(.plain)
+                .accessibilityLabel("Remove \(tile.name)")
             }
-            Button {
-                model.removeAttach(id: attached.id)
-            } label: {
-                Image(systemName: "xmark")
-                    .font(.system(size: 11, weight: .bold))
-                    .foregroundStyle(ThemeColor.textPrimary.color)
-                    .frame(width: 24, height: 24)
-                    .background(ThemeColor.surfaceApp.color, in: Circle())
-                    .padding(4)
-                    .frame(width: 48, height: 48, alignment: .topTrailing)
-                    .contentShape(Rectangle())
-            }
-            .buttonStyle(.plain)
-            .accessibilityLabel("Remove \(attached.name)")
         }
-        .frame(width: 64, height: 64)
+        .frame(width: attachedTileSide, height: attachedTileSide)
     }
+
 }
 
 /// The file `saveFile` wrote, which the Files dialog is offered, and the hash

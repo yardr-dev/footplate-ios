@@ -133,10 +133,18 @@ Under `Footplate/`:
   is read for an ask; the whole queue is read only where a row needs it
   (`readWholeQueueIfNeeded`: an ask shown here left the open list, or a letter
   names one the board does not list).
+  `Mailroom.work` holds which crew member works (and since when the app first
+  saw it) or is blocked, none for a yard not up or after the app was in the
+  back (`forgetWork`), and the conversation says it on a line under its last
+  letter, a view of its own that ticks by itself.
   `ConversationScreen` draws letters and rows from `ConversationModel.thread`,
   and the composer, a view of its own, from `composing`. Neither `thread` nor
   the screen's `body` reads anything a keystroke writes, else each keystroke
   redraws every row (`testReadingALongConversationStateStaysCheap`).
+  A letter the person sends from the thread as it stands comes up from the
+  composer when its event brings it (`ConversationModel.sentLetters`; the
+  yard answers a send with no seq), unless less motion is asked for; no other
+  letter moves.
   A card's `follows` are commands that run with it: `DecisionModel` draws
   each, numbered, below the card's command or under the option whose pick
   runs it, and an approval or a pick says how many it drew as `shown`, which
@@ -219,7 +227,9 @@ Under `Footplate/`:
   after the rows, in their scroll, elsewhere (a small phone, a large text
   size). The shared controls (`NoteFiles` among them: a note's
   pictures and files under its words; a letter's file rows, with their Save,
-  are `ConversationScreen`'s),
+  are `ConversationScreen`'s, and so are its pictures, equal square tiles in a
+  wrapping row (`FlowLayout`), the composer's picked pictures the same tiles
+  smaller, each with its cross until a send carries it, `ComposerShown.tiles`),
   `PagesScreen` (the Pages place, the fourth tab: the selected yard's pages
   list as the root of its own stack, and the page viewer pushed over it, its
   versions and comments; a comment may point at one slide or frame of a
