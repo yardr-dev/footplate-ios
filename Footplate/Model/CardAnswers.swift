@@ -183,11 +183,15 @@ final class CardAnswers {
         }
         if card.chosen == 0 { return }
         let option = card.chosen
+        let picked = ask.options.indices.contains(Int(option - 1)) ? ask.options[Int(option - 1)] : nil
+        // No unlock is asked for a pick that cannot go.
+        if picked?.noteRequired == true,
+           card.words.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty { return }
         if !needsGate(weight: weight, identity: ask.identity, options: ask.options, option: option) {
             await send(card, option: option, picks: [], weighed: false, shown: shown)
             return
         }
-        let label = ask.options.indices.contains(Int(option - 1)) ? ask.options[Int(option - 1)].label : ""
+        let label = picked?.label ?? ""
         await passingTheGate(card, ask: ask, reason: pickReason(option: label, yard: title(ref.yard))) {
             await send(card, option: option, picks: [], weighed: true, shown: shown)
         }

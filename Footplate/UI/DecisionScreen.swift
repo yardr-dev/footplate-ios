@@ -484,13 +484,11 @@ struct DecisionScreen: View {
             }
             if picking {
                 let wordsOnly = state.options.isEmpty
-                field(wordsOnly ? "Your answer" : "Words to go with it", text: $wordsField) { model.words($0) }
+                field(wordsOnly ? "Your answer" : wordsLabel(state), text: $wordsField) { model.words($0) }
                 if state.typeBack {
                     field("No screen lock: type \(state.ask) back to pick", text: $typedField, mono: true) { model.typed($0) }
                 }
-                let ready = wordsOnly
-                    ? !wordsField.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
-                    : (state.several ? !state.ticked.isEmpty : state.chosen != 0)
+                let ready = wordsOnly ? hasWords : pickReady(state)
                 Button(askPickTitle(state, wordsOnly: wordsOnly)) {
                     Task { await model.pick() }
                 }
@@ -544,17 +542,32 @@ struct DecisionScreen: View {
             openPicture: { model.openPicture($0) },
             saveFile: { save($0) }
         ) {
-            field("Words to go with it", text: $wordsField) { model.words($0) }
+            field(wordsLabel(state), text: $wordsField) { model.words($0) }
             if state.typeBack {
                 field("No screen lock: type \(state.ask) back to pick", text: $typedField, mono: true) { model.typed($0) }
             }
-            let ready = state.several ? !state.ticked.isEmpty : state.chosen != 0
             Button(askPickTitle(state)) {
                 Task { await model.pick() }
             }
             .buttonStyle(FootplateButtonStyle(primary: true))
-            .disabled(!ready || state.sending || state.unlocking != nil)
+            .disabled(!pickReady(state) || state.sending || state.unlocking != nil)
         }
+    }
+
+    /// The words field's label, which says where the pick waits for words.
+    private func wordsLabel(_ state: DecisionState) -> String {
+        state.needsWords ? "Words needed with this pick" : "Words to go with it"
+    }
+
+    /// The words field holds more than white space.
+    private var hasWords: Bool {
+        !wordsField.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+    }
+
+    /// Whether Pick can go on a card with options: something is picked, and
+    /// the words are there where the pick needs them.
+    private func pickReady(_ state: DecisionState) -> Bool {
+        state.several ? !state.ticked.isEmpty : state.chosen != 0 && (!state.needsWords || hasWords)
     }
 
     /// Ask about this, secondary like Later: the coordinator's

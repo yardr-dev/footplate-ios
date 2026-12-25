@@ -70,6 +70,8 @@ struct Choice: Equatable, Sendable {
     /// Why it is recommended, in the asker's words, under its consequence:
     /// on the recommended option alone, and empty where the asker gave none.
     var why: String = ""
+    /// The yard takes a pick of it only with words.
+    var noteRequired: Bool = false
     /// One file attached to this option, nil where it has none (including
     /// `You decide`).
     var file: AskFile? = nil
@@ -530,6 +532,12 @@ extension DecisionState {
     /// the desktop leaves its About section out.
     var hasAbout: Bool {
         details.first?.hasBody == true || details.count > 1
+    }
+
+    /// The chosen option goes only with words, so Pick waits for them. Never
+    /// on an ask that takes several picks, which chooses no one option.
+    var needsWords: Bool {
+        options.contains { $0.number == chosen && $0.noteRequired }
     }
 
     /// The card's own bead's notes, newest first: what Activity draws, and
@@ -1295,6 +1303,7 @@ func buildDecisionState(_ input: DecisionStateInput) -> DecisionState {
             number: number, label: option.label, consequence: option.consequence,
             recommended: isRecommended, defaulted: defaults.contains(number),
             why: number == firstRecommended ? ask.why : "",
+            noteRequired: option.noteRequired,
             file: option.file.map(input.askFile)
         )
     }

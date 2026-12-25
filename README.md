@@ -195,10 +195,12 @@ opens that bead's description and notes; and Activity · 3, the bead's notes,
 the newest first, each with the time it was written. A button is left out where
 its sheet would be empty, and a bead named in the context opens About at that
 bead. The recommended option says why under its own row; a recommendation none
-of the options holds stands past them. Ask about this stands under Later and
-Decline, which opens the coordinator's conversation with the bead's id first in
-its draft. A run card shows the command, its description and each file it
-carries, each opened whole.
+of the options holds stands past them. Where the yard says a pick needs words
+(a move back, an answer, a question), the words field says `Words needed with
+this pick` once it is chosen, and Pick waits for them. Ask about this stands
+under Later and Decline, which opens the coordinator's conversation with the
+bead's id first in its draft. A run card shows the command, its description
+and each file it carries, each opened whole.
 
 The Decide list shows what waits and nothing else. It stands the asks that wait
 newest first, the beads by their newest ask and each bead's own asks in the

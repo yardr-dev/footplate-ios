@@ -675,6 +675,10 @@ struct OpenQueue: Equatable, Sendable {
 struct AskOption: Equatable, Sendable {
     var label: String = ""
     var consequence: String = ""
+    /// A pick of this option needs words with it (a move back, an answer, a
+    /// question). False where the yard says nothing, as one from before the
+    /// field does.
+    var noteRequired: Bool = false
     /// One file shown inside this option's row, where the yard sent one.
     var file: BlobRef? = nil
 }
@@ -1413,11 +1417,15 @@ extension Asks: Codable {
 }
 
 extension AskOption: Codable {
-    enum CodingKeys: String, CodingKey { case label, consequence, file }
+    enum CodingKeys: String, CodingKey {
+        case label, consequence, file
+        case noteRequired = "note_required"
+    }
     init(from decoder: Decoder) throws {
         let box = try decoder.container(keyedBy: CodingKeys.self)
         label = box.string(.label)
         consequence = box.string(.consequence)
+        noteRequired = box.bool(.noteRequired)
         file = box.optional(.file, of: BlobRef.self)
     }
 }

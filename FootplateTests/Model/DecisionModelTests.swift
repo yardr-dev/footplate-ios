@@ -200,6 +200,45 @@ final class DecisionModelTests: XCTestCase {
         XCTAssertEqual(nav.decidePath, [])
         card.leave()
         await checkQuestionFollowOns()
+        await checkAPickThatNeedsWords()
+    }
+
+    // An option the yard says needs words goes only with them: none, or only
+    // spaces, makes no call and asks for no unlock, and with them the pick
+    // passes the gate and takes them along. An option that says nothing of it
+    // goes with none.
+    private func checkAPickThatNeedsWords() async {
+        let answersBefore = calls("AnswerAsk").count
+        let unlocksBefore = unlock.reasons.count
+        let bead = #"{"result": {"id": "yd-back", "title": "Send it back", "stage": "review", "labels": [], "notes": [], "asks": [{"ask": 81, "to": "jo", "asker": "yardmaster", "since": "2026-10-08T09:30:00Z", "question": "Send it back?", "options": [{"label": "Send back to new", "consequence": "the bead goes back to new, with your words as the note", "note_required": true}, {"label": "Try again", "consequence": "the reviewer looks once more"}], "state": "open", "weight": [{"class": "trust", "line": "sends work back"}]}]}}"#
+        fake.nextFor(yard: "laptop", path: "/user/call/Bead", FakeResponse.json(200, bead))
+        let card = await opened("yd-back", 81)
+        XCTAssertEqual(card.state.options.map(\.noteRequired), [true, false])
+        XCTAssertFalse(card.state.needsWords, "nothing is chosen yet")
+        card.choose(1)
+        XCTAssertTrue(card.state.needsWords)
+        await card.pick()
+        card.words(" \n ")
+        await card.pick()
+        XCTAssertEqual(calls("AnswerAsk").count, answersBefore)
+        XCTAssertEqual(unlock.reasons.count, unlocksBefore, "no unlock for a pick that cannot go")
+        card.words("the counts are off")
+        await card.pick()
+        XCTAssertEqual(unlock.reasons.count, unlocksBefore + 1)
+        XCTAssertEqual(calls("AnswerAsk").count, answersBefore + 1)
+        XCTAssertEqual(calls("AnswerAsk")[answersBefore]["option"] as? Int, 1)
+        XCTAssertEqual(calls("AnswerAsk")[answersBefore]["words"] as? String, "the counts are off")
+        card.leave()
+
+        fake.nextFor(yard: "laptop", path: "/user/call/Bead", FakeResponse.json(200, bead))
+        let other = await opened("yd-back", 81)
+        other.choose(2)
+        XCTAssertFalse(other.state.needsWords)
+        await other.pick()
+        XCTAssertEqual(calls("AnswerAsk").count, answersBefore + 2)
+        XCTAssertEqual(calls("AnswerAsk")[answersBefore + 1]["option"] as? Int, 2)
+        XCTAssertNil(calls("AnswerAsk")[answersBefore + 1]["words"])
+        other.leave()
     }
 
     func testWithoutAScreenLockTheNumberTypedBackStandsForTheUnlock() async {
@@ -2258,6 +2297,19 @@ final class DecisionModelTests: XCTestCase {
         await again.card.pick()
         XCTAssertEqual(again.followed.answers.map(\.2), [2])
 
+        // A standing pick that needs words waits for them, as on an open card.
+        var needing = Self.ringsTaken
+        needing.asks[0].options[1].noteRequired = true
+        let worded = defaultYard(decided: [taken], beads: [needing])
+        _ = await shown(worded.card, worded.nav, "yd-ring", 9)
+        worded.card.toggleChange()
+        XCTAssertTrue(worded.card.state.needsWords)
+        await worded.card.pick()
+        XCTAssertTrue(worded.followed.answers.isEmpty)
+        worded.card.words("amber it is")
+        await worded.card.pick()
+        XCTAssertEqual(worded.followed.answers.map(\.3), ["amber it is"])
+
         // Several picks: the line names each, and when the ask has `several`
         // set, Change starts with every standing pick ticked and sends them all.
         let manyTaken = DecidedAsk(
@@ -2902,6 +2954,12 @@ final class DecisionModelTests: XCTestCase {
         XCTAssertEqual(decodedBeadAsk.depotPush?.depot, "footplate")
         XCTAssertTrue(decodedBeadAsk.showsCode)
         XCTAssertEqual(became(decodedBeadAsk, now: fixedNow, zone: TimeZone(secondsFromGMT: 0)!), "taken back by yardmaster")
+
+        // An option says when its pick needs words; a yard from before the
+        // field says nothing of it, which is false.
+        let optionsJSON = #"[{"label": "Send back", "note_required": true}, {"label": "Try again"}]"#
+        let options = try decoder.decode([AskOption].self, from: Data(optionsJSON.utf8))
+        XCTAssertEqual(options.map(\.noteRequired), [true, false])
     }
 
     private func loaded(coordinator: String = "yardmaster") -> Loaded {

@@ -16,6 +16,7 @@ import XCTest
 // source add's run card, a row for each file it carries, with the text of
 // the second, and a Trojan run's card, its command, file name and text
 // drawn marked.
+// A question whose chosen option needs words says so in its field.
 // A pairing card says the door its approval crosses, approving it shows the
 // QR screen of the pairing it opened, and End ends it (yardr-6maq 3.4).
 // An ask's default stays with these decision screens: its open and taken
@@ -63,6 +64,7 @@ final class DecisionScreenshotTests: XCTestCase {
         home.beads = beads(carrying: png).merging([
             "yd-source": sourceBead(), "yd-trojan": trojanBead(),
             "yd-chain": chainedBead(), "yd-chain-hidden": chainedBead(hidden: true), "yd-land": landingBead(),
+            "yd-back": sendingBackBead(),
         ]) { $1 }
         let picturesDir = FileManager.default.temporaryDirectory.appendingPathComponent("note-pictures-\(UUID().uuidString)")
         defer { try? FileManager.default.removeItem(at: picturesDir) }
@@ -343,6 +345,15 @@ final class DecisionScreenshotTests: XCTestCase {
         try await render(landing, scene: scene, to: dir.appendingPathComponent("follow-ons-question.png"), height: 1000)
         XCTAssertEqual(decision.state.follows(under: 1).map(\.number), [1])
         XCTAssertEqual(decision.state.followsBelowCommand, [], "drawn under its option and nowhere else")
+        decision.leave()
+
+        // A question whose chosen option needs words (yardr-bbeq): the field
+        // says so, and Pick waits while it is empty.
+        let back = DecisionScreen(model: decision, yard: "", bead: "yd-back", ask: 95)
+        try await render(back, scene: scene, to: dir.appendingPathComponent("words-needed.png")) {
+            decision.choose(1)
+        }
+        XCTAssertTrue(decision.state.needsWords)
         decision.leave()
         try await renderDefaultScreens()
         try await renderSheetScreens()
@@ -1252,6 +1263,23 @@ final class DecisionScreenshotTests: XCTestCase {
                 ],
                 recommend: 1, why: "review found nothing to change",
                 follows: [Follow(ask: 92, option: 1, command: "yardr depot tidy --merged", argv: ["depot", "tidy", "--merged"], does: ["removes the worktrees of landed beads"])]
+            ),
+        ])
+    }
+
+    /// A stage's card whose first option sends the bead back, which the yard
+    /// says needs words.
+    private func sendingBackBead() -> Bead {
+        Bead(id: "yd-back", title: "Fix the count", stage: "review", asks: [
+            BeadAsk(
+                ask: 95, asker: "yardmaster", since: "2026-10-08T09:30:00Z",
+                question: "The review found a fault. Send the bead back?",
+                context: ["The counts on the board are off by one."],
+                options: [
+                    AskOption(label: "Send back to new", consequence: "The bead goes back to new, with your words as the note", noteRequired: true),
+                    AskOption(label: "Try again", consequence: "the reviewer looks once more"),
+                    AskOption(label: youDecide, consequence: "leave it to yardmaster"),
+                ]
             ),
         ])
     }
