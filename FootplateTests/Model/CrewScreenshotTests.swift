@@ -1179,6 +1179,139 @@ final class CrewScreenshotTests: XCTestCase {
         conversation.leave()
     }
 
+    /// The foot is where the thread's own scroll view has it, whatever insets
+    /// it has, which the screen's reading of it must leave out: a thread at
+    /// rest on its last row is at its foot, so a letter that comes is followed,
+    /// and a reader a little further up than the row's padding counts for is
+    /// left there (footplate-ios-w0sw). `contentMargins` gives the thread both a
+    /// top and a bottom inset; under `YardPlace` it has none.
+    func testAThreadWithInsetsAtRestOnItsLastRowIsAtItsFoot() async throws {
+        let scene = try XCTUnwrap(
+            UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }.first,
+            "no window scene to render in"
+        )
+        let letters = (0..<30).map { number -> Letter in
+            let mine = number % 3 == 2
+            return Letter(
+                seq: 13 + Int64(number), at: "2026-10-08T09:30:00Z",
+                from: mine ? "jo" : "yardmaster", to: mine ? "yardmaster" : "jo",
+                text: "Letter \(number + 1): all quiet."
+            )
+        }
+        var yard: FakeFollowed?
+        let (conversation, line) = try await openConversation(letters, boardAsks: false, prepare: { yard = $0 })
+        let home = try XCTUnwrap(yard)
+        let dir = try shotsDirectory()
+        let window = try await renderWindow(
+            ConversationScreen(model: conversation, line: line, yard: "", with: "yardmaster")
+                .contentMargins(.vertical, 40, for: .scrollContent),
+            scene: scene, to: dir.appendingPathComponent("conversation-insets.png")
+        )
+        defer { window.isHidden = true }
+        let scroll = try XCTUnwrap(verticalScroll(in: window), "the conversation's scroll view")
+        XCTAssertGreaterThan(scroll.adjustedContentInset.top, 0, "a top inset")
+        XCTAssertGreaterThan(scroll.adjustedContentInset.bottom, 0, "and a bottom one")
+        func foot() -> CGFloat {
+            scroll.contentSize.height - scroll.bounds.height + scroll.adjustedContentInset.bottom
+        }
+        // The last row rests the thread's 16 points of padding short of the foot.
+        try await waitFor("the thread at rest on its last row") {
+            scroll.contentSize.height > scroll.bounds.height && scroll.contentOffset.y >= foot() - 17
+        }
+        try await Task.sleep(for: .milliseconds(500))
+
+        var later = loaded()
+        later.asks.open = []
+        later.inbox = Inbox()
+        /// A letter of the yardmaster's, and the time its scroll would take.
+        func arrive(_ seq: Int64) async throws {
+            later.head += 1
+            later.inbox.mail.append(Letter(seq: seq, at: "2026-10-08T09:31:00Z", from: "yardmaster", to: "jo", text: "Letter \(seq): the first train is out."))
+            home.up(later)
+            try await waitFor("letter \(seq)") { conversation.state.letters.last?.seq == seq }
+            try await Task.sleep(for: .milliseconds(700))
+        }
+        try await arrive(43)
+        XCTAssertGreaterThanOrEqual(scroll.contentOffset.y, foot() - 17, "the letter is followed, to the foot of \(foot())")
+
+        // Up the thread by more than the 64 points that count as the foot, and
+        // by less than they and the bottom inset together.
+        scroll.contentOffset.y = foot() - 90
+        try await Task.sleep(for: .milliseconds(500))
+        let up = scroll.contentOffset.y
+        try await arrive(44)
+        XCTAssertEqual(scroll.contentOffset.y, up, accuracy: 1, "a reader up the thread stays there")
+        conversation.leave()
+    }
+
+    /// A reader at the foot stays there when the phone is turned, either way,
+    /// and when the keyboard takes the lower part of the screen; a reader up
+    /// the thread is left where they are (footplate-ios-w0sw). The window is
+    /// set to the sizes: upright, sideways, upright, and upright less the
+    /// keyboard.
+    func testAReaderAtTheFootStaysThereWhenTheThreadChangesSize() async throws {
+        let scene = try XCTUnwrap(
+            UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }.first,
+            "no window scene to render in"
+        )
+        // Short words, which stand on a line in every width: the thread's height
+        // hardly changes with a turn, and its foot moves with the room alone.
+        let letters = (0..<40).map { number -> Letter in
+            let mine = number % 3 == 2
+            return Letter(
+                seq: 13 + Int64(number), at: "2026-10-08T09:30:00Z",
+                from: mine ? "jo" : "yardmaster", to: mine ? "yardmaster" : "jo",
+                text: "Letter \(number + 1): all quiet."
+            )
+        }
+        let (conversation, line) = try await openConversation(letters, boardAsks: false)
+        let dir = try shotsDirectory()
+        let window = try await renderWindow(
+            ConversationScreen(model: conversation, line: line, yard: "", with: "yardmaster"),
+            scene: scene, to: dir.appendingPathComponent("conversation-turned-upright.png")
+        )
+        defer { window.isHidden = true }
+        // Found while the window is tall: the thread's scroll view is shorter
+        // than the finder asks in the sizes below.
+        let scroll = try XCTUnwrap(verticalScroll(in: window), "the conversation's scroll view")
+        func foot() -> CGFloat {
+            scroll.contentSize.height - scroll.bounds.height + scroll.adjustedContentInset.bottom
+        }
+        /// The window and its hosting view set to `size`, once the thread has
+        /// the room that gives it.
+        func resize(_ size: CGSize) async throws {
+            let before = scroll.bounds.size
+            window.frame = CGRect(origin: .zero, size: size)
+            window.rootViewController?.view.frame = window.bounds
+            window.layoutIfNeeded()
+            try await waitFor("the thread at \(size)") { scroll.bounds.size != before }
+            // Past the time a scroll to the foot takes.
+            try await Task.sleep(for: .milliseconds(700))
+        }
+        let upright = CGSize(width: 402, height: 874)
+        let turned = CGSize(width: 874, height: 402)
+        let keyboard = CGSize(width: 402, height: 540)
+        let changes = [("turned", turned), ("turned back", upright), ("keyboard", keyboard), ("keyboard shut", upright)]
+        try await waitFor("the thread at its foot") {
+            scroll.contentSize.height > scroll.bounds.height && scroll.contentOffset.y >= foot() - 64
+        }
+        // The screen has heard it is at the foot.
+        try await Task.sleep(for: .milliseconds(200))
+        for (name, size) in changes {
+            try await resize(size)
+            XCTAssertGreaterThanOrEqual(scroll.contentOffset.y, foot() - 64, "\(name): at the foot of \(foot())")
+        }
+
+        // A reader up the thread is not taken to the foot by any of them.
+        scroll.contentOffset.y = -scroll.adjustedContentInset.top + 400
+        try await Task.sleep(for: .milliseconds(500))
+        for (name, size) in changes {
+            try await resize(size)
+            XCTAssertLessThan(scroll.contentOffset.y, foot() - 64, "\(name): a reader up the thread stays there")
+        }
+        conversation.leave()
+    }
+
     private func waitFor(_ what: String, _ match: () -> Bool) async throws {
         let deadline = ContinuousClock.now + .seconds(10)
         while !match() {

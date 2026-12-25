@@ -539,6 +539,32 @@ final class InboxModelTests: XCTestCase {
         XCTAssertFalse(scroll.follows(mine: false), "new mail does not pull a person away from older letters")
         XCTAssertTrue(scroll.follows(mine: true), "a letter sent from another position follows the newest end")
 
+        // The thread's room changes with a turn of the phone, in its width, and
+        // with the keyboard, in its height: a reader at the foot stays there,
+        // whatever the pass that brings the change makes of the old offset, and
+        // one up the thread is left where they are (footplate-ios-w0sw).
+        let room = CGSize(width: 402, height: 677)
+        for changed in [CGSize(width: 874, height: 677), CGSize(width: 402, height: 341)] {
+            var reader = ConversationScrollTracking()
+            XCTAssertTrue(reader.staysAtFoot(from: room, to: changed), "\(changed)")
+            _ = reader.update(ConversationScrollEdges(atTop: false, atFoot: false, hasOlder: true, container: changed), staying: true)
+            XCTAssertTrue(reader.follows(mine: false), "at the foot still, \(changed)")
+            XCTAssertFalse(scroll.staysAtFoot(from: room, to: changed), "up the thread, \(changed)")
+        }
+        XCTAssertFalse(ConversationScrollTracking().staysAtFoot(from: room, to: room), "the same room")
+        XCTAssertFalse(ConversationScrollTracking().staysAtFoot(from: .zero, to: room), "the first layout")
+
+        // The pass that lays a new letter out under a reader at the foot finds
+        // them short of the new one: it is followed all the same, and only it.
+        let short = ConversationScrollEdges(atTop: false, atFoot: false, hasOlder: false)
+        var arriving = ConversationScrollTracking()
+        _ = arriving.update(short, grew: true)
+        XCTAssertTrue(arriving.follows(mine: false), "what grew the thread is followed")
+        _ = arriving.update(short)
+        XCTAssertFalse(arriving.follows(mine: false), "a pass that adds nothing tells where they are")
+        _ = scroll.update(short, grew: true)
+        XCTAssertFalse(scroll.follows(mine: false), "a letter arriving moves a reader up the thread nowhere")
+
         home.up(loaded())
         home.pages["yardmaster|0"] = Page(letters: [letter(40, "yardmaster", "jo", "Forty."), letter(41, "jo", "yardmaster", "Forty-one.")], more: true)
         home.pages["yardmaster|40"] = Page(letters: [letter(13, "yardmaster", "jo", "Thirteen."), letter(14, "yardmaster", "jo", "Fourteen.")], more: false)

@@ -26,22 +26,43 @@ struct ConversationScrollEdges: Equatable {
     var atTop: Bool
     var atFoot: Bool
     var hasOlder: Bool
+    /// The thread's room, which a turn of the phone, the keyboard and a
+    /// composer that grows change.
+    var container: CGSize = .zero
+    /// The thread's height, which what arrives in it adds to.
+    var height: CGFloat = 0
 }
 
-/// Remembers where the conversation is before a new letter arrives, and
-/// asks for an older page only when the person returns to the top after
-/// moving away from it.
+/// Remembers where the conversation is before a new letter arrives or its
+/// room changes, and asks for an older page only when the person returns to
+/// the top after moving away from it.
 struct ConversationScrollTracking: Equatable {
     private(set) var atFoot = true
+    /// The thread grew under a reader at the foot in the last pass. The pass
+    /// that lays a new letter out comes before `onChange` asks `follows`, and
+    /// finds the old offset short of the new foot (footplate-ios-w0sw).
+    private var grewUnderReader = false
     private var movedAwayFromTop = false
 
     mutating func reset() {
         atFoot = true
+        grewUnderReader = false
         movedAwayFromTop = false
     }
 
-    mutating func update(_ edges: ConversationScrollEdges) -> Bool {
-        atFoot = edges.atFoot
+    /// True where the room changed size under a reader at the foot, who stays
+    /// there: the screen is to scroll to it. The first size, after none, is no
+    /// change. Asked before `update` writes down the pass that brought it.
+    func staysAtFoot(from old: CGSize, to new: CGSize) -> Bool {
+        atFoot && old != .zero && old != new
+    }
+
+    /// Writes down a pass. `staying` keeps the reader at the foot, whatever
+    /// the pass makes of the old offset in the new room; `grew` says the
+    /// thread got taller in it.
+    mutating func update(_ edges: ConversationScrollEdges, staying: Bool = false, grew: Bool = false) -> Bool {
+        grewUnderReader = grew && atFoot
+        atFoot = staying || edges.atFoot
         guard !edges.atTop else {
             guard movedAwayFromTop else { return false }
             movedAwayFromTop = false
@@ -52,7 +73,7 @@ struct ConversationScrollTracking: Equatable {
     }
 
     func follows(mine: Bool) -> Bool {
-        mine || atFoot
+        mine || atFoot || grewUnderReader
     }
 }
 
@@ -241,9 +262,7 @@ struct ConversationScreen: View {
                     // of the page stands in it to be named.
                     .onAppear {
                         scrollTracking.reset()
-                        if let last = foot.target {
-                            scrollToFoot(proxy, last, animated: false)
-                        }
+                        scrollToFoot(proxy, animated: false)
                     }
                     .onChange(of: foot) { before, foot in
                         // The first page to land opens at the foot,
@@ -253,7 +272,7 @@ struct ConversationScreen: View {
                         // allows.
                         guard let last = foot.target else { return }
                         if before.row == nil {
-                            scrollToFoot(proxy, last, animated: false)
+                            scrollToFoot(proxy, animated: false)
                         } else if scrollTracking.follows(mine: foot.mine && foot.letter != before.letter) {
                             // A letter just sent is scrolled to at once, so
                             // that it is seen to grow; the scroll below, which
@@ -263,24 +282,33 @@ struct ConversationScreen: View {
                                     withAnimation(.easeOut(duration: sentMotion)) { proxy.scrollTo(last, anchor: .bottom) }
                                 }
                             }
-                            scrollToFoot(proxy, last, animated: true)
+                            scrollToFoot(proxy, animated: true)
                         }
                     }
                     .onScrollGeometryChange(for: ConversationScrollEdges.self) { geometry in
                         let top = -geometry.contentInsets.top
-                        let bottom = max(top, geometry.contentSize.height - geometry.containerSize.height + geometry.contentInsets.bottom)
+                        // The container's size leaves both insets out, so of
+                        // the two only the top one is taken off the content.
+                        let bottom = max(top, geometry.contentSize.height - geometry.containerSize.height - geometry.contentInsets.top)
                         return ConversationScrollEdges(
                             atTop: geometry.contentOffset.y <= top + 1,
                             atFoot: geometry.contentOffset.y >= bottom - 64,
-                            hasOlder: state.more
+                            hasOlder: state.more,
+                            container: geometry.containerSize,
+                            height: geometry.contentSize.height
                         )
-                    } action: { _, edges in
+                    } action: { old, edges in
                         // Written only where the edges changed, so a
                         // geometry pass that changes nothing redraws
                         // nothing (footplate-ios-g0jx).
                         var tracked = scrollTracking
-                        let older = tracked.update(edges)
+                        // A turn, the keyboard or a composer that grew
+                        // changes the room: a reader at its foot stays
+                        // there (footplate-ios-w0sw).
+                        let stays = tracked.staysAtFoot(from: old.container, to: edges.container)
+                        let older = tracked.update(edges, staying: stays, grew: edges.height > old.height)
                         if tracked != scrollTracking { scrollTracking = tracked }
+                        if stays { scrollToFoot(proxy, animated: false) }
                         if older {
                             Task { await model.older() }
                         }
@@ -428,9 +456,15 @@ struct ConversationScreen: View {
     /// named before it, a scroll finds no letter to go to and is lost
     /// (footplate-ios-g0jx). The opening scroll jumps: animated over
     /// the whole thread it crawls, where a followed letter's is short.
-    private func scrollToFoot(_ proxy: ScrollViewProxy, _ row: ConversationRow.ID, animated: Bool) {
+    /// What stands at the foot is read when the scroll runs, not when it is
+    /// asked for: sending several lines empties the field, which changes the
+    /// room, and the letter may reach the thread before the scroll that
+    /// change asked for has run (footplate-ios-w0sw).
+    private func scrollToFoot(_ proxy: ScrollViewProxy, animated: Bool) {
         Task { @MainActor in
             try? await Task.sleep(for: .milliseconds(300))
+            let state = model.thread
+            guard let row = ConversationFoot(state, rows: state.rows).target else { return }
             if animated {
                 withAnimation { proxy.scrollTo(row, anchor: .bottom) }
             } else {
