@@ -15,8 +15,8 @@ import XCTest
 // what the simulator hears, nor on a microphone to record from), a
 // conversation naming bead ids, a chip's
 // bead as a sheet over the chat, letters naming open asks, each with its
-// row, the asks of a conversation as rows of two lines under their letters
-// and by themselves (footplate-ios-x2y5), a conversation with a party of a
+// card, the asks of a conversation as cards under their letters and by
+// themselves, in every state (footplate-ios-712j), a conversation with a party of a
 // linked yard, and the yard drawer with two yards,
 // one away, at the default text size and at two
 // large ones, with a yard of its own beside the edge's, and with a yard
@@ -458,7 +458,7 @@ final class CrewScreenshotTests: XCTestCase {
         conversation.leave()
     }
 
-    /// An open ask a letter names stands under it as a row (footplate-ios-rsgt): the
+    /// An open ask a letter names stands under it as a card (footplate-ios-rsgt): the
     /// crew's letter naming two, one by its bead and one a secret ask; the
     /// person's own naming one of them again, with no second row; and a letter
     /// that names none, with none. One the yard will take the default of stands with the
@@ -503,101 +503,140 @@ final class CrewScreenshotTests: XCTestCase {
         conversation.leave()
     }
 
-    /// An ask in a conversation is a row of two lines (footplate-ios-x2y5): a
-    /// waiting ask, a run ask and a secret ask, one the yard will take the
-    /// default of and a decided one, under the letters that name them, and one
-    /// no letter names at its time. Every question is longer than a line holds,
-    /// so each is cut; no row is taller than a two-line letter with its time.
-    /// Light and dark iPhone shots.
-    func testAsksInAConversationAreRowsOfTwoLinesInLightAndDark() async throws {
+    /// An ask in a conversation is a card (footplate-ios-712j): its question
+    /// over which ask it is and how long it waits, or the answer over which ask
+    /// and what it asked. At every text size under 1.3 times the default the
+    /// card is one height in every state, 76 points at the default, whether its
+    /// words are short or cut and whether it is the one last opened. From 1.3
+    /// times the default the lead wraps to three lines and no more, and the
+    /// second line stays one. 12 points stand between a letter's bubble and its
+    /// card, and between two cards. Light and dark iPhone shots of each state,
+    /// with the opened card selected, and of the states at the largest text.
+    func testAsksInAConversationAreCardsOfOneHeightInEveryState() async throws {
         let scene = try XCTUnwrap(
             UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }.first,
             "no window scene to render in"
         )
         let dir = try shotsDirectory()
-        let waiting = OpenAsk(
-            bead: "yd-4k2m", ask: 3, question: "Land the departures cache today, or after Friday's release? The review found nothing to change.",
-            asker: "yardmaster", since: "2026-10-08T11:53:00Z"
-        )
-        let run = OpenAsk(
-            bead: "yd-cmd", ask: 30, question: "Add the ledger source to this yard, so that the night timetable can be read from it?",
-            asker: "yardmaster", since: "2026-10-08T11:45:00Z", run: Run(command: "yardr source add ledger.yaml"),
-            weight: [AskWeight(kind: "code", line: "runs a source's code on the yard")]
-        )
-        let secret = OpenAsk(
-            bead: "yd-gate", ask: 9, question: "yardmaster needs the GitHub token to open the pull request it has ready\nIt is kept in the yard's secret store.",
-            asker: "yardmaster", since: "2026-10-08T09:41:00Z",
-            secret: Secret(source: "github", env: ["GITHUB_TOKEN"], line: "The GitHub token the pull request is opened with")
-        )
-        let defaulted = OpenAsk(
-            bead: "yd-ring", ask: 12, question: "Which ring colour for a late train on the board at night, when the timetable is thin?",
-            asker: "yardmaster", since: "2026-10-08T10:00:00Z", default: [2], defaultAt: "2026-10-08T13:00:00Z"
-        )
-        let decided = DecidedAsk(
-            bead: "yd-old", ask: 21, question: "Split the migration into two beads so that each can be reviewed on its own?",
-            asker: "yardmaster", since: "2026-10-08T08:30:00Z", state: "answered", option: 1, optionLabel: "Split it in two"
-        )
-        // No letter names this one: it stands between the letters at its time.
-        let unnamed = OpenAsk(
-            bead: "yd-bay", ask: 4, question: "Which bay does the night train use on Sundays, when the branch line is shut for work?",
-            asker: "yardmaster", since: "2026-10-08T11:56:00Z"
-        )
-        let letters = [
-            Letter(seq: 20, at: "2026-10-08T11:50:00Z", from: "yardmaster", to: "jo", text: "The shed is painted.\nShall I land it?"),
-            Letter(seq: 21, at: "2026-10-08T11:54:00Z", from: "yardmaster", to: "jo", text: "I put the timing to you in ask 3, the ledger in ask 30 and the token in ask 9."),
-            Letter(seq: 22, at: "2026-10-08T11:55:00Z", from: "yardmaster", to: "jo", text: "The ring colour is ask 12, and the split was ask 21."),
-            Letter(seq: 23, at: "2026-10-08T11:57:00Z", from: "jo", to: "yardmaster", text: "Reading them now."),
-        ]
-
-        // The two-line letter as the screen draws it, with its time: the whole
-        // content of a conversation that holds it alone, less its padding.
-        let (alone, aloneLine) = try await openConversation([letters[0]], boardAsks: false)
-        let aloneWindow = try await renderWindow(
-            ConversationScreen(model: alone, line: aloneLine, yard: "", with: "yardmaster"),
-            scene: scene, to: dir.appendingPathComponent("conversation-two-line-letter.png")
-        )
-        let letterHeight = try XCTUnwrap(verticalScroll(in: aloneWindow), "the conversation's scroll view").contentSize.height - 32
-        aloneWindow.isHidden = true
-        alone.leave()
-        XCTAssertGreaterThan(letterHeight, 55, "two lines of body and the time")
-
-        let (conversation, line) = try await openConversation(
-            letters, moreAsks: [waiting, run, secret, defaulted, unnamed], moreDecided: [decided], boardAsks: false
-        )
-        XCTAssertEqual(conversation.state.rows.map(\.id), [.letter(20), .letter(21), .letter(22), .ask("yd-bay 4"), .letter(23)])
-        let asks = conversation.state.asks
-        XCTAssertEqual(asks.map(\.head), [
-            "Waiting on you · ask 3 · asked 7m",
-            "Waiting on you · run ask 30 · asked 15m",
-            "Waiting on you · secret ask 9 · asked 2h",
-            "ask 12 · asked 2h",
-            "ask 21 · asked 3h · answered: Split it in two",
-            "Waiting on you · ask 4 · asked 4m",
-        ])
-        // Each row as the screen draws it, at the conversation's width.
-        for ask in asks {
-            let row = UIHostingController(rootView: AskRow(ask: ask, openAsk: { _, _ in }))
-            let height = row.sizeThatFits(in: CGSize(width: 370, height: CGFloat.greatestFiniteMagnitude)).height
-            XCTAssertEqual(height, 48, accuracy: 1, "ask \(ask.ask) is a row of two lines, not of \(height) points")
-            XCTAssertLessThanOrEqual(height, letterHeight, "ask \(ask.ask) is no taller than a two-line letter with its time")
+        func open(_ number: Int64, _ question: String, at since: String = "2026-10-08T11:55:00Z") -> OpenAsk {
+            OpenAsk(bead: "yd-\(number)", ask: number, question: question, asker: "yardmaster", since: since)
         }
-        // At the largest text size a row is still two lines, "Open card" on one.
-        let proposed = CGSize(width: 370, height: CGFloat.greatestFiniteMagnitude)
-        let large = DynamicTypeSize.accessibility5
-        let twoLines = UIHostingController(rootView: VStack(spacing: 0) {
-            Text("x").themeType(.meta)
-            Text("x").themeType(.body)
-        }.environment(\.dynamicTypeSize, large))
-        let largeRow = UIHostingController(rootView: AskRow(ask: asks[0], openAsk: { _, _ in }).environment(\.dynamicTypeSize, large))
-        XCTAssertGreaterThan(twoLines.sizeThatFits(in: proposed).height, 48, "the text size took")
-        XCTAssertEqual(largeRow.sizeThatFits(in: proposed).height, twoLines.sizeThatFits(in: proposed).height, accuracy: 1)
+        func decided(_ number: Int64, _ question: String, _ change: (inout DecidedAsk) -> Void) -> DecidedAsk {
+            var ask = DecidedAsk(
+                bead: "yd-\(number)", ask: number, question: question, asker: "yardmaster",
+                since: "2026-10-08T08:30:00Z", state: "answered"
+            )
+            change(&ask)
+            return ask
+        }
+        let long = open(3, "Drop the old platform field from the board now, or keep it one more release so that the iPhone build still reads it?")
+        let short = open(4, "Keep sorting as an alias for a week?")
+        var secret = open(9, "yardmaster needs the GitHub token to open the pull request")
+        secret.secret = Secret(source: "github", env: ["GITHUB_TOKEN"], line: "The GitHub token")
+        var run = open(10, "Add the ledger source to this yard?")
+        run.run = Run(command: "yardr source add ledger.yaml")
+        var defaulted = open(12, "Which name for the new stage: marshalling or make-up?")
+        (defaulted.default, defaulted.defaultAt) = ([2], "2026-10-08T21:40:00Z")
+        let answered = decided(21, "Land the timetable branch tonight, or in the morning?") {
+            ($0.option, $0.optionLabel) = (1, "Land tonight")
+        }
+        let taken = decided(22, "When shall the release go out?") {
+            ($0.option, $0.optionLabel, $0.byDefault, $0.answeredAt) = (2, "After Friday", true, "2026-10-08T10:00:00Z")
+        }
+        let declined = decided(23, "Paint the shelter as well, while the shed is being done?") { $0.state = "declined" }
+
+        let now = parseInstant("2026-10-08T12:00:00Z")!
+        let zone = TimeZone(secondsFromGMT: 0)!
+        let waiting = [long, short, secret, run, defaulted].map { askPreview(of: $0, now: now, zone: zone) }
+        let closed = [answered, taken, declined].map { askPreview(of: $0, now: now, zone: zone) }
+        let previews = waiting + closed
+
+        // A card's height as the screen proposes it: the conversation's width.
+        func height(_ view: some View, at size: DynamicTypeSize) -> CGFloat {
+            UIHostingController(rootView: view.environment(\.dynamicTypeSize, size))
+                .sizeThatFits(in: CGSize(width: 370, height: CGFloat.greatestFiniteMagnitude)).height
+        }
+        func card(_ ask: AskPreview, opened: Bool = false, at size: DynamicTypeSize = .large) -> CGFloat {
+            height(AskRow(ask: ask, opened: opened, openAsk: { _, _ in }), at: size)
+        }
+        for ask in previews {
+            XCTAssertEqual(card(ask), 76, accuracy: 1, "ask \(ask.ask)")
+            XCTAssertEqual(card(ask, opened: true), 76, accuracy: 1, "ask \(ask.ask), last opened")
+        }
+        for size in [DynamicTypeSize.xSmall, .xxLarge] {
+            let heights = previews.map { card($0, at: size) }
+            XCTAssertEqual(try XCTUnwrap(heights.max()), try XCTUnwrap(heights.min()), accuracy: 1, "\(size): \(heights)")
+        }
+        // From 1.3 times the default a card is as high as its lead, of one to
+        // three lines, over one line.
+        let longer = askPreview(of: open(3, long.question + " " + long.question), now: now, zone: zone)
+        for size in [DynamicTypeSize.xxxLarge, .accessibility5] {
+            func stack(_ lines: Int) -> CGFloat {
+                height(VStack(alignment: .leading, spacing: 2) {
+                    Text(Array(repeating: "x", count: lines).joined(separator: "\n")).themeType(.lead)
+                    Text("x").themeType(.meta)
+                }.padding(.vertical, 12), at: size)
+            }
+            XCTAssertGreaterThan(stack(1), 76, "\(size): the text size took")
+            XCTAssertEqual(card(waiting[0], at: size), stack(3), accuracy: 1, "\(size): a long question")
+            XCTAssertEqual(card(longer, at: size), stack(3), accuracy: 1, "\(size): cut at three lines")
+            XCTAssertEqual(card(closed[2], at: size), stack(1), accuracy: 1, "\(size): one line over one line")
+        }
+
+        // Each state in the conversation, the one last opened selected: under
+        // the crew's letters and under the person's own bubble.
+        let (conversation, line) = try await openConversation([
+            Letter(seq: 20, at: "2026-10-08T11:50:00Z", from: "yardmaster", to: "jo", text: "Settled: ask 21, ask 22 and ask 23."),
+            Letter(seq: 21, at: "2026-10-08T11:54:00Z", from: "yardmaster", to: "jo", text: "Yours now: ask 3 and ask 12."),
+            Letter(seq: 22, at: "2026-10-08T11:57:00Z", from: "jo", to: "yardmaster", text: "I'll answer ask 4 from here."),
+        ], moreAsks: [long, short, defaulted], moreDecided: [answered, taken, declined], boardAsks: false)
+        XCTAssertEqual(conversation.state.letters.map { $0.asks.map(\.ask) }, [[21, 22, 23], [3, 12], [4]])
+        conversation.askOpened(bead: short.bead, ask: short.ask)
         let window = try await renderWindow(
             ConversationScreen(model: conversation, line: line, yard: "", with: "yardmaster"),
-            scene: scene, to: dir.appendingPathComponent("conversation-ask-rows.png")
+            scene: scene, to: dir.appendingPathComponent("conversation-ask-cards.png")
         )
         defer { window.isHidden = true }
-        try await shootAppearances(of: window, named: "conversation-ask-rows", in: dir)
+        try await shootAppearances(of: window, named: "conversation-ask-cards", in: dir)
         conversation.leave()
+
+        // The raised boxes of a shot: the bubble, the card under it, two cards
+        // by themselves and the composer. A hairline at each edge is no part.
+        let (spaced, spacedLine) = try await openConversation(
+            [Letter(seq: 24, at: "2026-10-08T11:56:00Z", from: "jo", to: "yardmaster", text: "Is ask 4 the one for tonight?")],
+            moreAsks: [short, open(5, "Keep the old name?", at: "2026-10-08T11:58:00Z"), open(6, "And the new one?", at: "2026-10-08T11:59:00Z")],
+            boardAsks: false
+        )
+        let shot = try await renderScreenshot(
+            ConversationScreen(model: spaced, line: spacedLine, yard: "", with: "yardmaster"),
+            scene: scene, size: CGSize(width: 402, height: 874), style: .light, settle: .milliseconds(1500),
+            to: dir.appendingPathComponent("conversation-ask-cards-apart.png")
+        )
+        let boxes = try patches(of: try token(.surfaceRaised), tolerance: 2, in: shot)
+            .filter { $0.width > 100 && $0.height > 30 }
+            .sorted { $0.minY < $1.minY }
+        XCTAssertEqual(boxes.count, 5, "\(boxes)")
+        if boxes.count == 5 {
+            XCTAssertEqual(boxes[1].minY - boxes[0].maxY, 12 + 2, accuracy: 1, "a bubble and its card")
+            XCTAssertEqual(boxes[3].minY - boxes[2].maxY, 12 + 2, accuracy: 1, "two cards")
+        }
+        spaced.leave()
+
+        // The states at the largest text size, by themselves so that all show.
+        let large = [waiting[0], waiting[1], waiting[4], closed[0], closed[2]]
+        for style in [UIUserInterfaceStyle.dark, .light] {
+            try await renderScreenshot(
+                VStack(spacing: 12) {
+                    ForEach(large) { AskRow(ask: $0, opened: $0.id == waiting[1].id, openAsk: { _, _ in }) }
+                }
+                .padding(16)
+                .frame(maxHeight: .infinity, alignment: .top)
+                .background(ThemeColor.surfaceApp.color)
+                .environment(\.dynamicTypeSize, .accessibility5),
+                scene: scene, size: CGSize(width: 402, height: 1400), style: style,
+                to: dir.appendingPathComponent("conversation-ask-cards-ax5-\(style == .dark ? "dark" : "light").png")
+            )
+        }
     }
 
     /// A letter's files are rows (footplate-ios-6frj): the crew's letter that

@@ -128,13 +128,15 @@ Under `Footplate/`:
   its own card (`leave(yard:bead:ask:)`) and `open` refuses one the decide path
   does not end on.
   A conversation's asks stand each once (`ConversationState.rows`), each as a
-  row of two lines that opens its card in Decide (`AskRow`): under the first
-  letter shown that names the ask, else, in its asker's conversation, at its
-  `since` between the letters (`put`). A row is an `AskPreview` made from the
-  queue's row alone, open or decided (`askPreview(of:)`, `became`), so no bead
-  is read for an ask; the whole queue is read only where a row needs it
-  (`readWholeQueueIfNeeded`: an ask shown here left the open list, or a letter
-  names one the board does not list).
+  card that opens the ask in Decide (`AskRow`: `AskPreview.lead` over `about`,
+  drawn selected where it is the one last opened,
+  `ConversationState.openedAsk`): under the first letter shown that names the
+  ask, else, in its asker's conversation, at its `since` between the letters
+  (`put`). A card is an `AskPreview` made from the queue's row alone, open or
+  decided (`askPreview(of:)`, `became`), so no bead is read for an ask; the
+  whole queue is read only where a card needs it (`readWholeQueueIfNeeded`: an
+  ask shown here left the open list, or a letter names one the board does not
+  list).
   `Mailroom.work` holds which crew member works (and since when the app first
   saw it) or is blocked, none for a yard not up or after the app was in the
   back (`forgetWork`), and the conversation says it on a line under its last

@@ -143,9 +143,10 @@ private struct KeepingPlace: UIViewRepresentable {
 // tapped opens its bead as a sheet over the conversation, with an
 // Open on the line under the card; a bead that is a page is not shown
 // there, but opened on the Pages place. An ask stands under the first letter
-// that names it, or by itself between the letters at the time it was asked, as
-// a row of two lines (`AskRow`): which ask, how long, and the question's first
-// line. A tap anywhere on it opens the card in Decide, where it is answered
+// that names it, between the letter's words (or bubble) and its time, or by
+// itself between the letters at the time it was asked, as a card (`AskRow`):
+// the question, then which ask and how long, or the answer once it is decided.
+// A tap anywhere on it opens the card in Decide, where it is answered
 // (footplate-ios-x2y5).
 struct ConversationScreen: View {
     @Bindable var model: ConversationModel
@@ -213,6 +214,8 @@ struct ConversationScreen: View {
         }
         let rows = state.rows
         let foot = ConversationFoot(state, rows: rows)
+        // A card right under another stands closer than the letters do.
+        let stacked = stackedCards(rows)
         // The letters that come up from the composer: none where less motion
         // is asked for.
         let sent = reduceMotion ? [] : model.sentLetters
@@ -229,7 +232,7 @@ struct ConversationScreen: View {
                         // laying out the pages read costs the parse of
                         // each letter once.
                         VStack(alignment: .leading, spacing: 12) {
-                            VStack(alignment: .leading, spacing: 20) {
+                            VStack(alignment: .leading, spacing: letterRoom) {
                                 ForEach(rows) { row in
                                     // The beads of the one reading above, not
                                     // a reading per bubble: `state` rebuilds
@@ -238,10 +241,11 @@ struct ConversationScreen: View {
                                     // (footplate-ios-g0jx).
                                     switch row {
                                     case .letter(let letter):
-                                        letterBubble(letter, beads: state.knownBeads, saving: saving)
+                                        letterBubble(letter, beads: state.knownBeads, saving: saving, opened: state.openedAsk)
                                             .modifier(GrowFromComposer(grows: sent.contains(letter.seq)))
                                     case .ask(let ask):
-                                        AskRow(ask: ask, openAsk: openAsk)
+                                        AskRow(ask: ask, opened: ask.id == state.openedAsk, openAsk: openAsk)
+                                            .padding(.top, stacked.contains(ask.id) ? cardRoom - letterRoom : 0)
                                     }
                                 }
                             }
@@ -487,10 +491,14 @@ struct ConversationScreen: View {
     /// The person's own letter is a bubble on the right, as wide as its
     /// words and no wider than the conversation less `bubbleRoom` at the left;
     /// any other (the crew's, the yard's notices) is drawn the width of the
-    /// conversation on no surface.
-    private func letterBubble(_ letter: Shown, beads: Set<String>, saving: Bool) -> some View {
+    /// conversation on no surface. The cards of the asks it names stand under
+    /// it and over its time, the width of the conversation whoever wrote it,
+    /// for a box inside the bubble would be a box in a box.
+    private func letterBubble(_ letter: Shown, beads: Set<String>, saving: Bool, opened: String?) -> some View {
         let bubble = RoundedRectangle(cornerRadius: 8)
-        return VStack(alignment: letter.mine ? .trailing : .leading, spacing: letter.mine ? 2 : 6) {
+        // The room is the bubble's and the time's: a card takes it too.
+        let room: CGFloat = letter.mine ? bubbleRoom : 0
+        return VStack(alignment: letter.mine ? .trailing : .leading, spacing: 0) {
             VStack(alignment: .leading, spacing: 4) {
                 if let copy = copyableMessage(letter) {
                     // Equatable, so a letter whose words and beads are
@@ -513,23 +521,30 @@ struct ConversationScreen: View {
                 ForEach(Array(letter.files.enumerated()), id: \.offset) { _, file in
                     fileRow(file, saving: saving)
                 }
-                ForEach(letter.asks) { ask in
-                    AskRow(ask: ask, openAsk: openAsk)
-                }
             }
             .frame(maxWidth: letter.mine ? nil : .infinity, alignment: .leading)
             .padding(.horizontal, letter.mine ? 12 : 0)
             .padding(.vertical, letter.mine ? 8 : 0)
             .background(letter.mine ? ThemeColor.surfaceRaised.color : Color.clear, in: bubble)
             .overlay { if letter.mine { bubble.strokeBorder(ThemeColor.borderSubtle.color, lineWidth: 1) } }
+            .padding(.leading, room)
+            if !letter.asks.isEmpty {
+                VStack(spacing: cardRoom) {
+                    ForEach(letter.asks) { ask in
+                        AskRow(ask: ask, opened: ask.id == opened, openAsk: openAsk)
+                    }
+                }
+                .padding(.top, cardRoom)
+            }
             if !letter.time.isEmpty {
                 Text(letter.time)
                     .themeType(.meta)
                     .foregroundStyle(ThemeColor.textSecondary.color)
                     .padding(.horizontal, letter.mine ? 12 : 0)
+                    .padding(.leading, room)
+                    .padding(.top, letter.mine ? 2 : 6)
             }
         }
-        .padding(.leading, letter.mine ? bubbleRoom : 0)
         .frame(maxWidth: .infinity, alignment: letter.mine ? .trailing : .leading)
     }
 
@@ -587,6 +602,21 @@ struct ConversationScreen: View {
         }
         .padding(.top, letter.text.isEmpty ? 0 : 8)
     }
+}
+
+/// The room between two letters, and between a card and a letter.
+private let letterRoom: CGFloat = 20
+/// The room between two cards, and between a letter's words (or its bubble)
+/// and its first card.
+private let cardRoom: CGFloat = 12
+
+/// The ids of the asks that stand right under another card: each by itself,
+/// after one that does too.
+private func stackedCards(_ rows: [ConversationRow]) -> Set<String> {
+    Set(zip(rows, rows.dropFirst()).compactMap { above, row -> String? in
+        if case .ask = above, case .ask(let ask) = row { return ask.id }
+        return nil
+    })
 }
 
 /// How long a sent letter takes to grow into its place.

@@ -5,9 +5,10 @@ import XCTest
 // Chat opens on the yardmaster's conversation. The demo's own ask, `ask 3` on
 // yd-4k2m, is named by no letter: its row stands between the letters by itself,
 // a tap on it opens its card in Decide, and once picked there the row says how
-// it was answered. With DEMO_ASKS=1 the demo also holds a run, a weighty
-// question, a secret, a sign-in code, an identity and a mapping ask: each is a
-// row, and the conversation answers none of them.
+// it was answered. The row last opened is selected while its ask is open.
+// With DEMO_ASKS=1 the demo also holds a run, a weighty question, a secret, a
+// sign-in code, an identity and a mapping ask: each is a row, and the
+// conversation answers none of them.
 final class InlineAskScreenTests: XCTestCase {
     @MainActor
     private func demoChat(asks: Bool = false) -> XCUIApplication {
@@ -98,6 +99,7 @@ final class InlineAskScreenTests: XCTestCase {
         expectation(for: says, evaluatedWith: answered)
         waitForExpectations(timeout: 10)
         XCTAssertFalse(answered.label.contains("Waiting on you"), answered.label)
+        XCTAssertFalse(answered.isSelected, "a decided card is never selected, though it was the last one opened")
         keep("answered-row")
 
         // A decided row opens its card as an open one does.
@@ -124,7 +126,12 @@ final class InlineAskScreenTests: XCTestCase {
         for _ in 0..<5 where !about.isHittable { app.swipeUp() }
         about.tap()
 
+        // Back on Chat with the ask still open, its card is the one selected.
+        XCTAssertTrue(app.eventually(timeout: 10) { secret.isSelected }, "the card just opened")
         let other = app.buttons["ask-row-yd-4k2m-3"]
+        XCTAssertFalse(other.isSelected)
+        bring(secret, in: app)
+        keep("selected-card")
         bring(other, in: app)
         other.tap()
         opensTheCard(app, "ask 3")

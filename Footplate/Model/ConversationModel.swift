@@ -101,7 +101,8 @@ enum ListedAsk: Equatable, Sendable {
 /// long, and the question's first line; or, for an ask the yard will take the
 /// default of, which is no wait, what the yard will do; or what became of an
 /// ask open no more. A tap opens the card in Decide, and nothing is answered
-/// where it stands.
+/// where it stands. A bead's card draws `head` over the question; a
+/// conversation's card leads with `lead` over `about`.
 struct AskPreview: Equatable, Sendable, Identifiable {
     var bead: String
     var ask: Int64
@@ -120,8 +121,19 @@ struct AskPreview: Equatable, Sendable, Identifiable {
     /// What became of an ask open no more, in the words its card says it
     /// (`answered: Land it today`), on one line; nil for an open one.
     var became: String? = nil
+    /// The yard says it was answered, by a person or by default: its card
+    /// leads with the answer behind a tick.
+    var answered: Bool = false
 
-    var id: String { "\(bead) \(ask)" }
+    var id: String { AskPreview.id(bead: bead, ask: ask) }
+
+    static func id(bead: String, ask: Int64) -> String { "\(bead) \(ask)" }
+
+    /// The words that say an ask waits on the person.
+    static let waitingWords = "Waiting on you"
+
+    /// Open, and no default the yard will take: a wait.
+    var isWait: Bool { defaultLine.isEmpty && became == nil }
 
     /// What stands over the question, in the desktop's words:
     /// `Waiting on you · ask 3 · asked 7m`, a part without a word left out.
@@ -130,13 +142,34 @@ struct AskPreview: Equatable, Sendable, Identifiable {
     /// either, and what became of it ends the head.
     var head: String {
         [
-            defaultLine.isEmpty && became == nil ? "Waiting on you" : "",
+            isWait ? AskPreview.waitingWords : "",
             "\(kind) \(ask)",
             waits.isEmpty ? "" : "asked \(waits)",
             became ?? "",
         ]
         .filter { !$0.isEmpty }
         .joined(separator: " · ")
+    }
+
+    /// The first line of a conversation's card (footplate-ios-712j): the
+    /// question, or which ask where it has none; for an ask open no more, what
+    /// became of it, an answer without the `answered: ` in front of it. A
+    /// default the yard took keeps its whole line, so that it is not read as
+    /// the person's own answer.
+    var lead: String {
+        guard let became else { return question.isEmpty ? "\(kind) \(ask)" : question }
+        let own = "answered: "
+        return answered && became.hasPrefix(own) ? String(became.dropFirst(own.count)) : became
+    }
+
+    /// The second line of a conversation's card: the head for a wait; for an
+    /// ask the yard will take, which ask and what the yard will do; for one
+    /// open no more, which ask and what it asked.
+    var about: String {
+        if isWait { return head }
+        return ["\(kind) \(ask)", became == nil ? defaultLine : question]
+            .filter { !$0.isEmpty }
+            .joined(separator: " · ")
     }
 }
 
@@ -260,6 +293,9 @@ struct ConversationState: Equatable, Sendable {
     var letters: [Shown] = []
     /// The asks no letter shown names, oldest first.
     var put: [PutAsk] = []
+    /// The `id` of the ask last opened from this conversation, whose card is
+    /// drawn selected while the ask is open: nil until one is opened.
+    var openedAsk: String? = nil
     /// Older letters wait, read on scroll up.
     var more: Bool = false
     /// A page is being read.
@@ -420,7 +456,8 @@ func askPreview(of ask: DecidedAsk, now: Date, zone: TimeZone) -> AskPreview {
         kind: askKind(run: ask.run, secret: ask.secret),
         question: questionLine(ask.question),
         waits: waits(ask.since, now: now),
-        became: oneLine(ask.byDefault ? takenLine(ask, now: now, zone: zone) : became(ask, now: now, zone: zone))
+        became: oneLine(ask.byDefault ? takenLine(ask, now: now, zone: zone) : became(ask, now: now, zone: zone)),
+        answered: ask.state == "answered"
     )
 }
 
@@ -516,6 +553,10 @@ final class ConversationModel {
     private let saves: URL
     private var fullHash: String? = nil
     private var sheetBead: BeadRoute? = nil
+    /// The ask last opened from the open conversation (`AskPreview.id`), kept
+    /// across a leave and a return and let go for another conversation; not
+    /// kept across a restart.
+    private var openedAsk: String? = nil
     /// The bead card's Ask, waiting for the open of the conversation
     /// it names.
     private var pendingAsk: (key: ConversationKey, bead: String)? = nil
@@ -708,6 +749,7 @@ final class ConversationModel {
             work: pageRead ? mailroom.work[yard]?[with] : nil,
             letters: letters,
             put: put,
+            openedAsk: openedAsk,
             more: pageMore,
             reading: reading,
             knownBeads: knownBeads(board: board, yard: yard, looked: looked),
@@ -781,6 +823,7 @@ final class ConversationModel {
             sendError = nil
             picks = []
             seenOpenAsks = []
+            openedAsk = nil
         }
         // What was missed is asked for again; what is here stays.
         fetched = fetched.filter { _, picture in
@@ -985,6 +1028,12 @@ final class ConversationModel {
     /// The chip's sheet shuts: swiped down, or opened on the line.
     func closeBeadSheet() {
         sheetBead = nil
+    }
+
+    /// An ask was opened in Decide from the open conversation: once the person
+    /// is back, its card is the one drawn selected.
+    func askOpened(bead: String, ask: Int64) {
+        openedAsk = AskPreview.id(bead: bead, ask: ask)
     }
 
     /// The microphone's gate, read from the phone now: as the composer

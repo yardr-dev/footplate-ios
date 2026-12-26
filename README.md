@@ -292,18 +292,24 @@ it was asked. While older letters wait to be read, so do the asks older than
 the ones on the screen. As on the desktop, a number two beads share and an ask
 the yard does not list stay plain words. The yard's notices carry none.
 
-It is one row of two lines, and a tap anywhere on it opens its card in Decide,
-where it is answered; back from the card goes to the Decide list, and the
+It is a card with a chevron, and a tap anywhere on it opens the ask in Decide,
+where it is answered; back from there goes to the Decide list, and the
 conversation waits in Chat. The conversation answers nothing and reads no bead,
-ask text or picture for an ask: a row is drawn from the queue's own line. The
-first line says whether the ask waits on you, what kind it is and its number
-and how long it waited: `Waiting on you · ask 3 · asked 2h`, with `secret ask`
-for a secret, which shows no value, and `run ask` for a command. One the yard
-will take the default of does not say it waits, and ends with the line its card
-says (`No answer by 15:04: takes 2`, with the numbers of the picks alone). A
-decided one does not either, and ends with what became of it: `ask 3 · asked 2h
-· answered: Land it today`. The second line is the question's first line, with
-Open card at the end of it. Both lines are cut at the end.
+ask text or picture for an ask: a card is drawn from the queue's own line. Under
+a letter it stands between the letter's words, or your own bubble, and its time.
+
+The card leads with the question's first line, over `Waiting on you · ask 3 ·
+asked 2h`, with `secret ask` for a secret, which shows no value, and `run ask`
+for a command. One the yard will take the default of does not say it waits:
+under the question stands `ask 3 · No answer by 15:04: takes 2`, with the
+numbers of the picks alone. A decided one has no surface and leads with the
+answer behind a tick (`Land it today`; a default the yard took keeps its line,
+`Taken by default at 21:40: 2`), or with what became of it (`declined`), over
+`ask 3` and its question. The card you opened last in a conversation is marked
+with the accent while its ask is open, until you open another card or another
+conversation. Both lines are one line each, cut at the end, so the cards are one
+height; with a text size of 1.3 times the default or more, the first line wraps
+to three.
 
 Tracked in the yard as the `footplate-ios` depot. `.yardr/` holds its flow,
 roles and merge gate. Every change is reviewed twice before it lands:

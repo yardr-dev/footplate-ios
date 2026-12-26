@@ -50,8 +50,10 @@ struct ChatScreen: View {
                 line.peekBead(id)
                 conversation.openBead(id)
             }, openAsk: { bead, ask in
-                // A preview's Open card: the card is Decide's, opened
-                // as a notification's tap opens it.
+                // A card's tap, or a preview's Open card: the card is
+                // Decide's, opened as a notification's tap opens it. Its
+                // card here is drawn selected on the way back.
+                conversation.askOpened(bead: bead, ask: ask)
                 nav.showDecision(yard: route.yard, bead: bead, ask: ask)
             }, openOnLine: { bead in
                 // The sheet's Open on the line: what a chip's tap

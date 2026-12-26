@@ -3,13 +3,15 @@ import UIKit
 
 // Phone roles from yardr-design/tokens/typography.css. Keep the bundled face
 // while allowing the system's Dynamic Type size to scale both type and leading.
+// `lead` has no token: it is the first line of an ask's card in a conversation,
+// the body's size and line in the label's weight (footplate-ios-712j).
 enum ThemeType: String, CaseIterable {
-    case title, section, label, body, meta, code
+    case title, section, label, body, lead, meta, code
 
     var face: String {
         switch self {
         case .title, .section: "IBMPlexSans-SemiBold"
-        case .label: "IBMPlexSans-Medium"
+        case .label, .lead: "IBMPlexSans-Medium"
         case .body, .meta: "IBMPlexSans-Regular"
         case .code: "IBMPlexMono-Regular"
         }
@@ -18,7 +20,7 @@ enum ThemeType: String, CaseIterable {
     var size: CGFloat {
         switch self {
         case .title: 20
-        case .section, .body: 16
+        case .section, .body, .lead: 16
         case .label, .code: 14
         case .meta: 13
         }
@@ -27,7 +29,7 @@ enum ThemeType: String, CaseIterable {
     var leading: CGFloat {
         switch self {
         case .title: 28
-        case .section, .body: 24
+        case .section, .body, .lead: 24
         case .label, .code: 20
         case .meta: 18
         }
@@ -40,7 +42,7 @@ enum ThemeType: String, CaseIterable {
     var weight: Int {
         switch self {
         case .title, .section: 600
-        case .label: 500
+        case .label, .lead: 500
         default: 400
         }
     }
@@ -50,7 +52,7 @@ enum ThemeType: String, CaseIterable {
         case .title: .title3
         case .section: .headline
         case .label: .subheadline
-        case .body: .body
+        case .body, .lead: .body
         case .meta: .caption
         case .code: .callout
         }

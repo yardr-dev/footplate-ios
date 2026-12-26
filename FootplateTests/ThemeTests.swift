@@ -28,11 +28,19 @@ final class ThemeTests: XCTestCase {
         let typeCSS = try String(contentsOf: XCTUnwrap(bundle.url(forResource: "typography", withExtension: "css")), encoding: .utf8)
         let phone = try block(typeCSS, selector: "[data-platform=\"phone\"]")
         for role in ThemeType.allCases {
+            XCTAssertNotNil(UIFont(name: role.face, size: role.size), "Bundled face \(role.face) is registered")
+            // An ask card's lead has no token of its own, and is held below.
+            if role == .lead { continue }
             let value = try XCTUnwrap(phone["type-\(role.rawValue)"])
             let face = role == .code ? "font-mono" : "font-sans"
             XCTAssertEqual(value, "\(role.weight) \(Int(role.size))px/\(Int(role.leading))px var(--\(face))")
-            XCTAssertNotNil(UIFont(name: role.face, size: role.size), "Bundled face \(role.face) is registered")
         }
+        // It is the body's size and line, in the label's face and weight.
+        XCTAssertEqual(ThemeType.lead.size, ThemeType.body.size)
+        XCTAssertEqual(ThemeType.lead.leading, ThemeType.body.leading)
+        XCTAssertEqual(ThemeType.lead.textStyle, ThemeType.body.textStyle)
+        XCTAssertEqual(ThemeType.lead.face, ThemeType.label.face)
+        XCTAssertEqual(ThemeType.lead.weight, ThemeType.label.weight)
     }
 
     // A disabled button is drawn as yardr-design draws `.yd-btn:disabled`,

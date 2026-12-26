@@ -448,6 +448,14 @@ final class ConversationModelTests: XCTestCase {
         }
         // A part the yard gave no word for leaves the head.
         XCTAssertEqual(AskPreview(bead: "yd-s", ask: 25527, kind: "ask", question: "", waits: "").head, "Waiting on you · ask 25527")
+        // A conversation's card leads with the question, over the head of a
+        // wait; where the question is empty, which ask it is leads.
+        XCTAssertEqual(asks.map(\.lead), ["Give yardmaster the GitHub token", "Ring the\tbell?"])
+        XCTAssertEqual(asks.map(\.about), asks.map(\.head))
+        XCTAssertEqual(asks.map(\.answered), [false, false])
+        let empty = AskPreview(bead: "yd-s", ask: 25527, kind: "secret ask", question: "", waits: "3m")
+        XCTAssertEqual(empty.lead, "secret ask 25527")
+        XCTAssertEqual(empty.about, "Waiting on you · secret ask 25527 · asked 3m")
     }
 
     /// An ask the yard will take the default of is no wait, and its preview
@@ -492,6 +500,17 @@ final class ConversationModelTests: XCTestCase {
             "", "", "", "",
         ])
         XCTAssertEqual(asks[0].question, "Which ring colour?", "the question stands under the line, as it did under the head")
+        // A card leads with the question, over which ask and what the yard
+        // will do, the wait's age left out; a wait keeps its head.
+        XCTAssertEqual(asks.map(\.lead), Array(repeating: "Which ring colour?", count: 5) + ["Move the links?"])
+        XCTAssertEqual(asks.map(\.about), [
+            "ask 12 · No answer by 13:00: takes 2",
+            "ask 13 · No answer by Fri 9 Oct 09:15: takes 1, 3",
+            "Waiting on you · ask 14 · asked 7m",
+            "Waiting on you · ask 15 · asked 7m",
+            "Waiting on you · ask 16 · asked 7m",
+            "Waiting on you · ask 17 · asked 7m",
+        ])
         let now = parseInstant("2026-10-08T10:11:00Z")!
         let zone = TimeZone(secondsFromGMT: 0)!
         for (number, at) in [(Int64(12), "2026-10-08T13:00:00Z"), (14, ""), (16, "not a time")] {
@@ -654,10 +673,22 @@ final class ConversationModelTests: XCTestCase {
         try await settle()
         XCTAssertTrue(home.beadAsked.isEmpty, "no bead is read for an ask")
 
+        // The card last opened is the conversation's, over a leave and a
+        // return, until another conversation opens.
+        XCTAssertNil(model.state.openedAsk)
+        model.askOpened(bead: "yd-mid", ask: 4)
+        model.leave()
+        model.open(yard: "", with: "yardmaster")
+        XCTAssertEqual(model.state.openedAsk, shown("yd-mid", 4)?.id)
+        XCTAssertNotNil(model.state.openedAsk)
+
         // The signalman's conversation has the signalman's.
         home.pages["signalman|0"] = Page(letters: [], more: false)
         model.open(yard: "", with: "signalman")
         try await waitFor("the other's card") { [model] in model?.state.rows.map(\.id) == [.ask("yd-other 5")] }
+        XCTAssertNil(model.state.openedAsk)
+        model.open(yard: "", with: "yardmaster")
+        XCTAssertNil(model.state.openedAsk, "another conversation opened lets it go for good")
         // The yard's notices have none.
         model.open(yard: "", with: yardRow)
         XCTAssertTrue(model.state.rows.isEmpty)
@@ -714,9 +745,12 @@ final class ConversationModelTests: XCTestCase {
             },
             decided(7) { $0.words = "Friday\nmorning" },
             decided(8) { $0.run = Run(command: "yardr doctor"); $0.option = 1; $0.optionLabel = "Ran" },
+            // An answer with no option's label, and a question that is empty.
+            decided(9) { _ in },
+            decided(10) { $0.question = ""; $0.option = 1; $0.optionLabel = "Go" },
         ]
         try await openConversation([
-            mail(1, "ask 41, ask 42, ask 43, ask 44, ask 45, ask 46, ask 47 and ask 48."),
+            mail(1, "ask 41, ask 42, ask 43, ask 44, ask 45, ask 46, ask 47, ask 48, ask 49 and ask 50."),
         ], decided: rows)
         let asks = model.state.letters[0].asks
         XCTAssertEqual(asks.map(\.became), [
@@ -728,10 +762,40 @@ final class ConversationModelTests: XCTestCase {
             "Taken by default at 10:01: 2 · Amber",
             "answered: Friday morning",
             "answered: Ran",
+            "answered",
+            "answered: Go",
         ])
         XCTAssertEqual(asks[0].head, "ask 41 · asked 1h · answered: Ship now")
         XCTAssertEqual(asks[7].head, "run ask 48 · asked 1h · answered: Ran")
         XCTAssertTrue(asks.allSatisfy { $0.defaultLine.isEmpty && !$0.head.contains("Waiting on you") })
+        // A card leads with the answer alone, behind a tick, and a default the
+        // yard took keeps its line; any other leads with what became of it.
+        // Under either stands which ask it was and what it asked.
+        XCTAssertEqual(asks.map(\.answered), [true, true, false, false, false, true, true, true, true, true])
+        XCTAssertEqual(asks.map(\.lead), [
+            "Ship now",
+            "1, 3 · A; C",
+            "put aside until 13:00",
+            "declined",
+            "taken back by yardmaster",
+            "Taken by default at 10:01: 2 · Amber",
+            "Friday morning",
+            "Ran",
+            "answered",
+            "Go",
+        ])
+        XCTAssertEqual(asks.map(\.about), [
+            "ask 41 · Ship?",
+            "ask 42 · Ship?",
+            "ask 43 · Ship?",
+            "ask 44 · Ship?",
+            "ask 45 · Ship?",
+            "ask 46 · Ship?",
+            "ask 47 · Ship?",
+            "run ask 48 · Ship?",
+            "ask 49 · Ship?",
+            "ask 50",
+        ])
     }
 
     /// How long an ask waits, as the desktop's `waits` says it: whole
