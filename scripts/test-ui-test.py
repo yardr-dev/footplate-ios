@@ -43,6 +43,8 @@ from pathlib import Path
 with Path(os.environ["TEST_ARGV_LOG"]).open("a") as output:
     output.write(json.dumps(sys.argv[1:]) + "\n")
 note("xcodebuild")
+with Path(os.environ["TEST_ORDER_LOG"]).open("a") as output:
+    output.write("xcodebuild\n")
 if os.environ.get("TEST_NO_BUNDLE") != "1":
     Path(sys.argv[sys.argv.index("-resultBundlePath") + 1]).mkdir(parents=True)
 sys.exit(int(os.environ.get("TEST_XCODEBUILD_EXIT", "0")))
@@ -94,10 +96,29 @@ sys.exit("unexpected xcrun arguments: " + " ".join(args))
 STUB_FLOCK = r'''#!/usr/bin/env python3
 import os
 import sys
+from pathlib import Path
 
+order = Path(os.environ["TEST_ORDER_LOG"])
 args = sys.argv[1:]
+options = {}
 while args and args[0].startswith("-"):
-    args.pop(0)
+    option = args.pop(0)
+    options[option] = args.pop(0) if option in ("-w", "-E") else None
+if "-s" in options:
+    # The probe (-n) says whether a run is on the simulator, the other waits.
+    if "-n" not in options:
+        with order.open("a") as output:
+            output.write("wait\n")
+    os.execvp(args[1], args[1:])
+# Another run has the lock for the first TEST_LOCK_TAKEN tries.
+tries = order.read_text().splitlines().count("taken") if order.exists() else 0
+taken = tries < int(os.environ.get("TEST_LOCK_TAKEN", "0"))
+with order.open("a") as output:
+    output.write("taken\n" if taken else "lock\n")
+if taken:
+    if options.get("-w") != "5":
+        sys.exit("a taken lock should be waited for 5 seconds, not " + str(options.get("-w")))
+    sys.exit(int(options.get("-E") or 1))
 os.environ["TEST_LOCKED"] = "1"
 os.execvp(args[1], args[1:])
 '''
@@ -116,9 +137,9 @@ if sys.argv[1:] == ["compute", "--help"]:
     sys.exit(0)
 if sys.argv[1:2] == ["compute"]:
     sep = sys.argv.index("--")
-    Path(os.environ["TEST_YARDR_LOG"]).write_text(
-        json.dumps([os.environ.get("TEST_LOCKED") == "1", sys.argv[1:sep + 1]])
-    )
+    Path(os.environ["TEST_YARDR_LOG"]).write_text(json.dumps(sys.argv[1:sep + 1]))
+    with Path(os.environ["TEST_ORDER_LOG"]).open("a") as output:
+        output.write("ticket\n")
     os.execvp(sys.argv[sep + 1], sys.argv[sep + 1:])
 sys.exit("unexpected yardr arguments: " + " ".join(sys.argv[1:]))
 '''
@@ -165,9 +186,11 @@ class UITestScriptTests(unittest.TestCase):
         self.argv_log = self.root / "xcodebuild-argv"
         self.sim_log = self.root / "sim-calls"
         self.yardr_log = self.root / "yardr-argv"
+        # The lock, the tickets and xcodebuild, in the order they came.
+        self.order_log = self.root / "order"
 
     def run_script(self, *names, cases=CASES, attachments=None, **extra_env):
-        for log in (self.argv_log, self.sim_log, self.yardr_log):
+        for log in (self.argv_log, self.sim_log, self.yardr_log, self.order_log):
             log.unlink(missing_ok=True)
         env = {key: value for key, value in os.environ.items() if key != "EDGE_URL"}
         env.update(
@@ -176,6 +199,7 @@ class UITestScriptTests(unittest.TestCase):
                 "TEST_ARGV_LOG": str(self.argv_log),
                 "TEST_SIM_LOG": str(self.sim_log),
                 "TEST_YARDR_LOG": str(self.yardr_log),
+                "TEST_ORDER_LOG": str(self.order_log),
                 "TEST_TMP": str(self.root / "tmp"),
                 "TEST_CASES": json.dumps(cases),
                 "TEST_ATTACHMENTS": json.dumps(attachments or {}),
@@ -294,14 +318,30 @@ class UITestScriptTests(unittest.TestCase):
                     [app, app],
                 )
 
-    def test_takes_a_compute_ticket_inside_the_lock(self):
+    def test_takes_a_compute_ticket_before_the_lock(self):
+        # A run that queues for its ticket with the lock held deadlocks with a
+        # landing, which waits for the lock with its ticket held.
         result = self.run_script("AAPairForHand")
 
         self.assertEqual(result.returncode, 0, result.stderr)
-        locked, argv = json.loads(self.yardr_log.read_text())
-        self.assertTrue(locked, "a run waiting for the simulator should hold no ticket")
-        self.assertEqual(argv, ["compute", "--why", "footplate-ios-ui-test", "--"])
-        self.assertEqual(len(self.builds()), 1)
+        self.assertEqual(
+            json.loads(self.yardr_log.read_text()), ["compute", "--why", "footplate-ios-ui-test", "--"]
+        )
+        self.assertEqual(
+            self.order_log.read_text().splitlines(), ["wait", "ticket", "lock", "xcodebuild"]
+        )
+        self.assertIn("xcodebuild", self.sim_calls(), "xcodebuild should run under the lock")
+
+    def test_a_simulator_taken_while_queueing_gives_the_ticket_back(self):
+        # The status that comes through is xcodebuild's, not flock's own 97.
+        result = self.run_script("AAPairForHand", TEST_LOCK_TAKEN="1", TEST_XCODEBUILD_EXIT="65")
+
+        self.assertEqual(result.returncode, 65, result.stderr)
+        self.assertEqual(
+            self.order_log.read_text().splitlines(),
+            ["wait", "ticket", "taken", "wait", "ticket", "lock", "xcodebuild"],
+        )
+        self.assertIn("the simulator was taken while this run waited for its ticket", result.stderr)
 
     def test_runs_without_a_ticket_when_yardr_is_absent_or_older(self):
         def runs_unticketed(**extra_env):

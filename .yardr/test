@@ -68,9 +68,9 @@ for script in scripts/test-*.py; do
   }
 done
 # Take a machine compute ticket for xcodebuild so this depot shares the Mac
-# with other builds instead of running beside them. It sits inside the
-# simulator lock below so a second run waiting for the simulator holds no
-# ticket meanwhile, and compute's stderr stays outside the tee pipe so
+# with other builds instead of running beside them. It is asked for before the
+# simulator lock is taken, never under it: the other order deadlocks with a
+# landing (on_sim below). Compute's stderr stays outside the tee pipe so
 # merge-local reads its wait lines. A nested call under an outer ticket shares
 # it via YARDR_COMPUTE_HELD. An older yardr can answer an unknown command's
 # --help with root help and success, so require the command's own usage.
@@ -99,6 +99,24 @@ lock="$(getconf DARWIN_USER_TEMP_DIR)footplate-ios-sim.lock"
 sim=7EC91353-EDF5-4E93-B644-46A44BA6CFCB
 # Shared: two runs starting together must not read each other's probe as a run.
 flock -s -n "$lock" true || echo "waiting for another run on the simulator ($lock)" >&2
+# Run a command on the simulator: wait until it is free with no ticket of this
+# run's own, take the ticket, then the lock. A run that queued for its ticket
+# with the lock held would deadlock with a landing, which comes with its ticket
+# and waits for the lock (footplate-ios-k37v). So where another run took the
+# simulator meanwhile, flock gives up (97, its -E), which gives the ticket back,
+# and this one begins again. -w 5 and not -n: another run's wait line holds the
+# lock for a moment, and that must not cost this run its place in the queue.
+on_sim() {
+  while :; do
+    flock -s "$lock" true
+    rc=0
+    # $ticket is split on purpose (no spaces in --why) and empty without yardr compute.
+    # shellcheck disable=SC2086
+    $ticket flock -o -w 5 -E 97 "$lock" "$@" || rc=$?
+    [ "$rc" = 97 ] || return "$rc"
+    echo "the simulator was taken while this run waited for its ticket: waiting again" >&2
+  done
+}
 # A cold simulator that xcodebuild boots for itself can refuse the app's launch
 # with Busy before any test runs (footplate-ios-ts3d). So under the lock, boot it
 # and wait until it is ready first; bootstatus returns at once for one that is.
@@ -110,9 +128,7 @@ flock -s -n "$lock" true || echo "waiting for another run on the simulator ($loc
 # The bare run and a named one both go through this function, so the lock, the
 # boot and the destination have one copy: its own $1, if any, is the suite.
 gate() {
-  # $ticket is split on purpose (no spaces in --why) and empty without yardr compute.
-  # shellcheck disable=SC2086
-  flock -o "$lock" $ticket sh -ec '
+  on_sim sh -ec '
     xcrun simctl bootstatus "$1" -b
     # A by-hand UI walk can leave the simulator in light, and unstyled shots follow it.
     xcrun simctl ui "$1" appearance dark

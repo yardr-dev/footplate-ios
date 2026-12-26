@@ -31,9 +31,10 @@ case "${EDGE_URL:-}" in
   ''|https://my.yardr.dev) app=dev.yardr.footplate ;;
   *) app=dev.yardr.footplate.edge ;;
 esac
-# Take a machine compute ticket for xcodebuild, as .yardr/test does: inside the
-# lock below, so a run waiting for the simulator holds no ticket meanwhile, and
-# without one where yardr is absent or too old to have the command.
+# Take a machine compute ticket for xcodebuild, as .yardr/test does: before the
+# simulator lock, never under it, since the other order deadlocks with a landing
+# (on_sim below), and without one where yardr is absent or too old to have the
+# command.
 if yardr compute --help 2>&1 | grep '^  yardr compute ' >/dev/null; then
   ticket="yardr compute --why footplate-ios-ui-test --"
 else
@@ -55,6 +56,24 @@ lock="$(getconf DARWIN_USER_TEMP_DIR)footplate-ios-sim.lock"
 sim=7EC91353-EDF5-4E93-B644-46A44BA6CFCB
 # Shared: two runs starting together must not read each other's probe as a run.
 flock -s -n "$lock" true || echo "waiting for another run on the simulator ($lock)" >&2
+# Run a command on the simulator: wait until it is free with no ticket of this
+# run's own, take the ticket, then the lock. A run that queued for its ticket
+# with the lock held would deadlock with a landing, which comes with its ticket
+# and waits for the lock (footplate-ios-k37v). So where another run took the
+# simulator meanwhile, flock gives up (97, its -E), which gives the ticket back,
+# and this one begins again. -w 5 and not -n: another run's wait line holds the
+# lock for a moment, and that must not cost this run its place in the queue.
+on_sim() {
+  while :; do
+    flock -s "$lock" true
+    rc=0
+    # $ticket is split on purpose (no spaces in --why) and empty without yardr compute.
+    # shellcheck disable=SC2086
+    $ticket flock -o -w 5 -E 97 "$lock" "$@" || rc=$?
+    [ "$rc" = 97 ] || return "$rc"
+    echo "the simulator was taken while this run waited for its ticket: waiting again" >&2
+  done
+}
 # A cold simulator that xcodebuild boots for itself can refuse the app's launch
 # with Busy before any test runs (footplate-ios-ts3d). So under the lock, boot it
 # and wait until it is ready first; bootstatus returns at once for one that is.
@@ -67,9 +86,7 @@ run() {
     set -- "$@" "-only-testing:FootplateUITests/$name"
     shift
   done
-  # $ticket is split on purpose (no spaces in --why) and empty without yardr compute.
-  # shellcheck disable=SC2086
-  flock -o "$lock" $ticket sh -ec '
+  on_sim sh -ec '
     sim=$1
     app=$2
     shift 2

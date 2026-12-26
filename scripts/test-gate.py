@@ -28,6 +28,8 @@ Path(os.environ["TEST_ARGV_LOG"]).write_text("\n".join(sys.argv[1:]) + "\n")
 Path(os.environ["TEST_PID_LOG"]).write_text(f"{os.getpid()}\n")
 with Path(os.environ["TEST_SIM_LOG"]).open("a") as output:
     output.write("xcodebuild\n")
+with Path(os.environ["TEST_ORDER_LOG"]).open("a") as output:
+    output.write("xcodebuild\n" if os.environ.get("TEST_LOCKED") == "1" else "xcodebuild, unlocked\n")
 bundle = sys.argv[sys.argv.index("-resultBundlePath") + 1]
 mode = os.environ.get("TEST_GATE_MODE", "pass")
 if mode != "nobundle-fail":
@@ -88,10 +90,30 @@ sys.exit("unexpected xcrun arguments")
 STUB_FLOCK = r'''#!/usr/bin/env python3
 import os
 import sys
+from pathlib import Path
 
+order = Path(os.environ["TEST_ORDER_LOG"])
 args = sys.argv[1:]
+options = {}
 while args and args[0].startswith("-"):
-    args.pop(0)
+    option = args.pop(0)
+    options[option] = args.pop(0) if option in ("-w", "-E") else None
+if "-s" in options:
+    # The probe (-n) says whether a run is on the simulator, the other waits.
+    if "-n" not in options:
+        with order.open("a") as output:
+            output.write("wait\n")
+    os.execvp(args[1], args[1:])
+# Another run has the lock for the first TEST_LOCK_TAKEN tries.
+tries = order.read_text().splitlines().count("taken") if order.exists() else 0
+taken = tries < int(os.environ.get("TEST_LOCK_TAKEN", "0"))
+with order.open("a") as output:
+    output.write("taken\n" if taken else "lock\n")
+if taken:
+    if options.get("-w") != "5":
+        sys.exit("a taken lock should be waited for 5 seconds, not " + str(options.get("-w")))
+    sys.exit(int(options.get("-E") or 1))
+os.environ["TEST_LOCKED"] = "1"
 os.execvp(args[1], args[1:])
 '''
 
@@ -110,6 +132,8 @@ if sys.argv[1:] == ["compute", "--help"]:
     sys.exit(0)
 if len(sys.argv) >= 2 and sys.argv[1] == "compute":
     Path(os.environ["TEST_YARDR_LOG"]).write_text("\n".join(sys.argv[1:]) + "\n")
+    with Path(os.environ["TEST_ORDER_LOG"]).open("a") as output:
+        output.write("ticket\n")
     if os.environ.get("TEST_YARDR_WAIT") == "1":
         print("compute: wait started at 1700000000", file=sys.stderr)
         print("compute: waited 5 s", file=sys.stderr)
@@ -187,6 +211,8 @@ class GateDiagnosisTests(unittest.TestCase):
         self.sim_log = self.root / "sim-calls"
         self.script_log = self.root / "script-tests"
         self.yardr_log = self.root / "yardr-argv"
+        # The lock, the tickets and xcodebuild, in the order they came.
+        self.order_log = self.root / "order"
 
     def run_gate(self, *args, **extra_env):
         # The caller's own screenshot directories, landing flag and quiet fuse
@@ -207,6 +233,7 @@ class GateDiagnosisTests(unittest.TestCase):
                 "TEST_SIM_LOG": str(self.sim_log),
                 "TEST_SCRIPT_LOG": str(self.script_log),
                 "TEST_YARDR_LOG": str(self.yardr_log),
+                "TEST_ORDER_LOG": str(self.order_log),
                 "TEST_SUMMARY": CANNED_SUMMARY,
             }
         )
@@ -380,14 +407,30 @@ class GateDiagnosisTests(unittest.TestCase):
         self.assertEqual(result.returncode, 0, result.stderr)
         yardr_argv = self.yardr_log.read_text().splitlines()
         self.assertEqual(
-            yardr_argv[:6],
-            ["compute", "--why", "footplate-ios-gate", "--", "sh", "-ec"],
+            yardr_argv[:5],
+            ["compute", "--why", "footplate-ios-gate", "--", "flock"],
             yardr_argv,
+        )
+        # A run that queues for its ticket with the lock held deadlocks with a
+        # landing, which waits for the lock with its ticket held.
+        self.assertEqual(
+            self.order_log.read_text().splitlines(), ["wait", "ticket", "lock", "xcodebuild"]
         )
         self.assertIn("compute: wait started at 1700000000", result.stderr)
         self.assertIn("compute: waited 5 s", result.stderr)
         self.assertNotIn("compute: wait started at", result.stdout)
         self.assertNotIn("compute: waited 5 s", result.stdout)
+
+    def test_a_simulator_taken_while_queueing_gives_the_ticket_back(self):
+        # The status that comes through is xcodebuild's, not flock's own 97.
+        result = self.run_gate(TEST_GATE_MODE="mute-fail", TEST_LOCK_TAKEN="1")
+
+        self.assertEqual(result.returncode, 65, result.stderr)
+        self.assertEqual(
+            self.order_log.read_text().splitlines(),
+            ["wait", "ticket", "taken", "wait", "ticket", "lock", "xcodebuild"],
+        )
+        self.assertIn("the simulator was taken while this run waited for its ticket", result.stderr)
 
     def test_landing_sets_the_landing_compute_class(self):
         result = self.run_gate(TEST_GATE_MODE="pass", YARDR_LANDING="1")
@@ -395,8 +438,8 @@ class GateDiagnosisTests(unittest.TestCase):
         self.assertEqual(result.returncode, 0, result.stderr)
         yardr_argv = self.yardr_log.read_text().splitlines()
         self.assertEqual(
-            yardr_argv[:8],
-            ["compute", "--why", "footplate-ios-gate", "--class", "landing", "--", "sh", "-ec"],
+            yardr_argv[:7],
+            ["compute", "--why", "footplate-ios-gate", "--class", "landing", "--", "flock"],
             yardr_argv,
         )
 
