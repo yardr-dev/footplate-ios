@@ -408,6 +408,49 @@ final class LineModelTests: XCTestCase {
         XCTAssertEqual(model.routeMap(for: route)?.stations.map(\.open), [false, false, false, false])
     }
 
+    /// A line a search found opens as its route map only where the depot holds
+    /// one line of that name, else as the depot's line; with no board read yet,
+    /// at the read, and not where the place was left meanwhile.
+    func testASearchsLineOpensAsItsRouteMapOrElseTheDepotsLine() async throws {
+        home.up(loaded())
+        var twice = board()
+        twice.depots[1].flows.append(twice.depots[1].flows[0])
+        home.board = twice
+        home.holdNextFlowRead = true
+        model.open(yard: "")
+        try await waitFor("the read") { [home] in home!.pendingFlowReadCount == 1 }
+        model.openFound(depot: "yard", flow: "default")
+        XCTAssertEqual(nav.linesPath, [], "no board says yet what the name is")
+        home.releaseFlowRead()
+        let route = LinesRoute.line(LineRoute(yard: "", depot: "yard", flow: "default"))
+        try await waitFor("the route") { [nav] in nav!.linesPath == [route] }
+
+        // Read already: drafts holds the name twice, and yard holds no `gone`.
+        let cases: [(String, String?, LinesRoute)] = [
+            ("drafts", "default", .depot(DepotRoute(yard: "", depot: "drafts"))),
+            ("yard", "gone", .depot(DepotRoute(yard: "", depot: "yard"))),
+            ("yard", nil, .depot(DepotRoute(yard: "", depot: "yard"))),
+        ]
+        for (depot, flow, expected) in cases {
+            nav.linesPath = []
+            model.openFound(depot: depot, flow: flow)
+            XCTAssertEqual(nav.linesPath, [expected], "\(depot) \(flow ?? "")")
+        }
+
+        nav.linesPath = []
+        laptop.up(loaded())
+        laptop.board = board()
+        laptop.holdNextFlowRead = true
+        model.open(yard: "laptop")
+        try await waitFor("the read") { [laptop] in laptop!.pendingFlowReadCount == 1 }
+        model.openFound(depot: "yard", flow: "default")
+        model.leave()
+        laptop.releaseFlowRead()
+        model.open(yard: "laptop")
+        try await waitFlowCalls(laptop, 2)
+        XCTAssertEqual(nav.linesPath, [])
+    }
+
     func testAFullStageNamesWaitsForASeatAndNoOtherReason() async throws {
         home.up(loaded())
         home.board = richBoard()

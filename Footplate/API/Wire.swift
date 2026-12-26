@@ -798,6 +798,45 @@ struct PageRow: Equatable, Sendable {
     var host: String = ""
 }
 
+/// What `Search` found in the yard: a list of each kind, best first, at
+/// most 12 beads and 5 of each other. A kind with nothing is empty, and
+/// a yard fills `lines` for its operator alone.
+struct Found: Equatable, Sendable {
+    var beads: [FoundBead] = []
+    var depots: [FoundName] = []
+    var lines: [FoundLine] = []
+    var crew: [FoundName] = []
+    /// The beads that matched past those sent.
+    var more: Int64 = 0
+    /// The yard stopped early, so there may be others.
+    var cut: Bool = false
+
+    var isEmpty: Bool { beads.isEmpty && depots.isEmpty && lines.isEmpty && crew.isEmpty }
+}
+
+struct FoundBead: Equatable, Sendable {
+    var id: String
+    var title: String = ""
+    var depot: String = ""
+    var stage: String = ""
+    var type: String = ""
+    /// `open` or `closed`.
+    var status: String = ""
+    /// Where the words matched, where not the title alone: `text` or
+    /// `note`. The yard's word for it is `in`.
+    var inside: String = ""
+}
+
+/// A depot or a crew member found.
+struct FoundName: Equatable, Sendable {
+    var name: String
+}
+
+struct FoundLine: Equatable, Sendable {
+    var name: String
+    var depot: String = ""
+}
+
 /// One bead whole: body, stage, labels, notes and its asks.
 struct Bead: Equatable, Sendable {
     var id: String = ""
@@ -1592,6 +1631,53 @@ extension PageRow: Codable {
         author = box.string(.author)
         shared = box.bool(.shared)
         host = box.string(.host)
+    }
+}
+
+extension Found: Codable {
+    enum CodingKeys: String, CodingKey { case beads, depots, lines, crew, more, cut }
+    init(from decoder: Decoder) throws {
+        let box = try decoder.container(keyedBy: CodingKeys.self)
+        beads = box.list(.beads, of: FoundBead.self)
+        depots = box.list(.depots, of: FoundName.self)
+        lines = box.list(.lines, of: FoundLine.self)
+        crew = box.list(.crew, of: FoundName.self)
+        more = box.int64(.more)
+        cut = box.bool(.cut)
+    }
+}
+
+extension FoundBead: Codable {
+    enum CodingKeys: String, CodingKey {
+        case id, title, depot, stage, type, status
+        case inside = "in"
+    }
+    init(from decoder: Decoder) throws {
+        let box = try decoder.container(keyedBy: CodingKeys.self)
+        id = box.string(.id)
+        title = box.string(.title)
+        depot = box.string(.depot)
+        stage = box.string(.stage)
+        type = box.string(.type)
+        status = box.string(.status)
+        inside = box.string(.inside)
+    }
+}
+
+extension FoundName: Codable {
+    enum CodingKeys: String, CodingKey { case name }
+    init(from decoder: Decoder) throws {
+        let box = try decoder.container(keyedBy: CodingKeys.self)
+        name = box.string(.name)
+    }
+}
+
+extension FoundLine: Codable {
+    enum CodingKeys: String, CodingKey { case name, depot }
+    init(from decoder: Decoder) throws {
+        let box = try decoder.container(keyedBy: CodingKeys.self)
+        name = box.string(.name)
+        depot = box.string(.depot)
     }
 }
 

@@ -222,6 +222,17 @@ final class YardClientTests: XCTestCase {
                 XCTAssertEqual(flows.depots[0].elsewhere.map(\.bead), ["yd-fence"])
                 XCTAssertEqual(flows.unassigned.map(\.bead), ["yd-crm"])
             }),
+            ("Search", #"{"words":"links","full":true,"all":false}"#, {
+                let found = try await laptop.search(words: "links", full: true, all: false)
+                XCTAssertEqual(found.beads.map(\.id), ["yd-links", "yd-notes"])
+                XCTAssertEqual(found.beads.map(\.inside), ["note", ""])
+                XCTAssertEqual(found.beads.map(\.status), ["open", "closed"])
+                XCTAssertEqual(found.depots, [FoundName(name: "yard")])
+                XCTAssertEqual(found.lines, [FoundLine(name: "default", depot: "yard")])
+                XCTAssertEqual(found.crew, [FoundName(name: "yardmaster")])
+                XCTAssertEqual(found.more, 3)
+                XCTAssertTrue(found.cut)
+            }),
             // One depot's line, whole: its flows with their stages, who
             // serves each, the stage files and the prompts.
             ("Line", #"{"depot":"yard"}"#, {

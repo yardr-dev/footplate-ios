@@ -4,9 +4,10 @@ import UIKit
 // The chrome the places share (the one-header design, 3.2): `PlaceHeader`, the
 // burger that opens the yard drawer, the place's name and the yard line, over
 // the notice and the forget error, in place of the navigation bar. Chat's has
-// the crew member's state word beside the name and the crew button at the end.
-// The drawer, the crew sheet, Forget's alert and Rename's prompt stand once
-// over the tabs, not here. The tab bar is the system's own, and so is the back
+// the crew member's state word beside the name and the crew button at the end;
+// the others have the magnifier at the end.
+// The drawer, the crew sheet, the search, Forget's alert and Rename's prompt
+// stand once over the tabs, not here. The tab bar is the system's own, and so is the back
 // button of what a place pushes: the root keeps its title for the pushed
 // screen's back button to name, and hides its bar. A phone held sideways leaves
 // the header out while its keyboard is up (`LeftOutWhileTypingSideways`).
@@ -78,12 +79,16 @@ struct LeftOutWhileTypingSideways: ViewModifier {
 }
 
 extension View {
+    /// The header of Decide, Lines and Pages: the title, and the magnifier at
+    /// the end.
     func yardPlace(inbox: InboxModel, nav: Nav, title: String) -> some View {
-        modifier(YardPlace(inbox: inbox, nav: nav, title: title, word: nil, waiting: false, edge: 20, trailing: { EmptyView() }))
+        yardPlace(inbox: inbox, nav: nav, title: title, word: nil, waiting: false) {
+            SearchButton { nav.searchShown = true }
+        }
     }
 
-    /// Chat's header: the crew member's name with their state word beside it,
-    /// and `trailing` at the end.
+    /// The header with buttons of its own at the end, and the state word beside
+    /// the title where there is one: Chat's, the crew member's name.
     func yardPlace<Trailing: View>(
         inbox: InboxModel, nav: Nav, title: String, word: String?, waiting: Bool,
         @ViewBuilder trailing: @escaping () -> Trailing

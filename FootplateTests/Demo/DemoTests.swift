@@ -172,6 +172,18 @@ final class DemoTests: XCTestCase {
         XCTAssertEqual(pages.comments.last?.text, "Keep both departures.")
     }
 
+    func testASearchIsAnsweredInMemory() async throws {
+        let demo = try await openedDemo()
+        defer { demo.close() }
+        let search = SearchModel(yard: "demo", followers: demo.inbox.followers, nav: demo.nav, line: demo.line)
+        search.query = "departures"
+        search.search()
+        try await until("the rows") { search.found != nil }
+        XCTAssertEqual(search.found?.beads.map(\.id), ["yd-4k2m", "yd-9w1x"])
+        XCTAssertNil(search.quietLine)
+        XCTAssertTrue(demo.transport.requests.contains("POST /user/call/Search"))
+    }
+
     func testALetterIsSentAndAQuestionAnsweredInMemory() async throws {
         let demo = try await openedDemo()
         defer { demo.close() }

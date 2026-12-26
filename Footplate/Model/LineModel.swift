@@ -350,6 +350,8 @@ final class LineModel {
     /// holds none of, opened from mail. Their cards stay across board
     /// reads, which hold no closed bead.
     private var closedCards: Set<String> = []
+    /// A search's line (`openFound`), until a board says what it names.
+    private var sought: (depot: String, flow: String)? = nil
     private(set) var webViewError: String? = nil
     private(set) var resolvingWebView: BeadRoute? = nil
 
@@ -438,6 +440,7 @@ final class LineModel {
             lineReading = [:]
             lineOpen = []
             closedCards = []
+            sought = nil
             // A line pushed for the yard before is none of this one's.
             nav.closeLines { $0.yard != yard }
         }
@@ -449,6 +452,7 @@ final class LineModel {
     func leave() {
         generation += 1
         active = false
+        sought = nil
         detach()
         readTask?.cancel()
         readTask = nil
@@ -503,13 +507,36 @@ final class LineModel {
     /// A route map's line tapped: the depot's line is read and pushed
     /// onto the lines stack.
     func openDepotLine(depot: String) {
+        guard openedYard != nil else { return }
+        showDepotLine(depot: depot)
+        Task { @MainActor in await readLine(depot: depot) }
+    }
+
+    private func showDepotLine(depot: String) {
         guard let yard = openedYard else { return }
         // Set before the detail opens, so no frame draws it with the
         // line of another depot.
         lineReads[depot, default: LineRead()].reading = true
         lineReads[depot]?.error = nil
         nav.openDepotLine(yard: yard, depot: depot)
-        Task { @MainActor in await readLine(depot: depot) }
+    }
+
+    /// A depot a search found, or its line `flow`, pushed onto the lines stack.
+    /// A line opens as its route map where the depot holds one flow of that
+    /// name, and as the depot's line where it holds none or several, as the
+    /// desktop's `line_row` does; where no board is read yet, at the read.
+    func openFound(depot: String, flow: String?) {
+        sought = nil
+        guard let flow else { return openDepotLine(depot: depot) }
+        guard let board else {
+            sought = (depot, flow)
+            return
+        }
+        if holdsOneFlow(board, depot: depot, flow: flow) {
+            openLine(depot: depot, flow: flow)
+        } else {
+            openDepotLine(depot: depot)
+        }
     }
 
     /// The pushed depot as its line: its flows with their stages, who
@@ -743,6 +770,19 @@ final class LineModel {
                 guard route.yard == yard, !holds(fresh, route) else { return false }
                 if case .bead(let bead) = route { return !closedCards.contains(bead.bead) }
                 return true
+            }
+            // A search's line is named by the first board to land, unless
+            // something was pushed meanwhile. A depot's line is read with
+            // the others below.
+            if let found = sought {
+                sought = nil
+                if nav.linesPath.isEmpty {
+                    if holdsOneFlow(fresh, depot: found.depot, flow: found.flow) {
+                        openLine(depot: found.depot, flow: found.flow)
+                    } else {
+                        showDepotLine(depot: found.depot)
+                    }
+                }
             }
             // The cards that stand read their beads again with the
             // board, so a note written meanwhile shows on its card.
@@ -1160,6 +1200,10 @@ private func backlogFirst(_ stages: [FlowStage]) -> [FlowStage] {
 /// One depot's flow; nil where the depot or the flow is none.
 private func flowNamed(_ board: Flows, depot: String, flow: String) -> DepotFlow? {
     board.depots.first { $0.name == depot }?.flows.first { $0.name == flow }
+}
+
+private func holdsOneFlow(_ board: Flows, depot: String, flow: String) -> Bool {
+    board.depots.first { $0.name == depot }?.flows.filter { $0.name == flow }.count == 1
 }
 
 /// Every bead id the board names: on the lines, in the depots'

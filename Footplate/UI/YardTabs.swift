@@ -58,6 +58,8 @@ struct TabsView: View {
         // was made, and whether or not Pages was ever shown.
         .onChange(of: records.kept.selected) { _, name in
             if let name { nav.closePages { $0.yard != name } }
+            // A search is of one yard: another one selected ends it.
+            nav.searchShown = false
         }
         .fullScreenCover(isPresented: $nav.pairing, onDismiss: {
             pair.close()
@@ -123,6 +125,23 @@ struct TabsView: View {
             ProvidersScreen(model: inbox.providersModel, onClose: {
                 nav.providersShown = false
             })
+        }
+        .sheet(isPresented: $nav.searchShown, onDismiss: {
+            // The line is followed for a found bead's sheet, as for a
+            // chip's in a conversation; only the Lines place keeps it.
+            if nav.place != .lines { line.leave() }
+        }) {
+            SearchScreen(
+                model: SearchModel(
+                    yard: records.kept.selected ?? "", followers: inbox.followers, nav: nav, line: line
+                ),
+                line: line,
+                onCancel: { nav.searchShown = false }
+            )
+            // The sheet stands outside what the tabs set in the environment:
+            // a found bead's card opens its page links and its Screen too.
+            .environment(\.pageLinks, links)
+            .environment(screens)
         }
         .alert("Rename this yard", isPresented: $nav.renaming) {
             // The yard's own name stands in the field while none is

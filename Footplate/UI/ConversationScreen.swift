@@ -184,7 +184,6 @@ struct ConversationScreen: View {
     @State private var moving = false
     @Environment(\.scenePhase) private var scenePhase
     @Environment(\.pageLinks) private var pageLinks
-    @Environment(ScreenModel.self) private var screens: ScreenModel?
     @Environment(\.horizontalSizeClass) private var widthClass
     @Environment(\.verticalSizeClass) private var heightClass
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
@@ -390,38 +389,15 @@ struct ConversationScreen: View {
             .ignoresSafeArea()
         }
         .sheet(item: sheetBinding, onDismiss: beadSheetDismissed) { route in
-            NavigationStack {
-                VStack(spacing: 0) {
-                    if line.card(for: route)?.details.page == true {
-                        // The bead is only known for a page once it is read,
-                        // so the sheet is open when it hands the page off.
-                        ProgressView()
-                            .frame(maxWidth: .infinity, maxHeight: .infinity)
-                            .task { openPage(PageRoute(yard: route.yard, bead: route.bead)) }
-                    } else {
-                        // A chip in the sheet's card hands off to the line,
-                        // as Open on the line does: the sheet is no place to
-                        // push another card behind.
-                        BeadCardScreen(
-                            model: line, route: route,
-                            openBead: { openOnLine(BeadRoute(yard: route.yard, bead: $0)) },
-                            openAsk: { bead, ask in
-                                model.closeBeadSheet()
-                                openAsk(bead, ask)
-                            }
-                        )
-                        Button("Open on the line") {
-                            openOnLine(route)
-                        }
-                        .buttonStyle(FootplateButtonStyle(primary: false))
-                        .accessibilityIdentifier("bead-open-on-line")
-                        .padding(.horizontal, 20)
-                        .padding(.vertical, 12)
-                    }
-                }
-            }
-            .presentationDetents([.medium, .large])
-            .screenCover(screens, overSheet: true)
+            BeadSheet(
+                line: line, route: route,
+                openOnLine: openOnLine,
+                openAsk: { bead, ask in
+                    model.closeBeadSheet()
+                    openAsk(bead, ask)
+                },
+                openPage: openPage
+            )
         }
         // The file a Save fetched, offered to the system's Files dialog, which
         // asks where to put it and moves it there: no copy of it is staged, as

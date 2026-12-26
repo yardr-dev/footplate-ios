@@ -68,6 +68,10 @@ protocol Followed: AnyObject {
     /// beads on each, as the device's user may see them.
     func flows() async throws -> Flows
 
+    /// The yard's beads, depots, lines and crew that carry the words;
+    /// `full` and `all` look further (`YardClient.search`).
+    func search(words: String, full: Bool, all: Bool) async throws -> Found
+
     /// One depot's line, whole: its flows with their stages, who serves
     /// each stage, the stage files and the prompts. The operator's to
     /// read, and the yard's own words where it is not.

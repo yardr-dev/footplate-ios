@@ -86,6 +86,24 @@ final class DemoYardTests: XCTestCase {
         XCTAssertTrue(many.bead("yd-n3")?.asks.first(where: { $0.ask == 104 })?.options.isEmpty == true)
     }
 
+    /// `Search` over the demo's own beads, depots, flows and crew: every word
+    /// in an id, a title or a name, the closed after the open.
+    func testTheYardFindsItsOwnBeadsDepotsLinesAndCrew() {
+        let yard = demoYard()
+        let delays = yard.search("departures BOARD")
+        XCTAssertEqual(delays.beads.map(\.id), ["yd-4k2m", "yd-9w1x"])
+        XCTAssertEqual(delays.beads.map(\.status), ["open", "closed"])
+        XCTAssertEqual(delays.beads.map(\.stage), ["decide", "merged"])
+        XCTAssertEqual(delays.beads.map(\.depot), ["timetable", "timetable"])
+        let timetable = yard.search("timetable")
+        XCTAssertEqual(timetable.beads.map(\.id), ["yd-2c5d", "yd-7h9q", "yd-weekend"])
+        XCTAssertEqual(timetable.depots, [FoundName(name: "timetable")])
+        XCTAssertEqual(timetable.lines, [FoundLine(name: "default", depot: "timetable")])
+        XCTAssertEqual(yard.search("signal").crew, [FoundName(name: "signalman")])
+        XCTAssertTrue(yard.search("departures zeppelin").isEmpty)
+        XCTAssertTrue(yard.search("  ").isEmpty)
+    }
+
     func testTheYardHoldsNoWebAddress() throws {
         // A tap on a link would hand the system an address to open; the
         // demo has none to give.
@@ -94,7 +112,7 @@ final class DemoYardTests: XCTestCase {
         var texts = [
             try encoder.encode(yard.me), try encoder.encode(yard.crew), try encoder.encode(yard.inbox(limit: 0)),
             try encoder.encode(yard.notifications), try encoder.encode(yard.asks), try encoder.encode(yard.flows),
-            try encoder.encode(yard.line("timetable")),
+            try encoder.encode(yard.line("timetable")), try encoder.encode(yard.search("a")),
         ]
         for id in ["yd-4k2m", "yd-7h9q", "yd-2c5d", "yd-9w1x"] {
             texts.append(try encoder.encode(try XCTUnwrap(yard.bead(id))))

@@ -31,6 +31,15 @@ a device that is its operator's the Providers entry and the yard's switches
 (Shell cards, General cards, Upgrade notices), and on a member's one line, that Providers and Shell cards are the
 operator's.
 
+At the right of the header of Decide, Lines and Pages a magnifier opens a search
+of the selected yard: beads, depots, lines and crew members, asked 300 ms after
+the typing stops, by titles and names, with the matches under their heads. The
+last row looks inside the beads, and then inside older closed beads too. A bead
+opens in a sheet over the results; a depot or a line shuts the search and stands
+on Lines, and a crew member opens in Chat. A yard that is away keeps the words
+and the rows and is asked again when it is back, and a yard too old to search
+says so. The words typed are kept nowhere. Chat's header has no magnifier.
+
 A phone held sideways has little height, so while its on-screen keyboard is up
 the header is left out, and the demo's banner with it: the conversation and what
 is being written keep the room. They come back when the keyboard shuts or the
@@ -441,8 +450,8 @@ simulator in dark appearance, as the gate sets it.
 `AAPairForHand`. So does `DemoScreenTests`, which walks the demo from the
 first screen and out again, and needs no stand-in edge: the demo answers
 in the app (`.yardr/ui-test DemoScreenTests`). `SessionScreenTests` opens a
-session's Screen in the demo the same way. Nothing runs the stand-in
-from the gate: the UI tests stay by hand.
+session's Screen in the demo the same way, and `SearchScreenTests` searches the
+demo. Nothing runs the stand-in from the gate: the UI tests stay by hand.
 
 The build settings live in `Config/`. The default edge is
 `https://my.yardr.dev`; overriding `EDGE_URL` automatically changes the app's

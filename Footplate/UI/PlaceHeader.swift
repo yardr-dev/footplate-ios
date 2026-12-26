@@ -81,6 +81,26 @@ struct CrewButton: View {
     }
 }
 
+/// The search button, at the trailing end of the header of Decide, Lines and
+/// Pages: the magnifier in its 48 point target, labelled `Search`. Chat's header
+/// has no room for it.
+struct SearchButton: View {
+    var action: () -> Void
+
+    var body: some View {
+        Button(action: action) {
+            Image(systemName: "magnifyingglass")
+                .font(.system(size: 20))
+                .foregroundStyle(ThemeColor.textPrimary.color)
+                .frame(width: 48, height: 48)
+                .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .accessibilityLabel("Search")
+        .accessibilityIdentifier("search-button")
+    }
+}
+
 struct PlaceHeader<Trailing: View>: View {
     var state: InboxState
     var title: String

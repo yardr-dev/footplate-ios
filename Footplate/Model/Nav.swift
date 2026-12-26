@@ -139,6 +139,10 @@ final class Nav {
     var crewShown: Bool
     /// The operator's Providers sheet.
     var providersShown: Bool
+    /// The search of the selected yard, a sheet over the tabs: opened by the
+    /// magnifier in the header of Decide, Lines and Pages, and shut by every
+    /// method here that takes the person elsewhere.
+    var searchShown: Bool
     /// Forget this yard's confirmation, asked after the drawer shuts.
     var confirmingForget: Bool
     /// Rename this yard's prompt, asked after the drawer shuts.
@@ -164,6 +168,7 @@ final class Nav {
         self.yardListShown = false
         self.crewShown = false
         self.providersShown = false
+        self.searchShown = false
         self.confirmingForget = false
         self.renaming = false
         self.signIn = nil
@@ -190,6 +195,7 @@ final class Nav {
         place = .chat
         yardListShown = false
         crewShown = false
+        searchShown = false
     }
 
     /// Opens the yard drawer, over a crew sheet that stands.
@@ -217,6 +223,7 @@ final class Nav {
     func showDecision(yard: String, bead: String, ask: Int64) {
         yardListShown = false
         crewShown = false
+        searchShown = false
         place = .decide
         decidePath = []
         openDecision(yard: yard, bead: bead, ask: ask)
@@ -246,6 +253,7 @@ final class Nav {
 
     /// Selects the Pages tab at its list: the selected yard's pages.
     func showPages() {
+        searchShown = false
         place = .pages
         pagesPath = []
     }
@@ -295,11 +303,13 @@ final class Nav {
 
     /// Sign in, over the Pair screen or the tabs.
     func showSignIn(again: Bool) {
+        searchShown = false
         signIn = SignInRequest(again: again)
     }
 
     /// A wake without a usable target opens the yard drawer over Chat.
     func showYardList() {
+        searchShown = false
         place = .chat
         showYards()
     }
@@ -336,6 +346,7 @@ final class Nav {
         yardListShown = false
         crewShown = false
         providersShown = false
+        searchShown = false
         confirmingForget = false
         renaming = false
         signIn = nil

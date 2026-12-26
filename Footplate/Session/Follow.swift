@@ -613,6 +613,10 @@ extension Follower: Followed {
         try await client.flows()
     }
 
+    func search(words: String, full: Bool, all: Bool) async throws -> Found {
+        try await client.search(words: words, full: full, all: all)
+    }
+
     func line(depot: String) async throws -> DepotLine {
         try await client.line(depot: depot)
     }

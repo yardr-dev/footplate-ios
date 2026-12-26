@@ -2295,6 +2295,18 @@ final class FakeFollowed: Followed {
     private var pendingBeadReads: [String: [(CheckedContinuation<Bead, Never>, Bead)]] = [:]
     /// The board its `flows` reads serve.
     var board: Flows = Flows()
+    /// The searches it was asked for, as `words full all`.
+    var searches: [String] = []
+    /// What each search answers, by its words: the empty find where none.
+    var found: [String: Found] = [:]
+    /// What the search call refuses with, where set.
+    var searchRefuse: ApiError? = nil
+    /// Holds the next search until `releaseSearch`, which answers it as the
+    /// words it was asked for are answered then.
+    var holdNextSearch = false
+    private var pendingSearch: (words: String, continuation: CheckedContinuation<Found, Never>)?
+    /// The searches answered or refused.
+    var searchesAnswered = 0
     /// The lines its `line` reads serve, by depot.
     var depotLines: [String: DepotLine] = [:]
     var lineCalls: [String] = []
@@ -2654,6 +2666,24 @@ final class FakeFollowed: Followed {
             return await withCheckedContinuation { pendingFlowRead = $0 }
         }
         return board
+    }
+
+    func search(words: String, full: Bool, all: Bool) async throws -> Found {
+        searches.append("\(words) \(full) \(all)")
+        defer { searchesAnswered += 1 }
+        if let refuse { throw refuse }
+        if let searchRefuse { throw searchRefuse }
+        if holdNextSearch {
+            holdNextSearch = false
+            return await withCheckedContinuation { pendingSearch = (words, $0) }
+        }
+        return found[words] ?? Found()
+    }
+
+    func releaseSearch() {
+        guard let held = pendingSearch else { return }
+        pendingSearch = nil
+        held.continuation.resume(returning: found[held.words] ?? Found())
     }
 
     func line(depot: String) async throws -> DepotLine {

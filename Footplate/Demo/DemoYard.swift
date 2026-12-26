@@ -263,7 +263,8 @@ struct DemoYard: Sendable {
                         ],
                         recommend: 1, state: "answered", option: 1
                     ),
-                ]
+                ],
+                status: "closed"
             ),
         ]
         board = Flows(
@@ -560,6 +561,48 @@ struct DemoYard: Sendable {
     }
 
     var flows: Flows { board }
+
+    /// The yard's `Search` over the demo's own beads, depots, flows and crew:
+    /// every word somewhere in an id, a title or a name. No bead's text is read,
+    /// so looking further finds the same.
+    func search(_ words: String) -> Found {
+        let sought = words.lowercased().split(whereSeparator: \.isWhitespace)
+        if sought.isEmpty { return Found() }
+        func holds(_ fields: String...) -> Bool {
+            sought.allSatisfy { word in fields.contains { $0.lowercased().contains(word) } }
+        }
+        func depot(of id: String) -> String {
+            board.depots.first { depot in
+                depot.flows.contains { flow in
+                    flow.stages.contains { stage in stage.beads.contains { $0.bead == id } }
+                        || flow.landings.contains { $0.bead == id }
+                }
+            }?.name ?? ""
+        }
+        // As the yard caps them: twelve beads, the open before the closed, and
+        // five of each of the others.
+        let matched = beads.values.filter { holds($0.id, $0.title) }
+            .sorted { ($0.status == "closed" ? 1 : 0, $0.id) < ($1.status == "closed" ? 1 : 0, $1.id) }
+        var lines: [FoundLine] = []
+        for depot in board.depots {
+            for flow in depot.flows {
+                let line = FoundLine(name: flow.name, depot: depot.name)
+                if holds(line.name, line.depot), !lines.contains(line) { lines.append(line) }
+            }
+        }
+        return Found(
+            beads: matched.prefix(12).map {
+                FoundBead(
+                    id: $0.id, title: $0.title, depot: depot(of: $0.id), stage: $0.stage,
+                    status: $0.status.isEmpty ? "open" : $0.status
+                )
+            },
+            depots: board.depots.filter { holds($0.name) }.prefix(5).map { FoundName(name: $0.name) },
+            lines: Array(lines.prefix(5)),
+            crew: crew.filter { holds($0.name) }.prefix(5).map { FoundName(name: $0.name) },
+            more: Int64(max(matched.count - 12, 0))
+        )
+    }
 
     /// The depot's line, whole: two flows, a stage file, a group
     /// prompt, a crew prompt, and an unreadable prompt with its tried

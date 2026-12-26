@@ -207,6 +207,8 @@ final class DemoTransport: HTTPTransport, @unchecked Sendable {
             return result(withYard { $0.flows })
         case "Line":
             return result(withYard { $0.line(args.text("depot")) })
+        case "Search":
+            return result(withYard { $0.search(args.text("words")) })
         case "Providers":
             return result(withYard { $0.providers() })
         case "ProviderStatus":

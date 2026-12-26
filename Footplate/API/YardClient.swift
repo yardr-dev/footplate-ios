@@ -308,6 +308,15 @@ final class YardClient: Sendable {
         try await list(method: "Pages", args: [:], of: PageRow.self)
     }
 
+    /// The yard's beads, depots, lines and crew that carry the words, the
+    /// yard filling in the viewer. `full` reads the beads' bodies and notes
+    /// too, and `all`, which counts only with `full`, older closed beads as
+    /// well. A yard from before the call refuses it as no such method. The
+    /// words are kept in no log and in no event.
+    func search(words: String, full: Bool, all: Bool) async throws -> Found {
+        try await answer(method: "Search", args: ["words": words, "full": full, "all": all], as: Found.self)
+    }
+
     /// A comment is a plain note, with no files.
     func addNote(bead: String, text: String, actor: String) async throws {
         _ = try await call(method: "AddNote", args: ["bead": bead, "text": text, "actor": actor])

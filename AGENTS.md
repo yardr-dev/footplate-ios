@@ -43,7 +43,8 @@ Under `Footplate/`:
   tells none, and `SwitchChange` is what `SetSwitch` answers, which
   `YardClient.setSwitch` sends with `weighed` only for on; `ScreenLine` is a
   line of a session's screen stream, `YardClient.screen`, which `openLines`
-  opens plain or sealed as it does the events stream) and the refusal
+  opens plain or sealed as it does the events stream; `Found` is what
+  `Search` answers, `YardClient.search`) and the refusal
   reading, over a transport seam that `URLSession` implements;
   `FootplateTests/FakeYard/` implements the same seam in the tests, and
   `Demo/` serves a made-up yard on it. `Channel.swift` and the bound
@@ -61,7 +62,7 @@ Under `Footplate/`:
   `FootplateTests/Session/` follows the fake yard.
 - `Model/`: screen models and navigation (`Nav`, `PairModel`,
   `SignInModel`, `InboxModel`, `ConversationModel`, `DecisionsModel`,
-  `DecisionModel`, `LineModel`), the inbox board (`Board`) and the
+  `DecisionModel`, `LineModel`, `SearchModel`), the inbox board (`Board`) and the
   boards' keeping (`Mailroom`, which reads each yard's queue open-only,
   and whole only where the Decide place shows the decided history).
   The crew sheet draws `Board.sections` (`CrewSections`): this yard's crew,
@@ -186,6 +187,16 @@ Under `Footplate/`:
   `ConversationModel` puts each under the first letter that names it) stand beside them, and so does `Markdown`,
   which reads a letter's words into the blocks they are drawn as, as the
   desktop's `markdown.rs` does and over Unicode scalars as it does.
+  `SearchModel` is the search of the selected yard, made anew for each sheet
+  (`Nav.searchShown`): it asks `Search` 300 ms after the words last change,
+  drops an answer to older words, looks further only by the last row, waits for
+  a follower that is not there yet, asks a yard that was away once more when it
+  is back, and holds the words in memory alone. A found depot or line shuts the
+  sheet, empties the lines stack and goes to `LineModel.openFound`, which opens a
+  line as its route map only where the board holds one flow of that name in the
+  depot, at the first read where none is read yet; a crew member's goes to
+  `Nav.openConversation`; a bead's opens in `BeadSheet` over the results. Every
+  `Nav` method that takes the person elsewhere shuts the search.
   `PageLinks` opens a kept page's address, tapped in the app's own words (a
   letter, a note, a card's question or description, a page's comments and
   version note), in the page view where
@@ -220,12 +231,16 @@ Under `Footplate/`:
   mail elsewhere), Crew (`CrewScreen`: the crew list, the body of the crew
   sheet, over its own head), Decide, Decision and its
   About and Activity sheets (`DecisionSheets`),
-  Conversation, and the Lines place's Lines, Route map, Bead card and
+  Conversation, Search (`SearchScreen`, the sheet the magnifier, `SearchButton`,
+  at the end of the header of Decide, Lines and Pages opens), and `BeadSheet`, a
+  bead's card in a sheet, which a conversation's chip and a found bead open, and
+  the Lines place's Lines, Route map, Bead card and
   Media, the grid of a bead's note pictures with its full-size pager),
   the tabs (`YardTabs`, and `DemoTabs` with the demo's banner) and the
   chrome the places share: `YardPlace` stands the one header (`PlaceHeader`,
-  with the `BurgerShape` burger, a word beside the title and icon buttons at
-  the end where a place has them: Chat's) over each place's root and hides
+  with the `BurgerShape` burger, a word beside the title where Chat has one, and
+  icon buttons at the end: Chat's crew and Screen buttons, the magnifier on the
+  others) over each place's root and hides
   that root's navigation bar, since a system bar cannot hold the title over
   the yard line (a view pushed on a place keeps its own bar and back button),
   and whose `LeftOutWhileTypingSideways` leaves that header, and the demo's
