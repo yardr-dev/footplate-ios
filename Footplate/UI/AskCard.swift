@@ -3,10 +3,10 @@ import UIKit
 
 // The ask card views of Decide (`DecisionScreen`): context files, options
 // (rows, several-pick boxes, picture tiles, text files, recommended/default
-// marks and follow-ons), the context's lines, what a run card proposes with its
-// files and follow-ons, the command of an answer the edge does not carry, the
-// words and type-back field and the taken-by-default block. They read the
-// `DecisionState` that `buildDecisionState` builds.
+// marks and follow-ons), the context's lines, a code card's value, what a run
+// card proposes with its files and follow-ons, the command of an answer the edge
+// does not carry, the words and type-back field and the taken-by-default block.
+// They read the `DecisionState` that `buildDecisionState` builds.
 
 /// The Pick button's label: `Answer` on a words-only ask, `Pick 1, 3` on an
 /// ask that takes several with boxes ticked, and `Pick` otherwise.
@@ -99,6 +99,68 @@ struct AskProposalView: View {
         .buttonStyle(.plain)
         .accessibilityHint("Opens the whole text")
         .accessibilityIdentifier("text/\(index)")
+    }
+}
+
+/// The value a code card shows, under its context: the desktop's line, the
+/// value whole in the code face at the question's size, to select, then Copy
+/// and Share side by side, one under the other where the text is too large.
+/// While the yard is asked, and where it gave no value, one quiet line with no
+/// buttons. The value is plain text, never a link.
+struct AskCodeView: View {
+    var shown: ShownCode
+    @Environment(\.dynamicTypeSize) private var dynamicTypeSize
+    @Environment(\.scenePhase) private var scenePhase
+
+    var body: some View {
+        switch shown {
+        case .asking:
+            quiet("Asking the yard.")
+        case .line(let line):
+            quiet(line)
+        case .value(let code):
+            VStack(alignment: .leading, spacing: 8) {
+                quiet("Only you are shown this. Copy it now.")
+                Text(verbatim: code.value)
+                    .font(.custom(ThemeType.code.face, size: ThemeType.title.size, relativeTo: ThemeType.title.textStyle))
+                    .foregroundStyle(ThemeColor.textPrimary.color)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .fixedSize(horizontal: false, vertical: true)
+                    .textSelection(.enabled)
+                    // The system keeps a picture of the screen for its app
+                    // switcher in a file of the app's, so the value is out of
+                    // sight while the app is not in front, as a pairing's code
+                    // is. The buttons stay, and a share sheet with them.
+                    .opacity(scenePhase == .active ? 1 : 0)
+                    .accessibilityIdentifier("code-value")
+                buttons(code)
+            }
+        }
+    }
+
+    private func quiet(_ line: String) -> some View {
+        Text(line)
+            .themeType(.body)
+            .foregroundStyle(ThemeColor.textSecondary.color)
+            .frame(maxWidth: .infinity, alignment: .leading)
+    }
+
+    private func buttons(_ code: LoginCode) -> some View {
+        let layout = dynamicTypeSize.isAccessibilitySize
+            ? AnyLayout(VStackLayout(spacing: 12))
+            : AnyLayout(HStackLayout(spacing: 12))
+        return layout {
+            Button("Copy") {
+                UIPasteboard.general.string = code.value
+            }
+            .buttonStyle(FootplateButtonStyle(primary: false))
+            .accessibilityIdentifier("code-copy")
+            ShareLink(item: code.value) {
+                Text("Share")
+            }
+            .buttonStyle(FootplateButtonStyle(primary: false))
+            .accessibilityIdentifier("code-share")
+        }
     }
 }
 

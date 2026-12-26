@@ -116,6 +116,11 @@ protocol Followed: AnyObject {
     /// is reached sealed.
     func give(bead: String, ask: Int64, values: [String: String], weighed: Bool) async throws
 
+    /// The value a code card shows, read from the yard as the user the card
+    /// is to: the one place it comes from, and to be held in a screen's
+    /// memory and nowhere else.
+    func loginCode(bead: String, ask: Int64) async throws -> LoginCode
+
     /// Later: the ask is put aside.
     func later(bead: String, ask: Int64) async throws
 

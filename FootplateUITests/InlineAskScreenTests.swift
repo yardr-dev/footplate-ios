@@ -139,6 +139,36 @@ final class InlineAskScreenTests: XCTestCase {
         XCTAssertTrue(app.eventually(timeout: 10) { !app.navigationBars["Decision"].exists }, "the answered card leaves for the list")
     }
 
+    /// A code card shows its value with Copy and Share. Share opens the
+    /// system's sheet, and closing it leaves the value on the card, which is
+    /// not answered by it.
+    @MainActor
+    func testACodeCardsShareOpensTheSystemsSheetAndKeepsTheValue() {
+        let app = demoChat(asks: true)
+        let row = app.buttons["ask-row-yd-code1-14"]
+        bring(row, in: app)
+        row.tap()
+        opensTheCard(app, "ask 14")
+        let value = app.staticTexts["code-value"]
+        XCTAssertTrue(value.waitForExistence(timeout: 10))
+        XCTAssertEqual(value.label, "DEMO-K7QM")
+        keep("code-card")
+
+        app.buttons["code-share"].tap()
+        let sheet = app.otherElements["ActivityListView"]
+        XCTAssertTrue(sheet.waitForExistence(timeout: 10), "the system's share sheet")
+        keep("share-sheet")
+        // At this size the sheet is a popover with no button to close it: a
+        // tap outside it does.
+        app.otherElements["PopoverDismissRegion"].coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.3)).tap()
+        XCTAssertTrue(app.eventually(timeout: 10) { !sheet.exists }, "the sheet closed")
+        XCTAssertTrue(value.waitForExistence(timeout: 10))
+        XCTAssertEqual(value.label, "DEMO-K7QM", "closing the sheet leaves the value")
+        XCTAssertTrue(app.buttons["Pick"].exists, "sharing answered nothing")
+        keep("code-card-after-share")
+        app.buttons["code-copy"].tap()
+    }
+
     @MainActor
     func testEveryKindStandsAsARowWithNothingToAnswerInTheConversation() {
         let app = demoChat(asks: true)

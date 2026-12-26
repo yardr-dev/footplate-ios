@@ -656,6 +656,10 @@ extension Follower: Followed {
         try await client.giveSecret(bead: bead, ask: ask, values: values, actor: me(), weighed: weighed)
     }
 
+    func loginCode(bead: String, ask: Int64) async throws -> LoginCode {
+        try await client.loginCode(bead: bead, ask: ask, actor: me())
+    }
+
     func later(bead: String, ask: Int64) async throws {
         try await client.deferAsk(bead: bead, ask: ask, actor: me())
     }

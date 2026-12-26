@@ -32,6 +32,9 @@ import UIKit
 // A pairing card says, under its weight, the door its approval crosses;
 // once approved, the QR screen of its pairing stands in the card's place
 // until the person leaves.
+// A code card (a page link's address, or a harness's sign-in code) draws its
+// value under the context, with Copy and Share (`AskCodeView`), and is then
+// answered with its own option, `Done`.
 // A card that carries follow-on commands draws each whole, numbered in the
 // order they run, with what it does and what it weighs: under a run card's
 // command after `then, on approval:`, and on a question under the option
@@ -427,6 +430,11 @@ struct DecisionScreen: View {
                 openPicture: { model.openPicture($0) },
                 saveFile: { save($0) }
             )
+        }
+        // A code card's value, which `Done` below then answers as any option.
+        if let shownCode = state.shownCode {
+            AskCodeView(shown: shownCode)
+                .padding(.top, 4)
         }
         sheetButtons(state)
         let taken = state.taken

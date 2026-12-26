@@ -25,6 +25,8 @@ import XCTest
 // and Activity), its ask line, and the recommended option's why under its
 // row. The list's history is drawn folded and open, the mark stands where
 // nothing waits, and a yard not read yet draws its sentence and no mark.
+// A code card shows its value whole, with Copy and Share, up to the largest
+// text size.
 // Hand-run for the bead note; the gate runs it too, and it only
 // asserts that each
 // screen renders non-empty at phone size. PNGs land in
@@ -362,6 +364,117 @@ final class DecisionScreenshotTests: XCTestCase {
         try await renderSeveralScreens()
         try await renderAskFileScreens()
         try await renderDecidedScreens()
+        try await renderCodeScreens()
+    }
+
+    // A code card (footplate-ios-x0a3) in the dark and the light looks, with a
+    // harness's short sign-in code and with a page link's address of 85
+    // characters, and the address once more at the largest text size: every
+    // letter of the value is on the screen, and Copy and Share stand whole
+    // under it.
+    private func renderCodeScreens() async throws {
+        let scene = try XCTUnwrap(
+            UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }.first,
+            "no window scene to render in"
+        )
+        let fake = FakeYard()
+        let records = Records(secret: MemoryShelf(), plain: MemoryShelf(), origin: fake.origin)
+        records.keepSession(account: fake.email, session: fake.session())
+        records.keepYard(PairedYard(name: "", yard: "south", user: "jo", device: "phone", token: "yardr-dev-south-1"))
+        let home = FakeFollowed()
+        let mailroom = Mailroom()
+        mailroom.setFollowers(["": home])
+        let now = parseInstant("2026-10-08T11:30:00Z")!
+        let zone = TimeZone(secondsFromGMT: 0)!
+        let address = "https://p-12.south-jo-k7qm2xpd.yardr.site/Qm7xK2vR9tL4-Nf8sW1yB6_cH3jD5gA0pE2uZ4oT8iC"
+        XCTAssertEqual(address.count, 85)
+        home.beads = [
+            "yd-signin": Bead(id: "yd-signin", title: "Claude Code sign-in", stage: "decide", asks: [
+                BeadAsk(
+                    ask: 41, question: "Sign in to Claude Code and type the code this card shows",
+                    context: ["Open claude.ai/device on any machine and type the code there."],
+                    options: [AskOption(label: "Done", consequence: "the login goes on by itself once you have typed it")],
+                    state: "open", showsCode: true
+                ),
+            ]),
+            // With a description and a note, so that About and Activity stand
+            // under the value.
+            "yd-link": Bead(
+                id: "yd-link", title: "The link to the board page", body: "A link for the depot's board.", stage: "decide",
+                notes: [BeadNote(seq: 1, kind: "note", author: "yardmaster", text: "The page is ready.", at: "2026-10-08T09:30:00Z")],
+                asks: [
+                    BeadAsk(
+                        ask: 42, question: "Copy the link to page p-12", context: ["Anyone who has it can read the page until 15 Oct 2026."],
+                        options: [AskOption(label: "Done", consequence: "the yard forgets the address; the link stands until it ends")],
+                        state: "open", showsCode: true
+                    ),
+                ]
+            ),
+        ]
+        home.up(loaded())
+        let decision = DecisionModel(
+            mailroom: mailroom, records: records, nav: Nav(place: .decide),
+            conversation: ConversationModel(mailroom: mailroom, now: { now }, zone: { zone }),
+            unlock: FakeUnlock(), now: { now }, zone: { zone }
+        )
+        let dir = ProcessInfo.processInfo.environment["DECISION_SHOTS_DIR"]
+            .map { URL(fileURLWithPath: $0) }
+            ?? FileManager.default.temporaryDirectory.appendingPathComponent("decision-shots")
+        try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
+
+        func shot(
+            _ bead: String, _ ask: Int64, value: String, name: String, style: UIUserInterfaceStyle,
+            size: DynamicTypeSize = .large, height: CGFloat = 874
+        ) async throws {
+            home.codeAnswered = LoginCode(value: value)
+            decision.leave()
+            // The screen shown before says it left a moment after, and the card
+            // is opened once it has.
+            try await Task.sleep(for: .milliseconds(300))
+            let picture = try await renderScreenshot(
+                // The app's scene says it is in front; a hosting controller of a
+                // test has none, so it is said here.
+                DecisionScreen(model: decision, yard: "", bead: bead, ask: ask)
+                    .environment(\.scenePhase, .active)
+                    .environment(\.dynamicTypeSize, size),
+                scene: scene, size: CGSize(width: 402, height: height), style: style,
+                to: dir.appendingPathComponent("code-\(name).png")
+            ) { _ in
+                try await Task.sleep(for: .milliseconds(400))
+                decision.open(yard: "", bead: bead, ask: ask)
+                try await Task.sleep(for: .milliseconds(700))
+            }
+            XCTAssertEqual(decision.state.shownCode, .value(LoginCode(value: value)), name)
+            let read = try words(in: picture).split(whereSeparator: \.isWhitespace).joined()
+            // What stands between the line over the value and the Copy button.
+            guard let over = read.range(of: "now."), let under = read.range(of: "Copy", range: over.upperBound..<read.endIndex) else {
+                return XCTFail("\(name): no value and no Copy on the screen: \(read)")
+            }
+            let drawn = read[over.upperBound..<under.lowerBound]
+            // Vision misreads single glyphs of a mono face (a Cyrillic es for
+            // c, £ for f), so the value is held to its length and to all but a
+            // tenth of its characters: cut short, ellipsized or given a hyphen
+            // at a line's end, it fails. A short one is held to every letter.
+            XCTAssertEqual(drawn.count, value.count, "\(name): not the value whole: \(drawn)")
+            XCTAssertLessThanOrEqual(zip(drawn, value).filter { $0.0 != $0.1 }.count, value.count / 10, "\(name): \(drawn)")
+            XCTAssertTrue(read[under.lowerBound...].hasPrefix("CopyShare"), "\(name): no Share: \(read)")
+        }
+        for (style, look) in [(UIUserInterfaceStyle.dark, "dark"), (.light, "light")] {
+            try await shot("yd-signin", 41, value: "ABCD-1234", name: "short-\(look)", style: style)
+            try await shot("yd-link", 42, value: address, name: "link-\(look)", style: style)
+        }
+        try await shot("yd-link", 42, value: address, name: "link-largest", style: .light, size: .accessibility5, height: 2400)
+        decision.leave()
+
+        // While the app is not in front the value is not drawn, so the picture
+        // the system keeps for its app switcher holds none; the buttons stay.
+        let aside = try await renderScreenshot(
+            AskCodeView(shown: .value(LoginCode(value: "ABCD-1234"))).padding(20).environment(\.scenePhase, .inactive),
+            scene: scene, size: CGSize(width: 402, height: 874), style: .light, to: dir.appendingPathComponent("code-hidden.png")
+        )
+        let left = try words(in: aside)
+        XCTAssertFalse(left.contains("ABCD"), "the value is drawn for an app not in front: \(left)")
+        XCTAssertTrue(left.contains("Copy"), left)
     }
 
     // A card opened again shows what was typed on it, since that is what an

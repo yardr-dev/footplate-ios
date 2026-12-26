@@ -2327,6 +2327,20 @@ final class FakeFollowed: Followed {
     var endings = 0
     var endRefuse: ApiError? = nil
     var gives: [(String, Int64, [String: String], Bool)] = []
+    /// What a code card's value is read as, or what refuses it, and the reads
+    /// of it: each that was made, and how many were answered.
+    var codeAnswered = LoginCode(value: "")
+    var codeRefuse: ApiError? = nil
+    var codeReads: [(String, Int64)] = []
+    var codeReadsAnswered = 0
+    /// Holds the next read of the value until `releaseCode`, which answers it.
+    var holdNextCode = false
+    private var pendingCode: CheckedContinuation<LoginCode, Never>?
+
+    func releaseCode(_ code: LoginCode) {
+        pendingCode?.resume(returning: code)
+        pendingCode = nil
+    }
     var defers: [(String, Int64)] = []
     var declines: [(String, Int64, String)] = []
     /// The switch changes it was asked for: the key, on, and weighed.
@@ -2679,6 +2693,18 @@ final class FakeFollowed: Followed {
     func give(bead: String, ask: Int64, values: [String: String], weighed: Bool) async throws {
         if let answerRefuse { throw answerRefuse }
         gives.append((bead, ask, values, weighed))
+    }
+
+    func loginCode(bead: String, ask: Int64) async throws -> LoginCode {
+        codeReads.append((bead, ask))
+        if let codeRefuse { throw codeRefuse }
+        var code = codeAnswered
+        if holdNextCode {
+            holdNextCode = false
+            code = await withCheckedContinuation { pendingCode = $0 }
+        }
+        codeReadsAnswered += 1
+        return code
     }
 
     func later(bead: String, ask: Int64) async throws {

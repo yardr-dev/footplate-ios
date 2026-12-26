@@ -471,7 +471,15 @@ final class YardClientTests: XCTestCase {
             ("GiveSecret", #"{"bead":"yd-login","ask":34,"values":{"INPUT":"the-code"},"actor":"jo"}"#, {
                 try await laptop.giveSecret(bead: "yd-login", ask: 34, values: ["INPUT": "the-code"], actor: "jo")
             }),
-            ("DeferAsk", #"{"bead":"yd-links","ask":4,"actor":"jo"}"#, {
+            // A code card's value, which the yard holds in memory, read by
+            // bead and ask as the user the card is to: the call's return,
+            // white space around it left out.
+            ("LoginCode", #"{"bead":"yd-code","ask":41,"actor":"jo"}"#, {
+                self.fake.nextFor(yard: "laptop", path: "/user/call/LoginCode", .json(200, #"{"result": {"code": " ABCD-1234\n"}}"#))
+                let code = try await laptop.loginCode(bead: "yd-code", ask: 41, actor: "jo")
+                XCTAssertEqual(code, LoginCode(value: "ABCD-1234"))
+            }),
+            ("DeferAsk",#"{"bead":"yd-links","ask":4,"actor":"jo"}"#, {
                 try await laptop.deferAsk(bead: "yd-links", ask: 4, actor: "jo")
             }),
             ("DeclineAsk", #"{"bead":"yd-greet","ask":5,"words":"the greeting can wait","actor":"jo"}"#, {

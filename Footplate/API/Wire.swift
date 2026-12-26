@@ -203,6 +203,36 @@ extension Pairing: CustomStringConvertible, CustomDebugStringConvertible, Custom
     }
 }
 
+/// The value a code card shows, as `LoginCode` answers it (docs/api.md):
+/// a page link's address, or the code of a harness's device sign-in. The
+/// yard holds it in memory while the ask waits and reads it to a device of
+/// the operator, who copies or shares it from the card. Nothing prints it,
+/// as nothing prints a `Pairing`'s code.
+struct LoginCode: Equatable, Sendable {
+    /// The value as the yard holds it, but for white space around it.
+    var value: String
+}
+
+extension LoginCode {
+    /// The `code` of a `LoginCode` answer's `result`, or nil where it holds
+    /// none: no `code`, one that is no string, or white space alone.
+    init?(result: [String: Any]?) {
+        let code = (result?["code"] as? String)?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
+        guard !code.isEmpty else { return nil }
+        value = code
+    }
+}
+
+extension LoginCode: CustomStringConvertible, CustomDebugStringConvertible, CustomReflectable {
+    var description: String { "LoginCode(<code>)" }
+
+    var debugDescription: String { description }
+
+    var customMirror: Mirror {
+        Mirror(self, children: [:])
+    }
+}
+
 /// What an approval says of the follow-ons that went with it (`follows` of
 /// docs/api.md's `ApproveAsk`), there on a card that carried any: how many
 /// ran after the card's own command, the asks that still wait, each now a

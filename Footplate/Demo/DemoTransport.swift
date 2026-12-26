@@ -26,9 +26,11 @@ final class DemoTransport: HTTPTransport, @unchecked Sendable {
     private var served: [String] = []
     private let heartbeat: Duration
 
-    init(heartbeat: Duration = DemoTransport.heartbeat, now: @escaping @Sendable () -> Date = { Date() }) {
+    /// `demoAsks` is the extra cards of `DemoYard`, its own reading of the
+    /// launch environment where nil.
+    init(heartbeat: Duration = DemoTransport.heartbeat, now: @escaping @Sendable () -> Date = { Date() }, demoAsks: String? = nil) {
         self.heartbeat = heartbeat
-        yard = DemoYard(now: now)
+        yard = demoAsks.map { DemoYard(now: now, demoAsks: $0) } ?? DemoYard(now: now)
     }
 
     /// Every request this transport answered, as `POST /user/call/Mail`,
@@ -252,6 +254,14 @@ final class DemoTransport: HTTPTransport, @unchecked Sendable {
                 return refused("no_data", "That file could not be read.")
             }
             return result(withYard { $0.putBlob(bytes) })
+        case "LoginCode":
+            // As the yard holds it: an open code card's value, to the user
+            // the card is to. It is made up, and the same at every read.
+            let (bead, ask) = (args.text("bead"), args.number("ask"))
+            guard let asked = withYard({ $0.openAsk(bead: bead, ask: ask) }), asked.showsCode, args.text("actor") == asked.to else {
+                return refused("error", "The yard no longer holds what this card showed.")
+            }
+            return result(["code": "DEMO-K7QM"])
         case "SetSwitch":
             // As the yard takes it: the switches it has, and a weighty one on
             // only with `weighed`, refused before anything is written.

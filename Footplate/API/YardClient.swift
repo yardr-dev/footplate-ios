@@ -431,6 +431,21 @@ final class YardClient: Sendable {
         _ = try await call(method: "GiveSecret", args: args)
     }
 
+    /// Reads the value a code card shows (`LoginCode`), which the yard holds
+    /// in memory while the ask waits: a page link's address, or the code of
+    /// a harness's device sign-in. The operator's alone, to the user the
+    /// card is to (`actor`): anyone else is refused in the yard's words, as
+    /// is a card whose value it holds no more. An answer with no `code` is
+    /// not what docs/api.md says. The value is in no description or error
+    /// of ours.
+    func loginCode(bead: String, ask: Int64, actor: String) async throws -> LoginCode {
+        let reply = try await call(method: "LoginCode", args: ["bead": bead, "ask": ask, "actor": actor])
+        guard let code = LoginCode(result: reply.whole["result"] as? [String: Any]) else {
+            throw ApiError.protocol(what: "LoginCode: the answer holds no code")
+        }
+        return code
+    }
+
     /// Later: the ask leaves the queue and comes back as the yard
     /// says.
     func deferAsk(bead: String, ask: Int64, actor: String) async throws {

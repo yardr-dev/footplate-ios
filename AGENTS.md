@@ -152,6 +152,9 @@ Under `Footplate/`:
   runs it, and an approval or a pick says how many it drew as `shown`, which
   the yard holds it to; the count is taken from the rows drawn, at the press,
   and never read again after the unlock.
+  A code card (`shows_code`) shows a value: `DecisionModel` reads it with
+  `LoginCode` once a visit and holds it on the `AnswerCard` alone
+  (`ShownCode`; `LoginCode` prints no value), and `AskCodeView` draws it.
   `DecisionsModel` stands the asks that wait as the desktop's Decide column
   does (`decideOrder`): the beads newest first by their newest ask, each
   bead's asks in the order they were asked; `Board.open` keeps the yard's

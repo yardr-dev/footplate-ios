@@ -615,6 +615,118 @@ final class DecisionModelTests: XCTestCase {
         refused.leave()
     }
 
+    // A code card (`shows_code`) asks LoginCode once for each visit of it, by
+    // bead and ask as the card's user, and holds what it is answered; the
+    // reads that follow the queue ask nothing, leaving drops the value, and
+    // the same card opened again asks again. The yard's refusal stands in the
+    // value's place in its own words, and an answer that does not come says
+    // so. A card without shows_code asks nothing, and a read that finds the ask
+    // open no more drops the value.
+    func testACodeCardAsksForItsValueOnceAVisitAndDropsItAsItIsLeft() async throws {
+        let plain = await opened("yd-links", 3)
+        XCTAssertNil(plain.state.shownCode, "no code card, no value")
+        XCTAssertEqual(calls("LoginCode").count, 0)
+        plain.leave()
+
+        let served = LockedBox(Self.codeBead())
+        fake.setAlways(yard: "laptop", path: "/user/call/Bead") { .json(200, served.value) }
+        fake.nextFor(yard: "laptop", path: "/user/call/LoginCode", .json(200, #"{"result": {"code": "ABCD-1234"}}"#))
+        let card = await opened("yd-code", 41)
+        let first = ShownCode.value(LoginCode(value: "ABCD-1234"))
+        _ = await waitFor("the value", state: { card.state.shownCode }) { $0 == first }
+        XCTAssertEqual(calls("LoginCode").count, 1)
+        let asked = calls("LoginCode").first
+        XCTAssertEqual(asked?["bead"] as? String, "yd-code")
+        XCTAssertEqual((asked?["ask"] as? NSNumber)?.int64Value, 41)
+        XCTAssertEqual(asked?["actor"] as? String, "jo")
+        XCTAssertFalse(String(describing: card.state).contains("ABCD"), "the state printed the value")
+        XCTAssertFalse(String(reflecting: card.state).contains("ABCD"), "the state's debug text printed the value")
+
+        // The queue moves and the card is read again: the value stands, and
+        // nothing more is asked.
+        served.update { $0 = Self.codeBead(question: "Copy the link to page p-3 now") }
+        await noted(152, "yd-code", open: [Self.codeRow])
+        _ = await waitFor("the card read again", state: { card.state.question }) { $0.hasSuffix("now") }
+        XCTAssertEqual(card.state.shownCode, first)
+        XCTAssertEqual(calls("LoginCode").count, 1)
+
+        card.leave()
+        XCTAssertNil(card.state.shownCode, "leaving drops the value")
+        let gone = "The yard no longer holds what this card showed."
+        fake.nextFor(yard: "laptop", path: "/user/call/LoginCode", .refused(gone))
+        card.open(yard: "laptop", bead: "yd-code", ask: 41)
+        _ = await waitFor("the refusal", state: { card.state.shownCode }) { $0 == .line(gone) }
+        XCTAssertEqual(calls("LoginCode").count, 2)
+
+        card.leave()
+        fake.nextFor(yard: "laptop", path: "/user/call/LoginCode", .away())
+        card.open(yard: "laptop", bead: "yd-code", ask: 41)
+        let unanswered = ShownCode.line("The yard did not answer. Open this card again to ask again.")
+        _ = await waitFor("the lost answer", state: { card.state.shownCode }) { $0 == unanswered }
+        XCTAssertEqual(calls("LoginCode").count, 3)
+
+        // An ask put aside lets the value go; one that stands open again is
+        // asked for once more, as on the desktop.
+        card.leave()
+        fake.nextFor(yard: "laptop", path: "/user/call/LoginCode", .json(200, #"{"result": {"code": "WXYZ-9999"}}"#))
+        card.open(yard: "laptop", bead: "yd-code", ask: 41)
+        _ = await waitFor("the value again", state: { card.state.shownCode }) { $0 == .value(LoginCode(value: "WXYZ-9999")) }
+        served.update { $0 = Self.codeBead(state: "put aside") }
+        await noted(153, "yd-code", open: [])
+        _ = await waitFor("the value let go of", state: { card.state.shownCode }) { $0 == nil }
+        XCTAssertEqual(calls("LoginCode").count, 4)
+        fake.nextFor(yard: "laptop", path: "/user/call/LoginCode", .json(200, #"{"result": {"code": "BACK-0001"}}"#))
+        served.update { $0 = Self.codeBead() }
+        await noted(154, "yd-code", open: [Self.codeRow])
+        _ = await waitFor("the value once it is back", state: { card.state.shownCode }) { $0 == .value(LoginCode(value: "BACK-0001")) }
+        XCTAssertEqual(calls("LoginCode").count, 5)
+        card.leave()
+    }
+
+    // An answer for a visit that has ended is held by nothing, and a card
+    // opened before its yard is read asks once it is.
+    func testACodeCardsLateAnswerIsDroppedAndAYardNotReadIsAskedOnceItIs() async throws {
+        let home = FakeFollowed()
+        home.beads = ["yd-code": Bead(id: "yd-code", title: "Copy the link", stage: "decide", asks: [
+            BeadAsk(ask: 41, question: "Copy the link to page p-3", options: [AskOption(label: "Done")], state: "open", showsCode: true),
+        ])]
+        let room = Mailroom()
+        room.setFollowers(["": home])
+        let now = fixedNow
+        let card = DecisionModel(
+            mailroom: room, records: records, nav: nav, conversation: conversation, unlock: unlock,
+            notePictures: NotePictures(pictures: Pictures(directory: picturesDir)),
+            now: { now }, zone: { TimeZone(secondsFromGMT: 0)! }
+        )
+        nav.openDecision(yard: "", bead: "yd-code", ask: 41)
+        card.open(yard: "", bead: "yd-code", ask: 41)
+        _ = await waitFor("the read", state: { card.state }) { $0.read }
+        XCTAssertEqual(home.codeReads.count, 0, "a yard not read yet names no one to ask as")
+        home.holdNextCode = true
+        home.up(loaded())
+        _ = await waitFor("the value asked for", state: { home.codeReads.count }) { $0 == 1 }
+        XCTAssertEqual(card.state.shownCode, .asking)
+
+        card.leave()
+        XCTAssertNil(card.state.shownCode)
+        home.codeAnswered = LoginCode(value: "SECOND")
+        card.open(yard: "", bead: "yd-code", ask: 41)
+        let second = ShownCode.value(LoginCode(value: "SECOND"))
+        _ = await waitFor("the second visit's value", state: { card.state.shownCode }) { $0 == second }
+        home.releaseCode(LoginCode(value: "FIRST"))
+        _ = await waitFor("the first visit's answer", state: { home.codeReadsAnswered }) { $0 == 2 }
+        XCTAssertEqual(card.state.shownCode, second, "an earlier visit's answer changes nothing")
+
+        card.leave()
+        home.holdNextCode = true
+        card.open(yard: "", bead: "yd-code", ask: 41)
+        _ = await waitFor("the third read", state: { home.codeReads.count }) { $0 == 3 }
+        card.leave()
+        home.releaseCode(LoginCode(value: "THIRD"))
+        _ = await waitFor("the answer after leaving", state: { home.codeReadsAnswered }) { $0 == 3 }
+        XCTAssertNil(card.state.shownCode, "an answer after the card was left is held by nothing")
+    }
+
     // A run card that carries follow-on commands (yardr-tcvw): its own command
     // and then each of theirs, numbered in the order they run, with what each
     // does and weighs; the card's own weight holds every class of theirs.
@@ -2991,6 +3103,14 @@ final class DecisionModelTests: XCTestCase {
     private static func openAsks(open: [String]) -> String {
         #"{"result": {"open": [\#(open.joined(separator: ","))]}}"#
     }
+
+    /// A code card as the yard writes it (a page link's): an open ask with
+    /// `shows_code`, whose one option is `Done`, and its row in the queue.
+    private static func codeBead(state: String = "open", question: String = "Copy the link to page p-3") -> String {
+        #"{"result": {"id": "yd-code", "title": "Copy the link", "stage": "decide", "asks": [{"ask": 41, "to": "jo", "asker": "yard", "since": "2026-10-08T09:30:00Z", "question": "\#(question)", "context": ["Anyone who has it can read the page until 15 Oct 2026."], "options": [{"label": "Done", "consequence": "the yard forgets the address"}], "state": "\#(state)", "shows_code": true}]}}"#
+    }
+
+    private static let codeRow = #"{"bead": "yd-code", "bead_title": "Copy the link", "ask": 41, "question": "Copy the link to page p-3", "asker": "yard", "since": "2026-10-08T09:30:00Z", "shows_code": true}"#
 
     private static let map = #"{"bead": "yd-map", "bead_title": "Who wrote in", "ask": 7, "question": "Who is U024BE7LH on slack?", "asker": "yardmaster", "since": "2026-10-08T09:30:00Z", "identity": {"source": "slack", "sender": "U024BE7LH"}, "weight": [{"class": "as-user", "line": "writes who a sender is"}]}"#
     private static let tidy = #"{"bead": "yd-tidy", "bead_title": "Tidy the sidings", "ask": 9, "question": "Remove the merged worktrees now?", "asker": "yardmaster", "since": "2026-10-08T09:30:00Z", "run": {"command": "yardr depot tidy --merged"}}"#

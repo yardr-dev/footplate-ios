@@ -77,6 +77,13 @@ final class DemoTransportTests: XCTestCase {
         try await client.ackUserNotifications(name: "guest", through: 3)
         let inbox = try await client.userInbox(name: "guest", limit: 0)
         XCTAssertEqual(inbox.unread, 0)
+        // The demo's code card (`DEMO_ASKS`) has a made-up value, and no
+        // other card has one.
+        let cards = try self.client(DemoTransport(demoAsks: "1"))
+        let code = try await cards.loginCode(bead: "yd-code1", ask: 14, actor: "guest")
+        XCTAssertEqual(code, LoginCode(value: "DEMO-K7QM"))
+        let held = await raisedApiError { _ = try await cards.loginCode(bead: "yd-sec1", ask: 13, actor: "guest") }
+        XCTAssertEqual(held, .refused(code: "error", message: "The yard no longer holds what this card showed."))
     }
 
     func testTheDemoProviderCallsAndSignInCard() async throws {

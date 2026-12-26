@@ -47,6 +47,14 @@ private func refusalWords(_ error: ApiError) -> String { words(error) }
 // card, which says so in its done line, `Ran it, then 2 more; 1 wait: <why>`;
 // the ones that wait are cards of their own. Any other approval, and every
 // pick, leaves.
+// A code card (an open ask with `shows_code`) shows the value `LoginCode`
+// reads, asked once for each visit of the card (from `open` where the ask is
+// read already, else after the read that finds it open) and never by the reads
+// that follow the queue. It is held on the card (`AnswerCard`) alone, dropped
+// when the card is left and by a read that finds the ask open no more, and
+// printed by nothing (`LoginCode`). Where the yard refuses, its sentence stands
+// in the value's place, and where no answer came, `codeUnanswered`. `Done` is
+// the ask's own option, picked as any option is.
 // A `user device pair` card says the door its approval crosses under its
 // weight, sealed or plain, before the approval is sent; approving it
 // answers the pairing it opened, once, and the card gives way to its QR
@@ -198,6 +206,22 @@ struct TakenDefault: Equatable, Sendable {
     /// Change was tapped: the options are open with the standing pick chosen.
     var changing: Bool
 }
+
+/// What a code card draws where its value stands.
+enum ShownCode: Equatable, Sendable {
+    /// The yard is asked.
+    case asking
+    /// The value it holds, to read, copy or share.
+    case value(LoginCode)
+    /// The line in the value's place: the yard's refusal, or
+    /// `codeUnanswered` where it did not answer.
+    case line(String)
+}
+
+/// What a code card says in the value's place where the call for it got no
+/// answer the card can read. It is asked again when the card is opened again,
+/// and not before.
+let codeUnanswered = "The yard did not answer. Open this card again to ask again."
 
 extension BeadAsk {
     /// The ask is open. A yard says `open`; one that says no state is read as
@@ -428,6 +452,9 @@ struct DecisionState: Equatable, Sendable {
     /// The QR screen of an approved pairing, in place of the card while
     /// it stands.
     var pairing: PairingScreen? = nil
+    /// The value a code card shows, under its context, or what stands in its
+    /// place: nil on every other card, and once the ask is open no more.
+    var shownCode: ShownCode? = nil
     /// Over the question: the bead and the ask, who asks and how long ago,
     /// `yd-links · ask 3 · yardmaster · asked 2h` (`askLine`).
     var askLine: String = ""
@@ -686,6 +713,7 @@ final class DecisionModel {
             shownText: shownText,
             shownPicture: shownPicture,
             pairing: answers.pairingScreen(card),
+            shownCode: card.shownCode,
             ran: card.ran,
             typeBackGate: answers.typesBack,
             askFile: { self.askFile($0) },
@@ -728,8 +756,12 @@ final class DecisionModel {
         }
         card?.enter()
         boardChanged()
+        // A card opened again keeps its read, and a code card asks for its
+        // value from that; a first visit asks once its read is back.
         if card?.read == nil {
             startRead()
+        } else {
+            askForCode()
         }
     }
 
@@ -1141,8 +1173,14 @@ final class DecisionModel {
                 notePictures.fetch(bead.notes, from: followed)
                 fetchAskFiles(found, from: followed)
                 if card.error?.hasPrefix("The yard has no ask") == true { card.error = nil }
+                if found.isOpen, found.showsCode {
+                    askForCode()
+                } else {
+                    card.dropCode()
+                }
             } else {
                 card.error = "The yard has no ask \(target.ask) on \(target.bead)."
+                card.dropCode()
             }
         } catch let error as ApiError {
             guard showing(target, visit) else { return }
@@ -1150,6 +1188,30 @@ final class DecisionModel {
         } catch {
             guard showing(target, visit) else { return }
             card.error = refusalWords(ApiError.down(why: "an unexpected error"))
+        }
+    }
+
+    /// Asks the yard for the value of the code card on the screen, once for
+    /// each visit of it (`AnswerCard.takeCodeRead`): nothing on any other
+    /// card, or one whose ask is open no more, so the reads that follow the
+    /// yard's queue ask nothing. A yard not read yet names no user to ask
+    /// as: its first read moves the board, which reads the card again.
+    private func askForCode() {
+        guard let card, let ask = card.read, ask.isOpen, ask.showsCode,
+              let followed = mailroom.followed(card.ref.yard), followed.state.loaded != nil,
+              let read = card.takeCodeRead()
+        else { return }
+        let ref = card.ref
+        Task { @MainActor in
+            let said: ShownCode
+            do {
+                said = .value(try await followed.loginCode(bead: ref.bead, ask: ref.ask))
+            } catch ApiError.refused(_, let message) {
+                said = .line(message)
+            } catch {
+                said = .line(codeUnanswered)
+            }
+            card.codeSaid(said, to: read)
         }
     }
 
@@ -1252,6 +1314,7 @@ struct DecisionStateInput {
     var shownText: Int? = nil
     var shownPicture: String? = nil
     var pairing: PairingScreen? = nil
+    var shownCode: ShownCode? = nil
     var ran: String? = nil
     var typeBackGate: Bool = false
     var askFile: (BlobRef) -> AskFile
@@ -1332,6 +1395,7 @@ func buildDecisionState(_ input: DecisionStateInput) -> DecisionState {
         weighty: weight.map(weightLine),
         door: pairs && approvable && done == nil ? pairDoor(sealed: input.sealed) : nil,
         pairing: input.pairing,
+        shownCode: done == nil ? input.shownCode : nil,
         askLine: askLine(bead: bead, ask: askNumber, asker: ask.asker, since: ask.since, now: input.now),
         question: ask.question,
         defaultLine: takenByDefault || defaults.isEmpty ? nil : defaultLine(ask, now: input.now, zone: input.zone),

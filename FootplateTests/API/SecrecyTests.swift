@@ -128,6 +128,55 @@ final class SecrecyTests: XCTestCase {
         XCTAssertTrue(String(describing: pairing).contains("jo"), "the screen's own names stay")
     }
 
+    // A code card's value is the call's return alone: nothing of ours prints
+    // it, and no error of the call holds it, the answer that is not what
+    // docs/api.md says among them.
+    func testACodeCardsValueIsInNoDescriptionDebugTextDumpOrErrorOfTheCall() async throws {
+        let code = LoginCode(value: "https://p-7.example.net/K7QM-2XPD")
+        var said = [String(describing: code), String(reflecting: code), "\(code)", "\(Optional(code) as Any)"]
+        var dumped = ""
+        dump(code, to: &dumped)
+        said.append(dumped)
+        said.append(String(describing: ShownCode.value(code)))
+        said.append(String(reflecting: [ShownCode.value(code)]))
+        var dumpedShown = ""
+        dump(ShownCode.value(code), to: &dumpedShown)
+        said.append(dumpedShown)
+
+        let session = fake.session()
+        let yard = try fake.edge().yard(device: fake.token(yardName: "laptop"), session: session, name: "laptop")
+        fake.next("/user/call/LoginCode", .json(200, #"{"result": {"code": "K7QM-2XPD"}}"#))
+        let answered = try await yard.loginCode(bead: "yd-code", ask: 41, actor: "jo")
+        XCTAssertEqual(answered.value, "K7QM-2XPD")
+        said.append(String(describing: answered))
+        // Each answer that holds no code is the protocol's failure, the value
+        // beside it or not; a refusal is the yard's sentence alone.
+        let unread = [
+            #"{}"#,
+            #"{"result": {}}"#,
+            #"{"result": {"code": ""}}"#,
+            #"{"result": {"code": "  \n"}, "value": "K7QM-2XPD"}"#,
+            #"{"result": {"code": 7, "url": "K7QM-2XPD"}}"#,
+            "not json K7QM-2XPD",
+        ]
+        for body in unread {
+            fake.next("/user/call/LoginCode", .json(200, body))
+            let error = await raisedApiError { _ = try await yard.loginCode(bead: "yd-code", ask: 41, actor: "jo") }
+            XCTAssertEqual(error.caseName, "Protocol", body)
+            said.append(String(describing: error))
+            said.append(error.message)
+        }
+        fake.next("/user/call/LoginCode", .json(200, #"{"error": {"code": "error", "message": "no"}, "result": {"code": "K7QM-2XPD"}}"#))
+        let refused = await raisedApiError { _ = try await yard.loginCode(bead: "yd-code", ask: 41, actor: "jo") }
+        XCTAssertEqual(refused, .refused(code: "error", message: "no"))
+        said.append(String(describing: refused))
+
+        for text in said {
+            XCTAssertFalse(text.contains("K7QM"), "\(text) holds the value")
+            XCTAssertFalse(text.contains("2XPD"), "\(text) holds the value")
+        }
+    }
+
     func testTheAppsTransportKeepsNoCacheAndNoCookies() {
         let configuration = URLSessionTransport.configuration()
         XCTAssertNil(configuration.urlCache)

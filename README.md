@@ -221,6 +221,16 @@ under Later and Decline, which opens the coordinator's conversation with the
 bead's id first in its draft. A run card shows the command, its description
 and each file it carries, each opened whole.
 
+A code card is an ask with a value only you are to see: a page link's address,
+or the code of a harness's device sign-in. The card draws it under its context,
+after `Only you are shown this. Copy it now.`, whole and selectable, with Copy
+and Share, and is then answered with its own option, Done; sharing answers
+nothing. The phone asks the yard for the value each time the card is opened,
+keeps it nowhere else and drops it as you leave the card, and does not draw it
+while the app is not in front. `Asking the yard.` stands while it asks, the
+yard's own sentence where the yard refuses, and `The yard did not answer. Open
+this card again to ask again.` where no answer came.
+
 The Decide list shows what waits and nothing else. It stands the asks that wait
 newest first, the beads by their newest ask and each bead's own asks in the
 order they were asked, and where none waits, a mark over `Nothing waits for

@@ -465,9 +465,9 @@ struct DemoYard: Sendable {
             ("yd-sec1", "The callback token", ask(13, 40, "What is the callback token?") {
                 $0.secret = Secret(source: "crm", env: ["CRM_TOKEN"], line: "the token the yard calls back with")
             }),
-            ("yd-code1", "Pair a tablet", ask(14, 35, "Show the pairing code?") {
+            ("yd-code1", "Pair a tablet", ask(14, 35, "Type the pairing code on your tablet") {
                 $0.showsCode = true
-                $0.options = [AskOption(label: "Show it")]
+                $0.options = [AskOption(label: "Done", consequence: "the yard forgets the code")]
             }),
             ("yd-who1", "Who wrote in", ask(15, 30, "Who is T1 on talk?") {
                 $0.identity = Identity(source: "talk", sender: "T1")

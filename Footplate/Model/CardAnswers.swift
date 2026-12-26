@@ -64,6 +64,14 @@ final class AnswerCard {
     /// What an approval said of the card's follow-ons, standing in the card's
     /// done line until the card is left.
     fileprivate(set) var ran: String? = nil
+    /// What stands where a code card's value would, nil where this visit has
+    /// asked for none. The value is held here and nowhere else, as the
+    /// pairing is: `leave` drops it, and so does a read that finds the ask
+    /// open no more (`dropCode`).
+    private(set) var shownCode: ShownCode? = nil
+    /// The read of that value the card waits on: an answer to any other, as
+    /// to one of an earlier visit, changes nothing.
+    private var codeRead: UUID? = nil
 
     init(_ ref: CardRef) {
         self.ref = ref
@@ -78,19 +86,46 @@ final class AnswerCard {
     }
 
     /// The card is no longer on the screen: a prompt or a call still out
-    /// changes nothing on it, and the pairing it showed is dropped.
+    /// changes nothing on it, and the pairing and the value it showed are
+    /// dropped.
     func leave() {
         visit = UUID()
         active = false
         unlocking = nil
         ran = nil
         dropSitting()
+        dropCode()
     }
 
     func dropSitting() {
         expiry?.cancel()
         expiry = nil
         sitting = nil
+    }
+
+    /// Takes the one read of a code card's value this visit makes: nil where
+    /// it is taken already or the card is off the screen, else what the
+    /// answer must name (`codeSaid`), and the card says it asks.
+    func takeCodeRead() -> UUID? {
+        guard active, shownCode == nil else { return nil }
+        let read = UUID()
+        codeRead = read
+        shownCode = .asking
+        return read
+    }
+
+    /// What the yard said to the read `read`, dropped unless the card waits
+    /// on it still.
+    func codeSaid(_ said: ShownCode, to read: UUID) {
+        guard codeRead == read else { return }
+        codeRead = nil
+        shownCode = said
+    }
+
+    /// The value, or what stood in its place, is let go of.
+    func dropCode() {
+        codeRead = nil
+        shownCode = nil
     }
 }
 
