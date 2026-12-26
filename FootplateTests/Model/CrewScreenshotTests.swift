@@ -1003,6 +1003,62 @@ final class CrewScreenshotTests: XCTestCase {
         bubbled.leave()
     }
 
+    /// The thumbs under another's letter (footplate-ios-sdkk): none given, one
+    /// given, another's emoji under the person's own, and a picture alone,
+    /// which has thumbs and no Copy; then the same letters at the largest text
+    /// size, where the longer time of last year's letter leaves no room beside
+    /// the icons and goes to a line of its own.
+    func testTheThumbsAndReactionsUnderLettersRender() async throws {
+        let scene = try XCTUnwrap(
+            UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }.first,
+            "no window scene to render in"
+        )
+        let picture = try XCTUnwrap(UIGraphicsImageRenderer(size: CGSize(width: 120, height: 90)).image { context in
+            UIColor.systemTeal.setFill()
+            context.fill(CGRect(x: 0, y: 0, width: 120, height: 90))
+        }.pngData())
+        let letters = [
+            Letter(
+                seq: 12, at: "2025-10-06T09:00:00Z", from: "yardmaster", to: "jo", text: "The old shed came down.",
+                reactions: [Reaction(from: "jo", emoji: "👎"), Reaction(from: "yardmaster", emoji: "🎉")]
+            ),
+            Letter(seq: 13, at: "2026-10-08T09:30:00Z", from: "yardmaster", to: "jo", text: "The shed is painted. Shall I land it?"),
+            Letter(
+                seq: 14, at: "2026-10-08T09:31:00Z", from: "yardmaster", to: "jo", text: "The run is green.",
+                reactions: [Reaction(from: "jo", emoji: "👍")]
+            ),
+            Letter(
+                seq: 15, at: "2026-10-08T09:32:00Z", from: "yardmaster", to: "jo",
+                files: [BlobRef(hash: sha256Hex(picture), kind: "image/png", bytes: Int64(picture.count), name: "shed.png")]
+            ),
+            Letter(
+                seq: 16, at: "2026-10-08T09:33:00Z", from: "jo", to: "yardmaster", text: "Land it when it is green.",
+                reactions: [Reaction(from: "yardmaster", emoji: "👀")]
+            ),
+            Letter(
+                seq: 17, at: "2026-10-08T09:34:00Z", from: "yardmaster", to: "jo", text: "Landed.",
+                reactions: [Reaction(from: "jo", emoji: "❤️"), Reaction(from: "yardmaster", emoji: "🎉")]
+            ),
+        ]
+        let (conversation, line) = try await openConversation(letters, boardAsks: false, prepare: { $0.blobs[sha256Hex(picture)] = picture })
+        try await waitFor("the picture") { conversation.state.letters.contains { $0.images.first?.bytes != nil } }
+        let dir = try shotsDirectory()
+        for (name, text, size) in [
+            ("usual", DynamicTypeSize.large, CGSize(width: 402, height: 874)),
+            ("largest", .accessibility5, CGSize(width: 402, height: 1700)),
+        ] {
+            for (style, word) in [(UIUserInterfaceStyle.light, "light"), (.dark, "dark")] {
+                try await renderScreenshot(
+                    ConversationScreen(model: conversation, line: line, yard: "", with: "yardmaster")
+                        .environment(\.dynamicTypeSize, text),
+                    scene: scene, size: size, style: style, settle: .milliseconds(1500),
+                    to: dir.appendingPathComponent("conversation-thumbs-\(name)-\(word).png")
+                )
+            }
+        }
+        conversation.leave()
+    }
+
     /// The image's pixels, red, green, blue and alpha, and its size in them.
     private func pixels(of image: UIImage) throws -> ([UInt8], Int, Int) {
         let bitmap = try XCTUnwrap(image.cgImage, "nothing drawn")

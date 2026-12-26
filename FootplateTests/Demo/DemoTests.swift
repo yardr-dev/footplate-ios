@@ -309,6 +309,13 @@ final class DemoTests: XCTestCase {
         demo.conversation.draft("Land it today")
         await demo.conversation.send()
         try await until("the letter is in") { demo.conversation.state.letters.contains { $0.mine } }
+        // A thumb under the yardmaster's letter is given and taken back, each
+        // once the demo yard's own event has come.
+        let theirs = try XCTUnwrap(demo.conversation.state.letters.last { !$0.mine }).seq
+        await demo.conversation.react(seq: theirs, emoji: thumbUp)
+        try await until("the thumb is drawn") { demo.conversation.state.letters.first { $0.seq == theirs }?.ownReaction == thumbUp }
+        await demo.conversation.react(seq: theirs, emoji: thumbUp)
+        try await until("and taken back") { demo.conversation.state.letters.first { $0.seq == theirs }?.reactions.isEmpty == true }
         demo.conversation.leave()
         demo.decision.open(yard: "demo", bead: "yd-4k2m", ask: 3)
         try await until("the card is read") { demo.decision.state.read }
@@ -325,6 +332,7 @@ final class DemoTests: XCTestCase {
         // it asked of a yard, and nothing of the edge, a pairing or the relay.
         let asked = transport.requests
         XCTAssertTrue(asked.contains("POST /user/call/Mail"))
+        XCTAssertTrue(asked.contains("POST /user/call/React"))
         XCTAssertTrue(asked.contains("POST /user/call/AnswerAsk"))
         XCTAssertTrue(asked.contains("POST /user/call/Flows"))
         XCTAssertTrue(asked.contains("GET /user/events"))

@@ -176,6 +176,9 @@ final class DemoTransport: HTTPTransport, @unchecked Sendable {
             }
             withYard { $0.mail(to: args.text("to"), text: args.text("text"), files: files) }
             return done
+        case "React":
+            return withYard({ $0.react(seq: args.number("seq"), emoji: args.text("emoji")) })
+                ? done : refused("not-found", "The demo yard holds no letter \(args.number("seq")).")
         case "AckUserInbox":
             withYard { $0.ackInbox(through: args.number("through")) }
             return done

@@ -259,6 +259,14 @@ final class YardClient: Sendable {
         _ = try await call(method: "MailPeer", args: args)
     }
 
+    /// Puts `emoji` on the letter `seq`, or takes the person's reaction away
+    /// where it is empty: one party holds one, and a new one replaces the old.
+    /// Nothing answers, and the `reaction` event follows. A yard from before
+    /// the call refuses it as a method it does not have (`isNoSuchMethod`).
+    func react(seq: Int64, emoji: String, actor: String) async throws {
+        _ = try await call(method: "React", args: ["seq": seq, "emoji": emoji, "actor": actor])
+    }
+
     /// Marks the user's mail read through a seq.
     func ackUserInbox(name: String, through: Int64) async throws {
         _ = try await call(method: "AckUserInbox", args: ["name": name, "through": through])

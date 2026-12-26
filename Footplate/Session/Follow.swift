@@ -561,6 +561,10 @@ extension Follower: Followed {
         }
     }
 
+    func react(seq: Int64, emoji: String) async throws {
+        try await client.react(seq: seq, emoji: emoji, actor: me())
+    }
+
     func putBlob(_ bytes: Data) async throws -> BlobRef {
         try await client.putBlob(bytes)
     }

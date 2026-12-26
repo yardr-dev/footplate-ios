@@ -2463,6 +2463,28 @@ final class FakeFollowed: Followed {
         pendingMail = nil
     }
 
+    /// The reactions sent, by the letter's seq, and what refuses them.
+    var reacted: [(Int64, String)] = []
+    var reactRefuse: ApiError? = nil
+    /// Holds the next reaction until `releaseReact`, which answers it.
+    var holdNextReact = false
+    private var pendingReact: CheckedContinuation<Void, Never>?
+    var reactHeld: Bool { pendingReact != nil }
+
+    func react(seq: Int64, emoji: String) async throws {
+        reacted.append((seq, emoji))
+        if holdNextReact {
+            holdNextReact = false
+            await withCheckedContinuation { pendingReact = $0 }
+        }
+        if let reactRefuse { throw reactRefuse }
+    }
+
+    func releaseReact() {
+        pendingReact?.resume()
+        pendingReact = nil
+    }
+
     func putBlob(_ bytes: Data) async throws -> BlobRef {
         if let refuse { throw refuse }
         put.append(bytes)

@@ -11,6 +11,7 @@ import XCTest
 // the switch stays off), on the first tap in a place visited for the first
 // time too; Chat, the first tab, standing on the yardmaster's conversation
 // with the crew button's sheet listing the crew;
+// a thumb given to the yardmaster's newest letter and taken back;
 // the crew's mail, the composer's box (its arrow dim while the field is
 // empty, its plus's menu, three pictures picked at once from the library,
 // each with its own cross, enabling the arrow on their own, taken back
@@ -52,6 +53,20 @@ final class DemoScreenTests: XCTestCase {
         XCTAssertEqual(app.placeWord.label, "waiting on you")
         XCTAssertTrue(app.descendants(matching: .any)["conversation-field"].waitForExistence(timeout: 10))
         attach(app, "Demo chat")
+        // Two thumbs stand under each of the yardmaster's letters: a tap gives
+        // one, drawn filled and selected once the yard's event is back, and a
+        // second tap takes it back.
+        let goods = app.buttons.matching(identifier: "letter-good")
+        XCTAssertTrue(goods.firstMatch.waitForExistence(timeout: 10))
+        let good = goods.element(boundBy: goods.count - 1)
+        XCTAssertEqual(good.label, "Good")
+        XCTAssertFalse(good.isSelected)
+        XCTAssertTrue(app.buttons.matching(identifier: "letter-not-good").firstMatch.exists)
+        good.tap()
+        XCTAssertTrue(waitFor { good.isSelected })
+        attach(app, "Demo thumb given")
+        good.tap()
+        XCTAssertTrue(waitFor { !good.isSelected })
         // The crew button's sheet lists the crew; the yard's notices are
         // unread, so the button says there is unread mail in another
         // conversation.

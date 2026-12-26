@@ -101,6 +101,12 @@ final class FollowTests: XCTestCase {
         XCTAssertEqual(peer.path, "/user/call/MailPeer")
         XCTAssertEqual(peer.header("X-Edge-Yard"), "laptop")
         assertBody(peer, #"{"to":"clerk","peer":"north","text":"Is the ledger closed?","actor":"jo"}"#)
+        // So is a thumb under a letter.
+        try await laptop.react(seq: 13, emoji: "👍")
+        let react = fake.taken()
+        XCTAssertEqual(react.path, "/user/call/React")
+        XCTAssertEqual(react.header("X-Edge-Yard"), "laptop")
+        assertBody(react, #"{"seq":13,"emoji":"👍","actor":"jo"}"#)
         // A page's outside links are listed, made and ended as the user too.
         fake.next("/user/call/LinksOfPage", .json(200, #"{"result": []}"#))
         let links = try await laptop.linksOfPage("yd-report")

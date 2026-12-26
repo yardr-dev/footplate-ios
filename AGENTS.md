@@ -150,6 +150,13 @@ Under `Footplate/`:
   composer when its event brings it (`ConversationModel.sentLetters`; the
   yard answers a send with no seq), unless less motion is asked for; no other
   letter moves.
+  A thumb's tap (`ConversationModel.react`) sends `React`, with an empty emoji
+  to take the person's own back, and draws nothing before the `reaction` event.
+  `letterRow` says what stands under a letter. `mergedLetters` puts the board's
+  reaction changes on every letter shown, the pages' too, since the board holds
+  no letter of the person's own from before it was read. A yard that answers
+  `React` as no such method is remembered while the app runs, and its letters
+  show no thumbs.
   A card's `follows` are commands that run with it: `DecisionModel` draws
   each, numbered, below the card's command or under the option whose pick
   runs it, and an approval or a pick says how many it drew as `shown`, which
@@ -273,8 +280,9 @@ Under `Footplate/`:
   after the rows, in their scroll, elsewhere (a small phone, a large text
   size). The shared controls (`NoteFiles` among them: a note's
   pictures and files under its words; a letter's file rows, with their Save,
-  are `ConversationScreen`'s, and so is its foot, `LetterFoot` (its icons,
-  `CopyIcon` alone today, then the time), and its pictures, equal square tiles in a
+  are `ConversationScreen`'s, and so is its foot, `LetterFoot` (what `letterRow`
+  says: `CopyIcon` and, under another's letter, two thumbs, then the time and the
+  emoji), and its pictures, equal square tiles in a
   wrapping row (`FlowLayout`), the composer's picked pictures the same tiles
   smaller, each with its cross until a send carries it, `ComposerShown.tiles`;
   a tile draws a preview its own size, which `PicturePreview` makes by ImageIO

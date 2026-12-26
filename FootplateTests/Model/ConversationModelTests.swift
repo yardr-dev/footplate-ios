@@ -94,6 +94,51 @@ final class ConversationModelTests: XCTestCase {
     /// one hash. Their rows are keyed by place, in the order drawn: keyed by
     /// the hash they would share one id, which SwiftUI warns of, and may
     /// reuse one row's view for both.
+    /// The row under a letter (footplate-ios-sdkk): Copy where it has text,
+    /// the thumbs under another's letter in a conversation that takes
+    /// reactions, the person's chosen thumb said by the thumb alone, and then
+    /// the time with the emoji no thumb says.
+    func testTheRowUnderALetterHoldsItsThumbsAndTheEmojiNoThumbSays() {
+        func row(
+            _ text: String = "Done.", mine: Bool = false, by reactions: [(String, String)] = [],
+            time: String = "09:30", reactable: Bool = true
+        ) -> LetterRow {
+            letterRow(Shown(
+                seq: 1, mine: mine, text: text, time: time,
+                reactions: reactions.map { Reaction(from: $0.0, emoji: $0.1) },
+                ownReaction: reactions.first { $0.0 == "jo" }?.1
+            ), reactable: reactable)
+        }
+        let theirs = LetterRow(copy: "Done.", thumbs: true, after: "09:30")
+        let cases: [(String, LetterRow, LetterRow)] = [
+            ("another's letter", row(), theirs),
+            ("the person's own", row(mine: true), LetterRow(copy: "Done.", after: "09:30")),
+            // The yard's notices, and a yard from before `React`.
+            ("no reactions taken", row(reactable: false), LetterRow(copy: "Done.", after: "09:30")),
+            ("no words, another's", row(""), LetterRow(copy: nil, thumbs: true, after: "09:30")),
+            ("no words, the person's", row("", mine: true), LetterRow(copy: nil, after: "09:30")),
+            ("the person's thumb", row(by: [("jo", thumbUp)]), LetterRow(copy: "Done.", thumbs: true, chosen: thumbUp, after: "09:30")),
+            (
+                "the person's thumb beside another's emoji", row(by: [("yardmaster", "🎉"), ("jo", thumbDown)]),
+                LetterRow(copy: "Done.", thumbs: true, chosen: thumbDown, after: "09:30 🎉")
+            ),
+            (
+                "the same thumb from another stays said", row(by: [("yardmaster", thumbUp), ("jo", thumbUp)]),
+                LetterRow(copy: "Done.", thumbs: true, chosen: thumbUp, after: "09:30 👍")
+            ),
+            ("an emoji of the person's no thumb says", row(by: [("jo", "❤️")]), LetterRow(copy: "Done.", thumbs: true, after: "09:30 ❤️")),
+            (
+                "on the person's own letter, the other's alone", row(mine: true, by: [("yardmaster", thumbUp), ("jo", thumbDown)]),
+                LetterRow(copy: "Done.", after: "09:30 👍")
+            ),
+            ("where none are taken, the person's too", row(by: [("jo", thumbUp)], reactable: false), LetterRow(copy: "Done.", after: "09:30 👍")),
+            ("with no time", row(by: [("jo", thumbUp)], time: ""), LetterRow(copy: "Done.", thumbs: true, chosen: thumbUp)),
+        ]
+        for (name, shown, expected) in cases {
+            XCTAssertEqual(shown, expected, name)
+        }
+    }
+
     func testALetterCarryingOnePictureTwiceKeysItsRowsByPlace() {
         let first = ShownImage(hash: "aa", name: "photo 1.jpg", bytes: Data([1]))
         let again = ShownImage(hash: "aa", name: "photo 2.jpg", bytes: Data([1]))
@@ -346,6 +391,69 @@ final class ConversationModelTests: XCTestCase {
         XCTAssertNil(model.state.sheet, "the sheet never follows to another conversation")
     }
 
+    // MARK: - The thumbs (footplate-ios-sdkk)
+
+    /// A thumb's tap sends the yard's emoji and draws nothing until the
+    /// `reaction` event comes; a second tap sends an empty one. The person's
+    /// own letter, which no inbox holds, moves on another's event too.
+    func testAThumbSendsItsEmojiAndASecondTapTakesItBack() async throws {
+        let theirs = mail(1, "Landed.")
+        try await openConversation([theirs, mail(2, "Land it.", mine: true)], inbox: [theirs])
+        func reaction(_ seq: Int64, of letter: Int64, by actor: String, _ emoji: String) {
+            home.event(Event(seq: seq, kind: "reaction", actor: actor, data: ["seq": .int(letter), "emoji": .string(emoji)]))
+        }
+        await model.react(seq: 1, emoji: thumbUp)
+        XCTAssertEqual(model.state.letters.map(\.reactions), [[], []], "nothing is drawn before the event")
+        reaction(11, of: 1, by: "jo", thumbUp)
+        try await waitFor("the thumb") { [model] in model?.state.letters.first?.ownReaction == thumbUp }
+        await model.react(seq: 1, emoji: thumbUp)
+        reaction(12, of: 1, by: "jo", "")
+        try await waitFor("no thumb") { [model] in model?.state.letters.first?.reactions.isEmpty == true }
+        XCTAssertNil(model.state.letters.first?.ownReaction)
+        await model.react(seq: 1, emoji: thumbDown)
+        XCTAssertEqual(home.reacted.map(\.0), [1, 1, 1])
+        XCTAssertEqual(home.reacted.map(\.1), [thumbUp, "", thumbDown])
+        reaction(13, of: 2, by: "yardmaster", "🎉")
+        try await waitFor("the other's emoji") { [model] in
+            model?.state.letters.last?.reactions == [Reaction(from: "yardmaster", emoji: "🎉")]
+        }
+        XCTAssertNil(model.composing.error)
+    }
+
+    /// A refused thumb is said under the field of the conversation it was
+    /// tapped in, and of no other; a yard from before `React` loses its thumbs
+    /// without a word. The yard's notices have none.
+    func testARefusedThumbIsSaidInItsOwnConversationAndAnOldYardHasNone() async throws {
+        try await openConversation([mail(1, "Landed.")])
+        XCTAssertTrue(model.state.reactable)
+        home.reactRefuse = .refused(code: "error", message: "mail 1 takes no reactions")
+        await model.react(seq: 1, emoji: thumbUp)
+        XCTAssertEqual(model.composing.error, "The reaction did not go: mail 1 takes no reactions")
+        XCTAssertTrue(model.state.reactable)
+        // Another conversation opened while the call was out says nothing of it.
+        home.holdNextReact = true
+        let tapped = Task { await model.react(seq: 1, emoji: thumbUp) }
+        try await waitFor("the call") { [home] in home?.reactHeld == true }
+        model.open(yard: "", with: "signalman")
+        home.releaseReact()
+        await tapped.value
+        XCTAssertNil(model.composing.error)
+
+        model.open(yard: "", with: yardRow)
+        XCTAssertFalse(model.state.reactable, "the yard's notices take none")
+        let asked = home.reacted.count
+        await model.react(seq: 1, emoji: thumbUp)
+        XCTAssertEqual(home.reacted.count, asked)
+
+        model.open(yard: "", with: "yardmaster")
+        home.reactRefuse = .refused(code: "error", message: "no such method React")
+        await model.react(seq: 1, emoji: thumbUp)
+        XCTAssertNil(model.composing.error)
+        XCTAssertFalse(model.state.reactable)
+        await model.react(seq: 1, emoji: thumbUp)
+        XCTAssertEqual(home.reacted.count, asked + 1, "an old yard is asked once")
+    }
+
     // MARK: - The asks a letter names
 
     /// An open ask of the queue from the yardmaster, 7 minutes old at the
@@ -363,9 +471,9 @@ final class ConversationModelTests: XCTestCase {
     }
 
     /// Opens the conversation with the yardmaster over `letters` and a
-    /// board holding `open` and `decided`.
-    private func openConversation(_ letters: [Letter], open: [OpenAsk] = [], decided: [DecidedAsk] = []) async throws {
-        home.up(loaded(open: open, decided: decided))
+    /// board holding `open`, `decided` and the `inbox`'s letters.
+    private func openConversation(_ letters: [Letter], open: [OpenAsk] = [], decided: [DecidedAsk] = [], inbox: [Letter] = []) async throws {
+        home.up(loaded(open: open, decided: decided, inbox: inbox))
         home.pages["yardmaster|0"] = Page(letters: letters, more: false)
         try await waitFor("the board") { [mailroom] in mailroom?.boards[""] != nil }
         model.open(yard: "", with: "yardmaster")
@@ -1459,7 +1567,7 @@ final class ConversationModelTests: XCTestCase {
         }
     }
 
-    private func loaded(open: [OpenAsk] = [], decided: [DecidedAsk] = [], notices: [Footplate.Notification] = []) -> Loaded {
+    private func loaded(open: [OpenAsk] = [], decided: [DecidedAsk] = [], notices: [Footplate.Notification] = [], inbox: [Letter] = []) -> Loaded {
         Loaded(
             me: Me(user: "jo", saidBy: "phone", yard: "south"),
             head: 10,
@@ -1467,7 +1575,7 @@ final class ConversationModelTests: XCTestCase {
             user: User(name: "jo"),
             crew: [],
             users: [],
-            inbox: Inbox(),
+            inbox: Inbox(mail: inbox),
             notifications: Notifications(notifications: notices),
             asks: OpenQueue(open: open, decided: decided)
         )

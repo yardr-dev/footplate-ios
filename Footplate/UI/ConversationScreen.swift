@@ -242,7 +242,7 @@ struct ConversationScreen: View {
                                     // (footplate-ios-g0jx).
                                     switch row {
                                     case .letter(let letter):
-                                        letterBubble(letter, beads: state.knownBeads, saving: saving, opened: state.openedAsk)
+                                        letterBubble(letter, beads: state.knownBeads, saving: saving, opened: state.openedAsk, reactable: state.reactable)
                                             .modifier(GrowFromComposer(grows: sent.contains(letter.seq)))
                                     case .ask(let ask):
                                         AskRow(ask: ask, opened: ask.id == state.openedAsk, openAsk: openAsk)
@@ -470,18 +470,17 @@ struct ConversationScreen: View {
     /// words and no wider than the conversation less `bubbleRoom` at the left;
     /// any other (the crew's, the yard's notices) is drawn the width of the
     /// conversation on no surface. Its words are selected by the system's own
-    /// hold, and under it stands `LetterFoot`, the Copy of the whole letter
-    /// and the time. The cards of the asks it names stand under it and over
-    /// that foot, the width of the conversation whoever wrote it, for a box
-    /// inside the bubble would be a box in a box.
-    private func letterBubble(_ letter: Shown, beads: Set<String>, saving: Bool, opened: String?) -> some View {
+    /// hold, and under it stands `LetterFoot`, the Copy of the whole letter,
+    /// another's thumbs and the time. The cards of the asks it names stand
+    /// under it and over that foot, the width of the conversation whoever wrote
+    /// it, for a box inside the bubble would be a box in a box.
+    private func letterBubble(_ letter: Shown, beads: Set<String>, saving: Bool, opened: String?, reactable: Bool) -> some View {
         let bubble = RoundedRectangle(cornerRadius: 8)
         // The room is the bubble's and the foot's: a card takes it too.
         let room: CGFloat = letter.mine ? bubbleRoom : 0
-        let copy = copyableMessage(letter)
         return VStack(alignment: letter.mine ? .trailing : .leading, spacing: 0) {
             VStack(alignment: .leading, spacing: 4) {
-                if copy != nil {
+                if !letter.text.isEmpty {
                     // Equatable, so a letter whose words and beads are
                     // unchanged is not read into blocks again when
                     // another letter arrives or a row moves
@@ -513,8 +512,10 @@ struct ConversationScreen: View {
                 }
                 .padding(.top, cardRoom)
             }
-            LetterFoot(copy: copy, time: letter.time, mine: letter.mine)
-                .padding(.leading, room)
+            LetterFoot(row: letterRow(letter, reactable: reactable), mine: letter.mine) { emoji in
+                Task { await model.react(seq: letter.seq, emoji: emoji) }
+            }
+            .padding(.leading, room)
         }
         .frame(maxWidth: .infinity, alignment: letter.mine ? .trailing : .leading)
     }
@@ -574,39 +575,95 @@ struct ConversationScreen: View {
     }
 }
 
-/// What stands under a letter (footplate-ios-j9p8): its icons, then the time
-/// beside them. The one icon is the Copy of the whole letter; the thumbs
-/// (footplate-ios-sdkk) join it. The row is 40 points high and holds the room
-/// around it, so no more stands over it. A letter with no text has nothing to
-/// copy: the time alone, in the room it had. At the left of another's letter
-/// the row is pulled over the margin, so that the glyph and the words share an
-/// edge; at the person's right the time ends where the bubble's words do.
+/// What stands under a letter (footplate-ios-j9p8), as `letterRow` has it: its
+/// icons, the Copy of the whole letter where it has text and the thumbs under
+/// another's (footplate-ios-sdkk); then the time and the emoji beside them, or,
+/// where both do not fit, as at large text, on a line of their own. The row is
+/// 40 points high and holds the room around it, so no more stands over it. A
+/// letter with no icon has them alone, in the room the time had. At the left of
+/// another's letter the icons are pulled over the margin, so that the first
+/// glyph and the words share an edge; at the person's right the row ends where
+/// the bubble's words do.
 private struct LetterFoot: View {
-    var copy: String?
-    var time: String
+    var row: LetterRow
     /// The person's own, at the right.
     var mine: Bool
+    /// A thumb's tap, with what it gives.
+    var react: (String) -> Void
 
     var body: some View {
-        if let copy {
-            HStack(spacing: 0) {
-                CopyIcon(text: copy, label: "Copy message", underLetter: true)
-                    .accessibilityIdentifier("letter-copy")
-                if !time.isEmpty { timeText }
+        if row.copy != nil || row.thumbs {
+            ViewThatFits(in: .horizontal) {
+                HStack(spacing: 0) {
+                    icons
+                    after
+                }
+                VStack(alignment: mine ? .trailing : .leading, spacing: 0) {
+                    icons
+                    after
+                }
             }
-            .padding(.leading, mine ? 0 : -CopyIcon.underLetterInset)
             .padding(.trailing, mine ? 12 : 0)
-        } else if !time.isEmpty {
-            timeText
+        } else if !row.after.isEmpty {
+            after
                 .padding(.horizontal, mine ? 12 : 0)
                 .padding(.top, mine ? 2 : 6)
         }
     }
 
-    private var timeText: some View {
-        Text(time)
-            .themeType(.meta)
-            .foregroundStyle(ThemeColor.textSecondary.color)
+    private var icons: some View {
+        HStack(spacing: 0) {
+            if let copy = row.copy {
+                CopyIcon(text: copy, label: "Copy message", underLetter: true)
+                    .accessibilityIdentifier("letter-copy")
+            }
+            if row.thumbs {
+                ThumbIcon(symbol: "hand.thumbsup", label: "Good", chosen: row.chosen == thumbUp) { react(thumbUp) }
+                    .accessibilityIdentifier("letter-good")
+                ThumbIcon(symbol: "hand.thumbsdown", label: "Not good", chosen: row.chosen == thumbDown) { react(thumbDown) }
+                    .accessibilityIdentifier("letter-not-good")
+            }
+        }
+        .padding(.leading, mine ? 0 : -(row.copy == nil ? ThumbIcon.glyphInset : CopyIcon.underLetterInset))
+    }
+
+    @ViewBuilder private var after: some View {
+        if !row.after.isEmpty {
+            Text(row.after)
+                .themeType(.meta)
+                .foregroundStyle(ThemeColor.textSecondary.color)
+        }
+    }
+}
+
+/// A thumb under another's letter, drawn as the Copy beside it: a 14-point
+/// glyph in a button 48 wide and 40 high whose target reaches 44. The one the
+/// person gave is filled, in the words' colour, on a quiet ground of 28
+/// points, and says it is selected.
+private struct ThumbIcon: View {
+    /// How far the button reaches past its glyph on each side, for a row that
+    /// starts with a thumb.
+    static let glyphInset: CGFloat = 16.5
+
+    /// The SF symbol; its `.fill` draws the chosen one.
+    var symbol: String
+    var label: String
+    var chosen: Bool
+    var action: () -> Void
+
+    var body: some View {
+        Button(action: action) {
+            Image(systemName: chosen ? "\(symbol).fill" : symbol)
+                .font(.system(size: 14))
+                .foregroundStyle((chosen ? ThemeColor.textPrimary : ThemeColor.textSecondary).color)
+                .frame(width: 28, height: 28)
+                .background(chosen ? ThemeColor.surfaceHover.color : Color.clear, in: RoundedRectangle(cornerRadius: 8))
+                .frame(width: 48, height: 40)
+                .contentShape(Rectangle().size(width: 48, height: 44))
+        }
+        .buttonStyle(.plain)
+        .accessibilityLabel(label)
+        .accessibilityAddTraits(chosen ? .isSelected : [])
     }
 }
 

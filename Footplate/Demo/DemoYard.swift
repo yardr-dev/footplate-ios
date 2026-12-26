@@ -762,6 +762,18 @@ struct DemoYard: Sendable {
         letters.append(Letter(seq: event.seq, at: event.at, from: Self.user, to: to, text: text, files: carried))
     }
 
+    /// The user's reaction on a letter, taken away where `emoji` is empty: one
+    /// party holds one, and the event says what changed. False where the yard
+    /// holds no such letter.
+    mutating func react(seq: Int64, emoji: String) -> Bool {
+        guard let index = letters.firstIndex(where: { $0.seq == seq }) else { return false }
+        var reactions = letters[index].reactions.filter { $0.from != Self.user }
+        if !emoji.isEmpty { reactions.append(Reaction(from: Self.user, emoji: emoji)) }
+        letters[index].reactions = reactions
+        emit(kind: "reaction", data: ["seq": .int(seq), "emoji": .string(emoji)])
+        return true
+    }
+
     /// The user's mail is read through `through`.
     mutating func ackInbox(through: Int64) {
         guard through > cursor else { return }

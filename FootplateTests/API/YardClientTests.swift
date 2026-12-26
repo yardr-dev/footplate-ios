@@ -162,6 +162,13 @@ final class YardClientTests: XCTestCase {
                     files: [MailFile(hash: "497790947d4666760ce38f3c00e852c71fdb66cae849bae8e9ede352719e1581", name: "ledger.jpg")]
                 )
             }),
+            // A reaction on a letter, and the empty one that takes it away.
+            ("React", #"{"seq":13,"emoji":"👍","actor":"jo"}"#, {
+                try await laptop.react(seq: 13, emoji: "👍", actor: "jo")
+            }),
+            ("React", #"{"seq":13,"emoji":"","actor":"jo"}"#, {
+                try await laptop.react(seq: 13, emoji: "", actor: "jo")
+            }),
             ("AckUserInbox", #"{"name":"jo","through":51}"#, {
                 try await laptop.ackUserInbox(name: "jo", through: 51)
             }),

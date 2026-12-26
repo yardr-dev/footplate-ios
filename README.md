@@ -303,7 +303,17 @@ picks that stand. A yard that sends none of these fields is drawn as before.
 A letter's words are selected by the system's own hold, as a card's are. Under
 each letter stands a small copy icon, always shown, with the time beside it: it
 copies the whole letter as it was written, its marks and code fences with it. A
-letter with no words has its time alone.
+letter with no words has no copy icon.
+
+Under another's letter a thumb up and a thumb down stand after the copy icon. A
+tap gives the yard's 👍 or 👎, a second tap takes it back, and the one you gave
+is filled, on a quiet ground. The emoji others gave stand after the time, as
+does one of yours that no thumb shows; your own letters show the others' alone.
+Where the time and the emoji do not fit beside the icons, they go on to a line
+of their own. The phone draws a reaction when the yard's event comes back. The
+yard's notices have no thumbs, and a yard without the `React` call loses them at
+the first tap, with nothing said. Any other refusal is said under the field of
+the conversation the thumb was tapped in.
 
 A letter's pictures are drawn under its words and open full size on a tap. The
 phone draws each tile from a small preview, made in the background and kept in
@@ -328,8 +338,8 @@ It is a card with a chevron, and a tap anywhere on it opens the ask in Decide,
 where it is answered; back from there goes to the Decide list, and the
 conversation waits in Chat. The conversation answers nothing and reads no bead,
 ask text or picture for an ask: a card is drawn from the queue's own line. Under
-a letter it stands between the letter's words, or your own bubble, and the copy
-icon and time under them.
+a letter it stands between the letter's words, or your own bubble, and the
+icons and time under them.
 
 The card leads with the question's first line, over `Waiting on you · ask 3 ·
 asked 2h`, with `secret ask` for a secret, which shows no value, and `run ask`

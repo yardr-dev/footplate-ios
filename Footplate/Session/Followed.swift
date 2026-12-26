@@ -27,6 +27,10 @@ protocol Followed: AnyObject {
     /// event follows.
     func mail(to: String, text: String, files: [MailFile]) async throws
 
+    /// Puts `emoji` on the letter `seq`, or takes the user's reaction away
+    /// where it is empty; nothing answers, and its `reaction` event follows.
+    func react(seq: Int64, emoji: String) async throws
+
     /// Gives the yard a file, so a letter can carry it.
     func putBlob(_ bytes: Data) async throws -> BlobRef
 

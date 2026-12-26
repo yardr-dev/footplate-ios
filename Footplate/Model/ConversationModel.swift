@@ -36,6 +36,10 @@ struct Shown: Equatable, Sendable {
     /// The asks the letter is the first shown to name, in the order its words
     /// name them, each a row that opens its card.
     var asks: [AskPreview] = []
+    /// The emoji on the letter, one a party.
+    var reactions: [Reaction] = []
+    /// The person's own of them.
+    var ownReaction: String? = nil
 }
 
 /// The whole text the letter's Copy takes, or nil where the letter has
@@ -43,6 +47,44 @@ struct Shown: Equatable, Sendable {
 /// words entire, never one link of them.
 func copyableMessage(_ letter: Shown) -> String? {
     letter.text.isEmpty ? nil : letter.text
+}
+
+/// What the two thumbs under a letter give.
+let thumbUp = "👍"
+let thumbDown = "👎"
+
+/// What stands in the row under a letter.
+struct LetterRow: Equatable, Sendable {
+    /// What Copy takes; nil for a letter that has no Copy.
+    var copy: String?
+    /// A thumb up and a thumb down.
+    var thumbs: Bool = false
+    /// The thumb the person gave, drawn chosen: nil where they gave neither,
+    /// or no thumb is drawn.
+    var chosen: String? = nil
+    /// The time, then each emoji that no thumb says.
+    var after: String = ""
+}
+
+/// The row under `letter`, after footplate-android's `letterRow`: Copy where it
+/// has text, the thumbs under another party's letter in a conversation that
+/// takes reactions (`reactable`: not the yard's notices, not an old yard's),
+/// then the time and the emoji. The person's own chosen thumb is said by the
+/// thumb alone, and their own letter shows the other party's emoji alone.
+func letterRow(_ letter: Shown, reactable: Bool) -> LetterRow {
+    let thumbs = reactable && !letter.mine
+    let chosen = letter.ownReaction.flatMap { thumbs && ($0 == thumbUp || $0 == thumbDown) ? $0 : nil }
+    var emoji = letter.reactions.map(\.emoji)
+    // Once: the other party may have given the same one.
+    if let said = chosen ?? (letter.mine ? letter.ownReaction : nil), let at = emoji.firstIndex(of: said) {
+        emoji.remove(at: at)
+    }
+    return LetterRow(
+        copy: copyableMessage(letter),
+        thumbs: thumbs,
+        chosen: chosen,
+        after: ([letter.time].filter { !$0.isEmpty } + emoji).joined(separator: " ")
+    )
 }
 
 /// One image of a letter or of a bead's note: drawn under its text,
@@ -306,6 +348,9 @@ struct ConversationState: Equatable, Sendable {
     var knownBeads: Set<String> = []
     /// The notices are read, not answered: no field.
     var writable: Bool = true
+    /// Its letters take the person's thumbs: not the yard's notices, and not
+    /// a yard from before `React`.
+    var reactable: Bool = false
     var draft: String = ""
     var sending: Bool = false
     /// The pictures picked for the letter, in the order they were picked,
@@ -543,6 +588,10 @@ final class ConversationModel {
     /// the newest event applied when it was begun. The yard answers a send
     /// with no seq of its letter.
     private var awaitedSends: [(id: UUID, after: Int64, text: String, files: [MailFile])] = []
+    /// The yards that answered `React` as a method they do not have, whose
+    /// letters show no thumbs: held in memory alone, as footplate-android
+    /// holds them.
+    private var noReact: Set<String> = []
     /// The person's own letters that came back from a send made on the
     /// conversation as it stands, which come up from the composer.
     private(set) var sentLetters: Set<Int64> = []
@@ -734,7 +783,9 @@ final class ConversationModel {
                     case nil: return ShownImage(hash: file.hash, name: file.name)
                     }
                 },
-                asks: (placed.named[letter.seq] ?? []).map { askPreview(of: $0, now: now, zone: zone) }
+                asks: (placed.named[letter.seq] ?? []).map { askPreview(of: $0, now: now, zone: zone) },
+                reactions: letter.reactions,
+                ownReaction: board.flatMap { board in letter.reactions.first { $0.from == board.me }?.emoji }
             )
         }
         let fullImage: ShownImage? = fullHash.flatMap { hash in
@@ -753,6 +804,7 @@ final class ConversationModel {
             more: pageMore,
             reading: reading,
             knownBeads: knownBeads(board: board, yard: yard, looked: looked),
+            reactable: !noReact.contains(yard),
             full: fullImage,
             sheet: sheetShown
         )
@@ -1325,6 +1377,28 @@ final class ConversationModel {
         }
     }
 
+    /// A thumb's tap: puts `emoji` on the letter `seq`, or takes it back where
+    /// it is the person's own already. Nothing is drawn before the yard's
+    /// `reaction` event comes. A yard from before `React` loses its thumbs and
+    /// says nothing; any other refusal is said under the field of the
+    /// conversation the tap was made in, never of one opened since
+    /// (footplate-android-78jj).
+    func react(seq: Int64, emoji: String) async {
+        guard active, let yard = openedYard, let with = openedWith, with != yardRow,
+              !noReact.contains(yard), let followed = mailroom.followed(yard) else { return }
+        let board = mailroom.boards[yard]
+        let own = mergedLetters(board).first { $0.seq == seq }?.reactions.first { $0.from == board?.me }?.emoji
+        sendError = nil
+        do {
+            try await followed.react(seq: seq, emoji: own == emoji ? "" : emoji)
+        } catch let error as ApiError where error.isNoSuchMethod("React") {
+            noReact.insert(yard)
+        } catch {
+            guard openedYard == yard, openedWith == with else { return }
+            sendError = "The reaction did not go: \(words(error as? ApiError ?? .down(why: "an unexpected error")))"
+        }
+    }
+
     /// Asks for every shown image not yet answered, once each:
     /// the fetch answers the state, which asks for what is still
     /// missing, until nothing is.
@@ -1551,12 +1625,15 @@ final class ConversationModel {
         let newer = since.filter { !pageMore || $0.seq >= oldest }
         var bySeq: [Int64: Letter] = [:]
         for letter in pageLetters { bySeq[letter.seq] = letter }
-        for letter in newer {
+        for letter in newer { bySeq[letter.seq] = letter }
+        // The events' reactions over every letter, the pages' too: the board
+        // holds no letter of the person's own from before it was read, only
+        // the changes to it.
+        return bySeq.values.sorted { $0.seq < $1.seq }.map { letter in
             var copy = letter
             copy.reactions = board.reactionsFor(letter)
-            bySeq[letter.seq] = copy
+            return copy
         }
-        return bySeq.values.sorted { $0.seq < $1.seq }
     }
 
     /// Reads the page before `before` (0: the newest) into the pages,
