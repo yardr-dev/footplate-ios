@@ -57,10 +57,10 @@ import sys
 from pathlib import Path
 ''' + NOTE + r'''
 args = sys.argv[1:]
-if args[:1] == ["simctl"] and args[1] in ("bootstatus", "ui", "uninstall", "privacy"):
+if args[:1] == ["simctl"] and args[1] in ("shutdown", "bootstatus", "ui", "uninstall", "privacy"):
     note(" ".join(args))
-    # A fresh simulator has no app to uninstall.
-    sys.exit(149 if args[1] == "uninstall" and os.environ.get("TEST_FRESH") == "1" else 0)
+    # A fresh simulator is down already and has no app to uninstall.
+    sys.exit(149 if args[1] in ("shutdown", "uninstall") and os.environ.get("TEST_FRESH") == "1" else 0)
 if args[:3] == ["xcresulttool", "export", "attachments"]:
     out = Path(args[args.index("--output-path") + 1])
     manifest = []
@@ -255,6 +255,7 @@ class UITestScriptTests(unittest.TestCase):
         self.assertEqual(
             self.sim_calls(),
             [
+                f"simctl shutdown {GATE_SIM}",
                 f"simctl bootstatus {GATE_SIM} -b",
                 f"simctl ui {GATE_SIM} appearance dark",
                 f"simctl uninstall {GATE_SIM} dev.yardr.footplate",

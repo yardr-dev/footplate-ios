@@ -76,11 +76,14 @@ on_sim() {
 }
 # A cold simulator that xcodebuild boots for itself can refuse the app's launch
 # with Busy before any test runs (footplate-ios-ts3d). So under the lock, boot it
-# and wait until it is ready first; bootstatus returns at once for one that is.
+# and wait until it is ready first. Shut it down before that, on every run: once
+# its SpringBoard has crashed and started again, the app no longer turns until a
+# new boot, and bootstatus takes such a simulator for ready (footplate-ios-7bhz).
 # xcodebuild shuts down only a simulator it booted itself, so this one stays
-# booted after the run: leave it, the next run starts warm. run takes the names
-# and makes one -only-testing of each. The quoted script is the inner shell's
-# own: its $1 is the simulator, its $2 the app, its $@ the xcodebuild arguments.
+# booted after the run: leave it, the gate's next run starts warm. run takes the
+# names and makes one -only-testing of each. The quoted script is the inner
+# shell's own: its $1 is the simulator, its $2 the app, its $@ the xcodebuild
+# arguments.
 run() {
   for name; do
     set -- "$@" "-only-testing:FootplateUITests/$name"
@@ -90,6 +93,8 @@ run() {
     sim=$1
     app=$2
     shift 2
+    # This fails for a simulator that is down already, which is as good.
+    xcrun simctl shutdown "$sim" 2>/dev/null || true
     xcrun simctl bootstatus "$sim" -b
     # A by-hand walk can leave the simulator in light, and the next run
     # shoots whatever it finds (footplate-ios-ghsa): dark before the run, and

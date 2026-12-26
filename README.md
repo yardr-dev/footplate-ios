@@ -449,9 +449,11 @@ Media grid, and swipes through them full size.
 The shell trap stops the edge by its pid and removes its files when the
 shell exits, including after an interrupted test run.
 
-Every call uninstalls the build it is about to install and resets its
-privacy first, so it starts unpaired and unanswered: a class that needs a
-pairing runs in one call with `AAPairForHand`. A restarted
+Every call boots the simulator anew, since a crash of its SpringBoard under
+an earlier run can leave it unable to turn. It also uninstalls the build
+it is about to install and resets its privacy first, so it starts unpaired
+and unanswered: a class that needs a pairing runs in one call with
+`AAPairForHand`. A restarted
 stand-in, whose yard half mints a new channel keypair every run, is then
 no trouble, as no call keeps the last one's pairing. The run leaves the
 simulator in dark appearance, as the gate sets it.
