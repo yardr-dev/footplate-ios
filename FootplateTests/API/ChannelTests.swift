@@ -175,6 +175,27 @@ extension ChannelTests {
         XCTAssertNotNil(renewal[2].header("X-Edge-E2E-Call"))
     }
 
+    func testAPanesStreamOpensSealedAndMarked() async throws {
+        let whole = Data(repeating: 0x61, count: 30_000)
+        let client = try await sealedClient()
+        fake.stream(lines: [
+            #"{"at":0,"cols":400,"rows":120,"full":true,"frame":"\#(whole.base64EncodedString())"}"#, #"{"ended":"the pane closed"}"#,
+        ])
+        var lines: [ScreenLine] = []
+        for try await line in try await client.screen(session: "exec pid 1&2") { lines.append(line) }
+        XCTAssertEqual(lines, [ScreenLine(at: 0, frame: whole, full: true, cols: 400, rows: 120), ScreenLine(ended: "the pane closed")])
+        XCTAssertEqual(fake.sealedStreamPaths, ["/user/screen?session=exec%20pid%201%262"])
+        XCTAssertEqual(fake.allRequests.last?.header("X-Edge-E2E-Stream"), "long-lived")
+        XCTAssertTrue(fake.requests(carrying: "/user/screen").isEmpty, "the edge read what was asked for")
+        // Cut with no end of its own, it is a drop, and let go it is closed.
+        fake.stream(lines: [#"{"at":0}"#], hang: true)
+        let reading = Task { for try await _ in try await client.screen(session: "yardmaster") {} }
+        try await waitForOpenStreams(fake, 1)
+        reading.cancel()
+        _ = await reading.result
+        try await waitForOpenStreams(fake, 0)
+    }
+
     func testABlobIsFetchedSealed() async throws {
         let hash = "497790947d4666760ce38f3c00e852c71fdb66cae849bae8e9ede352719e1581"
         var bytes = Data([0x89, 0x50, 0x4E, 0x47])

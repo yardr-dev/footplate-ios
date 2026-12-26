@@ -14,6 +14,10 @@ struct Loaded: Equatable, Sendable {
     /// The queue as the load read it: the open asks, and the decided only
     /// where the yard answered the whole queue (`OpenQueue`).
     var asks: OpenQueue
+
+    /// The device is the yard's operator's: its user is the one the yard
+    /// names. A yard that names none has no operator's device.
+    var isOperators: Bool { !settings.operator.isEmpty && settings.operator == me.user }
 }
 
 /// How many read letters the inbox is read with, beside the unread.

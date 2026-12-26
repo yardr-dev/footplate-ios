@@ -871,6 +871,27 @@ struct FlowBead: Equatable, Sendable {
     var enteredStageAt: String = ""
 }
 
+/// One line of a session's screen stream (docs/api.md, "A session's pane,
+/// live"): a frame, the beat, which is `at` alone, or `ended`, alone too.
+struct ScreenLine: Equatable, Sendable {
+    /// Milliseconds since the stream's first line.
+    var at: Int64? = nil
+    /// The bytes for a terminal; nil on a line that draws nothing.
+    var frame: Data? = nil
+    /// The frame draws the whole screen, of `cols` by `rows`.
+    var full: Bool = false
+    var cols: Int = 0
+    var rows: Int = 0
+    /// Why the stream ended, in words for a person.
+    var ended: String? = nil
+}
+
+/// What a session shows now, as `SessionScreen` reads it: text with the
+/// terminal's ANSI styling.
+struct SessionScreen: Equatable, Sendable {
+    var screen: String = ""
+}
+
 /// One depot's line, whole, as `Line` answers it: its flows with
 /// their stages, who serves each stage, the stage files and the
 /// prompts (after Android's `Line`, field for field).
@@ -1054,6 +1075,32 @@ struct Event: Equatable, Sendable {
     /// A number of the event's data, 0 when it has none of that name.
     func number(_ field: String) -> Int64 {
         data[field]?.number ?? 0
+    }
+}
+
+extension ScreenLine: Decodable {
+    enum CodingKeys: String, CodingKey {
+        case at, frame, full, cols, rows, ended
+    }
+
+    init(from decoder: any Decoder) throws {
+        let box = try decoder.container(keyedBy: CodingKeys.self)
+        at = box.optional(.at, of: Int64.self)
+        // One that is no base64 is an error: with a frame lost, what stands
+        // is no longer the pane's.
+        frame = try box.decodeIfPresent(Data.self, forKey: .frame)
+        full = box.bool(.full)
+        cols = Int(box.int64(.cols))
+        rows = Int(box.int64(.rows))
+        ended = box.optional(.ended, of: String.self)
+    }
+}
+
+extension SessionScreen: Decodable {
+    enum CodingKeys: String, CodingKey { case screen }
+
+    init(from decoder: any Decoder) throws {
+        screen = try decoder.container(keyedBy: CodingKeys.self).string(.screen)
     }
 }
 

@@ -183,6 +183,7 @@ struct ConversationScreen: View {
     @State private var moving = false
     @Environment(\.scenePhase) private var scenePhase
     @Environment(\.pageLinks) private var pageLinks
+    @Environment(ScreenModel.self) private var screens: ScreenModel?
     @Environment(\.horizontalSizeClass) private var widthClass
     @Environment(\.verticalSizeClass) private var heightClass
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
@@ -412,6 +413,7 @@ struct ConversationScreen: View {
                 }
             }
             .presentationDetents([.medium, .large])
+            .screenCover(screens, overSheet: true)
         }
         // The file a Save fetched, offered to the system's Files dialog, which
         // asks where to put it and moves it there: no copy of it is staged, as

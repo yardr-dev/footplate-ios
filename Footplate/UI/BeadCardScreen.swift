@@ -20,6 +20,7 @@ struct BeadCardScreen: View {
     var openAsk: ((String, Int64) -> Void)? = nil
     @Environment(\.openURL) private var openURL
     @Environment(\.pageLinks) private var pageLinks
+    @Environment(ScreenModel.self) private var screens: ScreenModel?
     /// The Media grid is pushed over the card.
     @State private var showMedia = false
 
@@ -72,6 +73,16 @@ struct BeadCardScreen: View {
                 .accessibilityHidden(true)
         }
         now(card.bead)
+        if let session = card.session, let screens {
+            Button("Screen") {
+                // Only the card in a conversation's sheet hands its chips off.
+                screens.open(yard: route.yard, session: session, overSheet: openBead != nil)
+            }
+            .buttonStyle(FootplateButtonStyle(primary: false))
+            .accessibilityHint("Shows what the session that works the bead shows")
+            .accessibilityIdentifier("bead-screen")
+            .padding(.top, 12)
+        }
         ask(card)
         details(card.details, beads: card.knownBeads)
         if !card.webView.isEmpty {

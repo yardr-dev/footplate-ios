@@ -74,6 +74,8 @@ final class AppServices {
     let lineModel: LineModel
     /// The kept pages a web address in prose may open (footplate-ios-az6p).
     let pageLinks: PageLinks
+    /// The session's Screen open over the tabs, where one is.
+    let screens = ScreenModel()
     let notifier: Notifier
     /// The relay's registrations and the stores the wakes share
     /// with the extension: the checkpoints and the wake landings in
@@ -184,12 +186,15 @@ final class AppServices {
         )
         let wakeTargets = self.wakeTargets
         let delegate = NotifyDelegate(
-            onTap: { [weak records, weak nav] yard, target in
+            onTap: { [weak records, weak nav, screens] yard, target in
                 guard let records, let nav else { return }
+                // What was tapped would open under the Screen.
+                screens.close()
                 applyNotifyTap(yard: yard, target: target, records: records, nav: nav)
             },
-            onWakeTap: { [weak records, weak nav] wakeId, kind in
+            onWakeTap: { [weak records, weak nav, screens] wakeId, kind in
                 guard let records, let nav else { return }
+                screens.close()
                 let engine = wakeEngine(edge: edge, records: records, checkpoints: checkpoints, targets: wakeTargets, canSuppress: false)
                 await applyWakeTap(wakeId: wakeId, kind: kind, engine: engine, records: records, nav: nav)
             }
@@ -202,6 +207,7 @@ final class AppServices {
         self.inboxModel.followers = { [weak self] in (self?.followers ?? [:]).mapValues { $0 as any Followed } }
         self.lineModel.followers = { [weak self] in (self?.followers ?? [:]).mapValues { $0 as any Followed } }
         self.pageLinks.followers = { [weak self] in (self?.followers ?? [:]).mapValues { $0 as any Followed } }
+        screens.followers = { [weak self] in (self?.followers ?? [:]).mapValues { $0 as any Followed } }
         recordsObserver = records.observe { [weak self] kept in
             guard let self else { return }
             self.beginMigrationIfNeeded(session: kept.account?.session)
@@ -299,6 +305,7 @@ final class AppServices {
     /// opens the yard list, as it stands.
     func openWake(_ url: URL) {
         let engine = wakeEngine(edge: edge, records: records, checkpoints: checkpoints, targets: wakeTargets, canSuppress: false)
+        screens.close()
         Task {
             await applyWakeLink(url, engine: engine, records: records, nav: nav)
         }
@@ -307,14 +314,17 @@ final class AppServices {
     func setForeground(_ foreground: Bool) {
         self.foreground = foreground
         yards?.foreground = foreground
+        if foreground { screens.cameToFront() }
         demo?.setForeground(foreground)
     }
 
-    /// The app is in the back: nothing is followed, so no count of a member
-    /// working is carried over it.
+    /// The app is in the back: nothing is followed, a session's Screen no more
+    /// than a yard, so no count of a member working is carried over it.
     func wentToBack() {
         mailroom.forgetWork()
+        screens.wentToBack()
         demo?.mailroom.forgetWork()
+        demo?.screens.wentToBack()
     }
 
     /// What the screen shows, as far as a notification cares: what
@@ -408,7 +418,8 @@ private struct FootplateScene: View {
                     pair: services.pairModel,
                     signIn: services.signInModel,
                     notifier: services.notifier,
-                    links: services.pageLinks
+                    links: services.pageLinks,
+                    screens: services.screens
                 )
             }
         }

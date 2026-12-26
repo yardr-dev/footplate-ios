@@ -3,8 +3,8 @@ import Foundation
 // The demo yard's transport (Try a demo): an `HTTPTransport` compiled into
 // the app, so the app's own client, follower and screens read a yard that
 // is a `DemoYard` in memory. It answers what a paired device asks of a
-// yard (`/user/me`, `/user/call/<Method>`, `/user/events`, `/user/blobs/`)
-// in the shapes docs/api.md has, and nothing else: it opens no socket and
+// yard (`/user/me`, `/user/call/<Method>`, `/user/events`, `/user/screen`,
+// `/user/blobs/`) in the shapes docs/api.md has, and nothing else: it opens no socket and
 // holds no `URLSession`, so no request leaves the phone. A write changes
 // the yard and leaves its event on every open stream, as a real yard's
 // stream tells every device of it.
@@ -50,12 +50,21 @@ final class DemoTransport: HTTPTransport, @unchecked Sendable {
     }
 
     func bytes(for request: URLRequest) async throws -> (AsyncThrowingStream<UInt8, Error>, HTTPHead) {
+        let query = request.url.flatMap { URLComponents(url: $0, resolvingAgainstBaseURL: false) }?.queryItems
+        if request.url?.path == "/user/screen" {
+            note("\(request.httpMethod ?? "GET") /user/screen")
+            let session = query?.first { $0.name == "session" }?.value ?? ""
+            guard withYard({ $0.runs(session) }) else {
+                let refused = Reply(status: 409, headers: ["Content-Type": "text/plain"], body: Data("\(noSession(session))\n".utf8))
+                return (finite(refused.body), refused.head)
+            }
+            return (screen(), HTTPHead(status: 200, headers: ["Content-Type": "application/x-ndjson"]))
+        }
         guard request.url?.path == "/user/events" else {
             let reply = serve(request)
             return (finite(reply.body), reply.head)
         }
         note("\(request.httpMethod ?? "GET") /user/events")
-        let query = request.url.flatMap { URLComponents(url: $0, resolvingAgainstBaseURL: false) }?.queryItems
         let after = query?.first { $0.name == "after" }?.value.flatMap { Int64($0) } ?? 0
         let stream = AsyncThrowingStream<UInt8, Error> { continuation in
             let id = UUID()
@@ -83,6 +92,29 @@ final class DemoTransport: HTTPTransport, @unchecked Sendable {
             }
         }
         return (stream, HTTPHead(status: 200, headers: ["Content-Type": "application/x-ndjson"]))
+    }
+
+    /// A session's screen stream: the recorded screen whole, and then the
+    /// beat, until its reader lets go of it.
+    private func screen() -> AsyncThrowingStream<UInt8, Error> {
+        AsyncThrowingStream { continuation in
+            func tell(_ line: String) {
+                for byte in (line + "\n").utf8 { continuation.yield(byte) }
+            }
+            tell(#"{"at":0,"cols":400,"rows":120,"full":true,"frame":"\#(DemoScreen.frame.base64EncodedString())"}"#)
+            let beat = Task {
+                for beats in 1... {
+                    try? await Task.sleep(for: .seconds(5))
+                    if Task.isCancelled { return }
+                    tell(#"{"at":\#(beats * 5000)}"#)
+                }
+            }
+            continuation.onTermination = { _ in beat.cancel() }
+        }
+    }
+
+    private func noSession(_ name: String) -> String {
+        "No session runs as \(name)."
     }
 
     // MARK: - The routes
@@ -154,6 +186,10 @@ final class DemoTransport: HTTPTransport, @unchecked Sendable {
             return result(withYard { $0.asks })
         case "UserOpenAsks":
             return result(withYard { OpenAsksAnswer(open: $0.asks.open) })
+        case "SessionScreen":
+            let session = args.text("session")
+            return withYard { $0.runs(session) }
+                ? result(["screen": DemoScreen.text]) : refused("error", noSession(session))
         case "Pages":
             return result(withYard { $0.pages })
         case "AddNote":

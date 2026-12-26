@@ -629,6 +629,14 @@ extension Follower: Followed {
         try await client.providerStep(kind: kind, step: step, actor: me())
     }
 
+    func screen(session: String) async throws -> AsyncThrowingStream<ScreenLine, Error> {
+        try await client.screen(session: session)
+    }
+
+    func sessionScreen(session: String) async throws -> SessionScreen {
+        try await client.sessionScreen(session: session)
+    }
+
     func answer(bead: String, ask: Int64, option: Int64, words: String, weighed: Bool, shown: Int, picks: [Int64]) async throws {
         try await client.answerAsk(bead: bead, ask: ask, option: option, words: words, actor: me(), weighed: weighed, shown: shown, picks: picks)
     }

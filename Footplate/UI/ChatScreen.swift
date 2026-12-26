@@ -5,7 +5,8 @@ import SwiftUI
 // correspondent or, on a first visit, its coordinator (`InboxState.chat`).
 // Its header has the burger, the crew member's name with their state word
 // beside it, the yard under them and, at the end, the crew button, which opens
-// the crew list from the right (`CrewScreen`). A conversation opened from a
+// the crew list from the right (`CrewScreen`); before it, for the yard's
+// operator, stands the one that opens a crew member's Screen. A conversation opened from a
 // notification, a decision's ask preview or a bead card's Ask is Chat on it
 // (`Nav.openConversation`), with no back arrow: the way back is another tab.
 // While the yard is not read and none was opened, the place says so, as the
@@ -15,6 +16,7 @@ struct ChatScreen: View {
     @Bindable var nav: Nav
     @Bindable var conversation: ConversationModel
     @Bindable var line: LineModel
+    @Environment(ScreenModel.self) private var screens: ScreenModel?
 
     var body: some View {
         let state = inbox.state
@@ -25,6 +27,9 @@ struct ChatScreen: View {
                     inbox: inbox, nav: nav, title: state.chat?.route.with ?? "Chat",
                     word: state.chat?.state, waiting: state.chat?.waiting ?? false
                 ) {
+                    if let chat = state.chat, chat.screen, let screens {
+                        ScreenButton { screens.open(yard: chat.route.yard, session: chat.route.with, crew: true) }
+                    }
                     CrewButton(unread: state.otherUnread) { nav.showCrew() }
                 }
                 // The conversation's ground, as the other places have theirs.

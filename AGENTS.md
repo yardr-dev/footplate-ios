@@ -41,7 +41,9 @@ Under `Footplate/`:
   a card in its `follows`; `Settings` reads the yard's three switches,
   `shell_cards`, `general_cards` and `auto_upgrade`, each empty where the yard
   tells none, and `SwitchChange` is what `SetSwitch` answers, which
-  `YardClient.setSwitch` sends with `weighed` only for on) and the refusal
+  `YardClient.setSwitch` sends with `weighed` only for on; `ScreenLine` is a
+  line of a session's screen stream, `YardClient.screen`, which `openLines`
+  opens plain or sealed as it does the events stream) and the refusal
   reading, over a transport seam that `URLSession` implements;
   `FootplateTests/FakeYard/` implements the same seam in the tests, and
   `Demo/` serves a made-up yard on it. `Channel.swift` and the bound
@@ -194,6 +196,16 @@ Under `Footplate/`:
   sheet, for the words of its comments and information. Any other address, and
   a miss, a failed yard or a wait that ran out, goes to Safari as before, the
   sheet staying up, as do a page's own links inside `PageWebView`.
+  A session's Screen, the operator's alone (`Board.opensScreen` for a crew
+  member's conversation, `BeadCard.session` for a bead's), is `ScreenModel`: one
+  task that follows the pane's stream, or reads the pane every 2 seconds where
+  the stream is not answered 200, with the head's words in `ScreenStanding`;
+  `AppServices.wentToBack` ends it and `setForeground` starts it again. What it
+  shows is a `PaneScreen`, rows of styled cells: `Pane` has the cells, the
+  escape reader and the read of a `SessionScreen` answer (`paneSnapshot`), and
+  `PaneGrid` the screen as the stream's frames change it, after footplate's
+  `ansi.rs` and `grid.rs` and held to the same recordings
+  (`FootplateTests/Panes/`).
   `ConversationModel` also holds the composer's dictation: the microphone's
   gate, a recording's state machine and the words it writes into the draft,
   over the `Speech/` seam.
@@ -245,6 +257,11 @@ Under `Footplate/`:
   tapped HTTP(S) link opens in the browser),
   `BoardFit` (a page the yard names a board: it opens zoomed out to its width,
   and pans and zooms natively),
+  `SessionScreenView` (a session's Screen, dark in both looks, hung by
+  `screenCover` on the tabs and on a conversation's bead sheet, never on the
+  button that opens it, which goes when the session ends) and in it `PaneView`,
+  a scroll view that draws only the cells in sight, each character at its own
+  column,
   `DeckBar` (a page the yard names a deck, `BlobRef.pageKind`: the bar under
   it, Present over it, in landscape by `PushAppDelegate`'s one flag, and Save
   as PDF through the web view's print formatter; `Deck` scrolls that web view a
@@ -299,6 +316,7 @@ Under `Footplate/`:
   thirty its letters name and a hundred decided ones they do not, for
   `ConversationPerfTests`), `DemoTransport` the `HTTPTransport` that
   serves it in memory (no `URLSession`, no request leaves the phone),
+  `DemoScreen` the recorded screen its running sessions show,
   and `Demo` the app's models over it, on records in memory, with no
   registrar, so leaving it leaves no token, saved yard or push
   registration; `FootplateTests/Demo/` drives them.

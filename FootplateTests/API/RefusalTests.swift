@@ -59,6 +59,16 @@ final class RefusalTests: XCTestCase {
             row("the yard's 503 on the stream, Retry-After unreadable", 503, body: "x", retryAfter: "Wed, 21 Oct 2026 07:28:00 GMT", stream: true) {
                 $0 == .busy(retryAfter: .seconds(5))
             },
+            row("the yard's 409 on a stream", 409, body: "no pane to watch\n", stream: true) {
+                $0 == .refused(code: "stream", message: "no pane to watch")
+            },
+            row("the yard's 403 on a stream", 403, body: "the operator's alone\n", stream: true) {
+                $0 == .refused(code: "stream", message: "the operator's alone")
+            },
+            row("the edge's 403 on a stream", 403, body: #"{"error": "edge: the yard is building"}"#, stream: true) {
+                $0 == .notReady(why: "the yard is building")
+            },
+            row("a 409 on a call", 409, body: "x\n") { $0 == .down(why: "status 409") },
             row("401 without the edge's word", 401, body: "Unauthorized\n") { $0 == .notLetIn },
             // An error string without `edge: ` is no edge's: the
             // status reads.

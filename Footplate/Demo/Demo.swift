@@ -30,6 +30,7 @@ final class Demo {
     /// opens it; the demo's pages carry no host, so none does but where a test
     /// gave one (`DEMO_PAGE_HOST`).
     let links: PageLinks
+    let screens = ScreenModel()
     // The tabs take these for the covers that pair another yard and sign
     // in, which a demo never shows: leaving it is what pairs a real yard.
     let pair: PairModel
@@ -111,16 +112,19 @@ final class Demo {
         inbox.providersModel.setFollowers { followed }
         line.followers = { followed }
         links.followers = { followed }
+        screens.followers = { followed }
         Task { await notifier.refresh() }
     }
 
     func setForeground(_ foreground: Bool) {
         yards.foreground = foreground
+        if foreground { screens.cameToFront() }
     }
 
     /// Leaves the demo: the follower stops, the boards go, and the
     /// pictures sent in it are taken away.
     func close() {
+        screens.close()
         yards.close()
         mailroom.setFollowers([:])
         try? FileManager.default.removeItem(at: folder)

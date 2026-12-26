@@ -86,6 +86,16 @@ extension ApiError: LocalizedError {
 }
 
 extension ApiError {
+    /// Whether the yard was not reached: what is asked again in a while may be
+    /// answered. An answer of the yard's own, a device or a session that is
+    /// let in no more and what cannot be read come back the same.
+    var notReached: Bool {
+        switch self {
+        case .away, .edgeDown, .slow, .down, .notReady: return true
+        case .busy, .notSignedIn, .notLetIn, .noDevice, .nameKept, .refused, .protocol: return false
+        }
+    }
+
     /// Whether this is a yard saying it has no call `method`: yardr's
     /// `noSuchMethod` (internal/rpc/server.go) answers an older yard asked
     /// for a newer call with code `error` and the message `no such method
@@ -179,8 +189,9 @@ func retryAfterDuration(_ header: String?) -> Duration {
 /// beginning `edge: ` the edge's; the status alone last. Nil for an answer
 /// that is no refusal (a 2xx with no `error`). A yard's `replacing` comes
 /// back as `.refused` with that code, for the caller to make again.
-/// `stream` is whether it answered `/user/events`, where a 503 of neither
-/// shape is the yard's own limit of streams.
+/// `stream` is whether it answered a stream (`/user/events`, `/user/screen`),
+/// where a 503 of neither shape is the yard's own limit of streams, and a 403
+/// or a 409 its refusal in words.
 func refusal(status: Int, edgeRefusal: String?, retryAfterHeader: String?, body: String, stream: Bool = false) -> ApiError? {
     switch edgeRefusal?.trimmingCharacters(in: .whitespacesAndNewlines).lowercased() {
     case "session": return .notSignedIn
@@ -210,6 +221,11 @@ func refusal(status: Int, edgeRefusal: String?, retryAfterHeader: String?, body:
     // Retry-After. A Retry-After alone does not identify a call's 503.
     if status == 503 && stream {
         return .busy(retryAfter: retryAfterDuration(retryAfterHeader))
+    }
+    // The yard's no to a stream is a line of plain text too: a pane it does
+    // not show (409), or a request it will not take so (403).
+    if stream, status == 403 || status == 409 {
+        return .refused(code: "stream", message: body.trimmingCharacters(in: .whitespacesAndNewlines))
     }
     return .down(why: "status \(status)")
 }

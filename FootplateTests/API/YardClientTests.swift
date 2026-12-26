@@ -1169,6 +1169,63 @@ final class YardClientTests: XCTestCase {
         XCTAssertTrue(why.contains("said nothing"), why)
     }
 
+    /// A pane's stream: its session named in the query, a first line of 70,000
+    /// characters read whole, the beat and the end beside the frames.
+    func testAPanesStreamGivesItsLines() async throws {
+        let f = try fixtures()
+        let whole = Data(repeating: 0x61, count: 52_000)
+        fake.stream(lines: [
+            #"{"at":0,"cols":400,"rows":120,"full":true,"frame":"\#(whole.base64EncodedString())"}"#,
+            #"{"at":412,"frame":"aGk="}"#, #"{"at":5000}"#, #"{"ended":"the pane closed"}"#,
+        ])
+        var lines: [ScreenLine] = []
+        for try await line in try await f.laptop.screen(session: "exec pid 1&2+3") { lines.append(line) }
+        XCTAssertEqual(lines, [
+            ScreenLine(at: 0, frame: whole, full: true, cols: 400, rows: 120),
+            ScreenLine(at: 412, frame: Data("hi".utf8)), ScreenLine(at: 5000), ScreenLine(ended: "the pane closed"),
+        ])
+        let request = fake.taken()
+        XCTAssertEqual(request.path, "/user/screen?session=exec%20pid%201%262%2B3")
+        assertHeaders(request, token: f.laptopToken, yard: "laptop", session: f.session)
+        // A line whose frame is unreadable is an error, not a frame lost.
+        fake.stream(lines: [#"{"at":0,"full":true,"frame":"%%"}"#])
+        let error = await raisedApiError {
+            for try await _ in try await f.laptop.screen(session: "yardmaster") {}
+        }
+        guard case .protocol = error else { return XCTFail("expected protocol, got \(error)") }
+    }
+
+    /// What stands in the way of a pane's stream is thrown before any line, a
+    /// yard that does not answer among it, and one let go is closed.
+    func testAPanesStreamIsRefusedTimedOutAndClosed() async throws {
+        let f = try fixtures()
+        for (response, wants) in [
+            (FakeResponse.noDevice(), ApiError.noDevice),
+            (FakeResponse(status: 409, text: "no pane to watch\n"), .refused(code: "stream", message: "no pane to watch")),
+            (.streamsFull(), .busy(retryAfter: .seconds(5))),
+        ] {
+            fake.next("/user/screen", response)
+            let error = await raisedApiError { _ = try await f.laptop.screen(session: "yardmaster") }
+            XCTAssertEqual(error, wants)
+        }
+        fake.stream(lines: [#"{"at":0}"#], hang: true)
+        var lines: AsyncThrowingStream<ScreenLine, Error>? = try await f.laptop.screen(session: "yardmaster", quiet: .milliseconds(200))
+        var seen = 0
+        let error = await raisedApiError { for try await _ in lines! { seen += 1 } }
+        XCTAssertEqual(seen, 1)
+        guard case .down(let why) = error else { return XCTFail("expected down, got \(error)") }
+        XCTAssertTrue(why.contains("said nothing"), why)
+        lines = nil
+        try await waitForOpenStreams(fake, 0)
+        // The task that reads it ends, and the stream with it.
+        fake.stream(lines: [#"{"at":0}"#], hang: true)
+        let reading = Task { for try await _ in try await f.laptop.screen(session: "yardmaster") {} }
+        try await waitForOpenStreams(fake, 1)
+        reading.cancel()
+        _ = await reading.result
+        try await waitForOpenStreams(fake, 0)
+    }
+
     func testCancellingTheCollectorClosesTheStream() async throws {
         let f = try fixtures()
         fake.stream(lines: [#"{"seq": 152, "kind": "mail"}"#], hang: true)

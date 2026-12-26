@@ -25,6 +25,9 @@ struct TabsView: View {
     /// every screen under the tabs draws its words with it. None leaves each
     /// address to the system.
     var links: PageLinks? = nil
+    /// The Screen a crew member's conversation or a bead card opens; without
+    /// it neither offers one.
+    var screens: ScreenModel? = nil
     @State private var askingNotifications = false
     /// What the rename prompt's field holds: the name given so far, then
     /// whatever is typed.
@@ -49,6 +52,7 @@ struct TabsView: View {
         // On the tabs, not on `openURL`: a page's Open in browser and a card's
         // web view call that one, and must reach the browser.
         .environment(\.pageLinks, links)
+        .environment(screens)
         // The Pages tab lists the selected yard's pages: one pushed for the
         // yard before is none of this one's, from whichever tab the switch
         // was made, and whether or not Pages was ever shown.
@@ -71,6 +75,7 @@ struct TabsView: View {
         .fullScreenCover(isPresented: tabsSignIn) {
             signInScreen
         }
+        .screenCover(screens)
         .overlay {
             SidePanel(edge: .leading, isPresented: $nav.yardListShown) {
                 YardSwitchView(

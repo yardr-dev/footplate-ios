@@ -82,6 +82,13 @@ protocol Followed: AnyObject {
     /// Files a provider step, for example a harness sign-in.
     func providerStep(kind: String, step: String) async throws -> ProviderStepResult
 
+    /// What a session's pane shows as it changes, open once the yard has
+    /// answered: anything else is thrown. The operator's to watch.
+    func screen(session: String) async throws -> AsyncThrowingStream<ScreenLine, Error>
+
+    /// What a session shows now, read once.
+    func sessionScreen(session: String) async throws -> SessionScreen
+
     /// Picks `option`, or every option in `picks` on an ask that takes several
     /// (`picks` sent only when two or more are picked, and `option` alone for
     /// one), with `words` beside it; `weighed` only after a passed gate on a

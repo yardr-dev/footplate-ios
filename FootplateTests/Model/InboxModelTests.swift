@@ -1014,6 +1014,21 @@ final class InboxModelTests: XCTestCase {
         XCTAssertEqual(model.state.head, "laptop · jo")
     }
 
+    /// A crew member's Screen has its button on the operator's device alone,
+    /// and no one but a member of this yard's crew has one.
+    func testAScreenIsOfferedForACrewMemberOnTheOperatorsDevice() {
+        let model = inbox()
+        for (operatorName, with, offered) in [
+            ("jo", "yardmaster", true), ("alice", "yardmaster", false), ("", "yardmaster", false),
+            ("jo", "jo", false), ("jo", "mia/yardmaster", false),
+        ] {
+            home.up(loaded(operator: operatorName))
+            model.open(with)
+            XCTAssertEqual(model.state.chat?.route.with, with)
+            XCTAssertEqual(model.state.chat?.screen, offered, "\(operatorName), \(with)")
+        }
+    }
+
     // The Shell cards row of the yard drawer (yardr-dstz): offered to the
     // device that is the yard's operator's and to no other; off while the
     // yard says nothing of it; and turned on only after the phone's unlock,
@@ -2222,6 +2237,28 @@ final class FakeFollowed: Followed {
     }
     var origin: String = ""
     var name: String = ""
+
+    /// The Screen streams asked for, by session, and what each is answered
+    /// with in turn: past the last, a yard that has no such route.
+    var screenAsked: [String] = []
+    var screenAnswers: [Result<AsyncThrowingStream<ScreenLine, Error>, ApiError>] = []
+    /// The Screen reads asked for, and what each is answered with in turn: the
+    /// last goes on being the answer.
+    var screenReads: [String] = []
+    var screenTexts: [Result<String, ApiError>] = []
+
+    func screen(session: String) async throws -> AsyncThrowingStream<ScreenLine, Error> {
+        screenAsked.append(session)
+        guard !screenAnswers.isEmpty else { throw ApiError.noDevice }
+        return try screenAnswers.removeFirst().get()
+    }
+
+    func sessionScreen(session: String) async throws -> SessionScreen {
+        screenReads.append(session)
+        guard let answer = screenTexts.first else { throw ApiError.refused(code: "error", message: "no such session") }
+        if screenTexts.count > 1 { screenTexts.removeFirst() }
+        return SessionScreen(screen: try answer.get())
+    }
 
     private var observers: [UUID: @MainActor (YardState) -> Void] = [:]
     var observerCount: Int { observers.count }

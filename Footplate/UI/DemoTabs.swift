@@ -14,7 +14,7 @@ struct DemoTabs: View {
             TabsView(
                 nav: demo.nav, inbox: demo.inbox, records: demo.records, conversation: demo.conversation,
                 decisions: demo.decisions, decision: demo.decision, line: demo.line, pair: demo.pair,
-                signIn: demo.signIn, notifier: demo.notifier, links: demo.links
+                signIn: demo.signIn, notifier: demo.notifier, links: demo.links, screens: demo.screens
             )
         }
     }

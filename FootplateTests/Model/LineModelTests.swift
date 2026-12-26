@@ -367,6 +367,15 @@ final class LineModelTests: XCTestCase {
                 workedBy: "worked by muse-builders · claude/opus", stay: "41m", expected: "11–25m"
             )
         )
+        // Its card opens that session's Screen, on the operator's device alone,
+        // and a bead that no session works has none.
+        func session(_ bead: String) -> String? { model.card(for: BeadRoute(yard: "", bead: bead))?.session }
+        XCTAssertNil(session("yd-train"), "a member's device")
+        var operators = loaded()
+        operators.settings.operator = "jo"
+        home.up(operators)
+        XCTAssertEqual(session("yd-train"), "train-new")
+        XCTAssertNil(session("yd-gate"))
         // The worker words name the session and the stay; the longer
         // words stand in where the yard names no session.
         XCTAssertEqual(workerWords(train), "train-new · 41m")

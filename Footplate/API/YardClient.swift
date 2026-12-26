@@ -495,50 +495,93 @@ final class YardClient: Sendable {
         onOpen: @Sendable () -> Void,
         emit: (Event) -> Void
     ) async throws {
-        if channel != nil {
-            try await streamEventsSealed(after: after, quiet: quiet, onOpen: onOpen, emit: emit)
-            return
+        let reader = try await openLines(path: "/user/events", query: URLQueryItem(name: "after", value: String(after)))
+        onOpen()
+        while let line = try await reader.nextFilledLine(quiet: quiet) {
+            emit(try decode("an event", Event.self, from: Data(line.utf8)))
         }
-        var request = request(path: "/user/events")
+    }
+
+    /// The yard waits up to 10 seconds for a pane's first frame before it
+    /// answers, and beats every 5 once it has: so long with no answer or no
+    /// line is a stream that is gone.
+    static let screenQuiet: Duration = .seconds(15)
+
+    /// What a session's pane shows, as it changes: the whole of it, then what
+    /// is new. `session` is a session id, a session's agent or a crew member's
+    /// name. It answers once the yard has the first frame, and whatever stands
+    /// in the way before that is thrown, `ApiError.down` where `quiet` passed.
+    /// The lines are read as they are asked for, and a stream let go is closed.
+    func screen(session: String, quiet: Duration = YardClient.screenQuiet) async throws -> AsyncThrowingStream<ScreenLine, Error> {
+        let reader = try await withThrowingTaskGroup(of: LineReader.self) { group in
+            defer { group.cancelAll() }
+            group.addTask { try await self.openLines(path: "/user/screen", query: URLQueryItem(name: "session", value: session)) }
+            group.addTask {
+                try await Task.sleep(for: quiet)
+                throw ApiError.down(why: "no answer in time")
+            }
+            return try await group.next()!
+        }
+        return AsyncThrowingStream(unfolding: { [self] in
+            guard let line = try await reader.nextFilledLine(quiet: quiet) else { return nil }
+            return try decode("a line of the screen", ScreenLine.self, from: Data(line.utf8))
+        })
+    }
+
+    /// What a session shows now, read once: its pane, or what a command
+    /// printed to its log. The operator's to read.
+    func sessionScreen(session: String) async throws -> SessionScreen {
+        try await answer(method: "SessionScreen", args: ["session": session], as: SessionScreen.self)
+    }
+
+    /// Opens the stream of lines at `path`, plain or sealed as this yard
+    /// stands, once it is answered 200. A refusal is thrown.
+    private func openLines(path: String, query: URLQueryItem) async throws -> LineReader {
+        if channel != nil {
+            return try await openSealedLines(path: path, query: query)
+        }
+        var request = request(path: path)
         var components = URLComponents(url: request.url!, resolvingAgainstBaseURL: false)!
-        components.queryItems = [URLQueryItem(name: "after", value: String(after))]
+        components.percentEncodedQuery = streamQuery(query)
         request.url = components.url!
         request.httpMethod = "GET"
         request.setValue("application/x-ndjson", forHTTPHeaderField: "Accept")
-        // The watchdog below is the stream's idle timeout, as
+        // The reader's watchdog is the stream's idle timeout, as
         // Android's separate read timeout is; the request itself is
         // left open past it.
         request.timeoutInterval = 60 * 60
         let (bytes, head) = try await edge.transport.bytes(for: request)
         if !(200...299).contains(head.status) {
-            var data = Data()
-            for try await byte in bytes {
-                data.append(byte)
-            }
-            let body = String(data: data, encoding: .utf8) ?? ""
-            let refused = refusal(
-                status: head.status,
-                edgeRefusal: head.header(edgeRefusalHeader),
-                retryAfterHeader: head.header("Retry-After"),
-                body: body,
-                stream: true
-            )
-            if let refused {
-                if case .refused(let code, _) = refused, code == replacingCode {
-                    throw ApiError.down(why: "the yard is replacing itself")
-                }
-                throw refused
-            }
-            throw ApiError.protocol(what: "the stream answered status \(head.status)")
+            throw try await streamRefusal(head: head, bytes: bytes)
         }
-        onOpen()
-        let reader = LineReader(bytes: bytes)
-        while let line = try await reader.nextLine(quiet: quiet) {
-            if line.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
-                continue
-            }
-            emit(try decode("an event", Event.self, from: Data(line.utf8)))
+        return LineReader(bytes: bytes)
+    }
+
+    /// The query as the yard reads it, where a plus left as it stands is a
+    /// space.
+    private func streamQuery(_ item: URLQueryItem) -> String? {
+        var components = URLComponents()
+        components.queryItems = [item]
+        return components.percentEncodedQuery?.replacingOccurrences(of: "+", with: "%2B")
+    }
+
+    /// Why a stream was not opened, read from its answer whole.
+    private func streamRefusal(head: HTTPHead, bytes: AsyncThrowingStream<UInt8, Error>) async throws -> ApiError {
+        var data = Data()
+        for try await byte in bytes {
+            data.append(byte)
         }
+        let refused = refusal(
+            status: head.status,
+            edgeRefusal: head.header(edgeRefusalHeader),
+            retryAfterHeader: head.header("Retry-After"),
+            body: String(data: data, encoding: .utf8) ?? "",
+            stream: true
+        )
+        if case .refused(let code, _) = refused, code == replacingCode {
+            return ApiError.down(why: "the yard is replacing itself")
+        }
+        return refused ?? ApiError.protocol(what: "the stream answered status \(head.status)")
     }
 
     private func request(path: String) -> URLRequest {
@@ -733,18 +776,16 @@ final class YardClient: Sendable {
         }
     }
 
-    /// The events stream sealed: the inner call marked long-lived
+    /// `openLines` sealed: the inner call marked long-lived
     /// on its outer call, its answer records opened one by one as
     /// they cross, the router's empty records read past, and its
     /// lines read as a plain stream's are once its sealed head has
     /// opened. An outer ending with no final record is a cut
     /// stream, said as one that went silent is.
-    private func streamEventsSealed(
-        after: Int64,
-        quiet: Duration,
-        onOpen: @Sendable () -> Void,
-        emit: (Event) -> Void
-    ) async throws {
+    private func openSealedLines(path: String, query: URLQueryItem) async throws -> LineReader {
+        var inner = URLComponents()
+        inner.path = path
+        inner.percentEncodedQuery = streamQuery(query)
         var foundedAgain = false
         while true {
             let session = try await sealedSession()
@@ -753,7 +794,7 @@ final class YardClient: Sendable {
             do {
                 call = try newCallID()
                 let head = try sealedHead(
-                    method: "GET", path: "/user/events?after=\(after)",
+                    method: "GET", path: inner.string!,
                     headers: ["Accept": "application/x-ndjson"]
                 )
                 run = try session.sealWhole(
@@ -776,28 +817,9 @@ final class YardClient: Sendable {
                 continue
             }
             if !(200...299).contains(head.status) {
-                var data = Data()
-                for try await byte in bytes {
-                    data.append(byte)
-                }
-                let body = String(data: data, encoding: .utf8) ?? ""
-                let refused = refusal(
-                    status: head.status,
-                    edgeRefusal: head.header(edgeRefusalHeader),
-                    retryAfterHeader: head.header("Retry-After"),
-                    body: body,
-                    stream: true
-                )
-                if let refused {
-                    if case .refused(let code, _) = refused, code == replacingCode {
-                        throw ApiError.down(why: "the yard is replacing itself")
-                    }
-                    throw refused
-                }
-                throw ApiError.protocol(what: "the stream answered status \(head.status)")
+                throw try await streamRefusal(head: head, bytes: bytes)
             }
-            let inner = sealedBytes(bytes: bytes, session: session, call: call)
-            let source = ByteSource(inner)
+            let source = ByteSource(sealedBytes(bytes: bytes, session: session, call: call))
             // The sealed head first: a length-prefixed block, as a
             // whole call's, before any line of the body.
             var headBytes = Data()
@@ -815,13 +837,9 @@ final class YardClient: Sendable {
                 headBytes.append(byte)
             }
             let (status, innerHead, _) = try splitSealed(headBytes)
-            let leftover = Data(headBytes.dropFirst(4 + headLength))
             let rest = AsyncThrowingStream<UInt8, Error> { continuation in
                 let task = Task {
                     do {
-                        for byte in leftover {
-                            continuation.yield(byte)
-                        }
                         while let byte = try await source.next() {
                             continuation.yield(byte)
                         }
@@ -833,35 +851,9 @@ final class YardClient: Sendable {
                 continuation.onTermination = { _ in task.cancel() }
             }
             if !(200...299).contains(status) {
-                var data = Data()
-                for try await byte in rest {
-                    data.append(byte)
-                }
-                let body = String(data: data, encoding: .utf8) ?? ""
-                let refused = refusal(
-                    status: status,
-                    edgeRefusal: innerHead.header(edgeRefusalHeader),
-                    retryAfterHeader: innerHead.header("Retry-After"),
-                    body: body,
-                    stream: true
-                )
-                if let refused {
-                    if case .refused(let code, _) = refused, code == replacingCode {
-                        throw ApiError.down(why: "the yard is replacing itself")
-                    }
-                    throw refused
-                }
-                throw ApiError.protocol(what: "the stream answered status \(status)")
+                throw try await streamRefusal(head: innerHead, bytes: rest)
             }
-            onOpen()
-            let reader = LineReader(bytes: rest)
-            while let line = try await reader.nextLine(quiet: quiet) {
-                if line.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
-                    continue
-                }
-                emit(try decode("an event", Event.self, from: Data(line.utf8)))
-            }
-            return
+            return LineReader(bytes: rest)
         }
     }
 
@@ -1085,25 +1077,32 @@ final class LineReader: @unchecked Sendable {
         }
     }
 
-    private func readLine() async throws -> String? {
-        while true {
-            if let newline = buffer.firstIndex(of: 0x0A) {
-                let line = String(decoding: buffer[..<newline], as: UTF8.self)
-                buffer.removeSubrange(...newline)
-                return line
-            }
-            if finished {
-                if buffer.isEmpty { return nil }
-                let line = String(decoding: buffer, as: UTF8.self)
-                buffer.removeAll()
-                return line
-            }
-            if let byte = try await iterator.next() {
-                buffer.append(byte)
-            } else {
-                finished = true
-            }
+    /// The next line that is not blank: a blank one is the edge's heartbeat.
+    func nextFilledLine(quiet: Duration) async throws -> String? {
+        while let line = try await nextLine(quiet: quiet) {
+            if !line.allSatisfy(\.isWhitespace) { return line }
         }
+        return nil
+    }
+
+    /// Looks at each byte once: a pane's first frame is one line of some
+    /// 70,000, and a search from the line's start at each would be billions
+    /// of steps.
+    private func readLine() async throws -> String? {
+        while !finished {
+            guard let byte = try await iterator.next() else {
+                finished = true
+                break
+            }
+            if byte == 0x0A { return takeLine() }
+            buffer.append(byte)
+        }
+        return buffer.isEmpty ? nil : takeLine()
+    }
+
+    private func takeLine() -> String {
+        defer { buffer.removeAll(keepingCapacity: true) }
+        return String(decoding: buffer, as: UTF8.self)
     }
 }
 

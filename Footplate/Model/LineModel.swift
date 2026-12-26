@@ -264,6 +264,9 @@ struct BeadCard: Equatable, Sendable {
     var head: String
     /// The yard's web view URL for the bead.
     var webView: String
+    /// The session that works the bead, whose Screen the card opens: none on
+    /// a device that is not the operator's, and none where no session does.
+    var session: String? = nil
     /// The bead's labels, body and notes; the board has none of them.
     var details: CardDetails = CardDetails()
     /// The bead ids that chip in the description and the notes: every
@@ -550,7 +553,8 @@ final class LineModel {
     /// read of the bead gave.
     func card(for route: BeadRoute) -> BeadCard? {
         guard let board, openedYard == route.yard else { return nil }
-        let me = followers()[route.yard]?.state.loaded?.me.user ?? ""
+        let loaded = followers()[route.yard]?.state.loaded
+        let me = loaded?.me.user ?? ""
         // A yard of its own serves its pages itself, at its own
         // address, with no yard named (nil): the handle is the edge's
         // own yard's alone.
@@ -572,6 +576,9 @@ final class LineModel {
         details.notes = details.notes.map(notePictures.shown)
         card?.details = details
         card?.knownBeads = flowBeads(board)
+        if loaded?.isOperators == true, let worker = card?.bead.worker, !worker.isEmpty {
+            card?.session = worker
+        }
         return card
     }
 

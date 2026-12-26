@@ -136,9 +136,22 @@ yard. The new device scans the QR as it scans any pairing's, pinning the
 yard's channel key from its fourth field and redeeming the code sealed, or
 types the code.
 
+On the device of the yard's operator, a session's Screen opens over the app:
+from the header of a crew member's conversation (the terminal button beside the
+crew button), and from the card of a bead that a session works. It shows what
+the session's pane shows, read only and with no keyboard, and each change as it
+happens. Its head has the session's name and how the screen stands to the
+pane's now: `Watching live. Keys go nowhere`; `Read every 2 s`, where the yard
+gives no stream, an older yard among them; `Not updating`, with the reason; or
+`Ended`, with the yard's words and the last screen under it. A crew member's
+Screen goes on by itself once their session has started again. The text has one
+size and no row is wrapped: it opens at the pane's bottom left and scrolls both
+ways, and a turned phone shows more columns. The stream is open only while the
+Screen is and the app is in front. A member's device has neither entry.
+
 A phone with no yard to pair can look around in a made-up one: the Pair
-screen's Try a demo opens a demo yard with some crew, mail, a few beads and
-one question to answer, under a banner that says it is made up and has Pair
+screen's Try a demo opens a demo yard with some crew, mail, a few beads, a
+recorded Screen for each session that runs and one question to answer, under a banner that says it is made up and has Pair
 a real yard to leave by. The demo lives in the app: no request leaves the
 phone in it, what is sent or answered in it stays in memory, and leaving it
 leaves nothing behind (no token in the Keychain, no yard in the saved list,
@@ -405,7 +418,8 @@ simulator in dark appearance, as the gate sets it.
 `PairScreenTests` walks the unpaired journey, so it runs without
 `AAPairForHand`. So does `DemoScreenTests`, which walks the demo from the
 first screen and out again, and needs no stand-in edge: the demo answers
-in the app (`.yardr/ui-test DemoScreenTests`). Nothing runs the stand-in
+in the app (`.yardr/ui-test DemoScreenTests`). `SessionScreenTests` opens a
+session's Screen in the demo the same way. Nothing runs the stand-in
 from the gate: the UI tests stay by hand.
 
 The build settings live in `Config/`. The default edge is

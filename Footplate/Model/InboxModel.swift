@@ -74,6 +74,9 @@ struct ChatHead: Equatable, Sendable {
     var state: String? = nil
     /// The state word is `waiting on you`, drawn in the accent.
     var waiting: Bool = false
+    /// The header has the button that opens their Screen
+    /// (`Board.opensScreen`).
+    var screen: Bool = false
 }
 
 struct InboxState: Equatable, Sendable {
@@ -402,7 +405,10 @@ final class InboxModel {
             sections: sections,
             chat: route.map { route in
                 let state = board?.stateOf(route.with)
-                return ChatHead(route: route, state: state, waiting: state == waitingOnYou)
+                return ChatHead(
+                    route: route, state: state, waiting: state == waitingOnYou,
+                    screen: board?.opensScreen(of: route.with) ?? false
+                )
             },
             otherUnread: sections.rows.contains { $0.name != route?.with && $0.unread != nil },
             nothing: selected != nil && board == nil

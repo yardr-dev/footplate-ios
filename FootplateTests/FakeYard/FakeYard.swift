@@ -254,6 +254,7 @@ final class FakeYard: HTTPTransport, @unchecked Sendable {
     private var openStreams: [UUID: OpenStream] = [:]
     private var recorded: [RecordedRequest] = []
     private var takenIndex = 0
+    private var sealedPaths: [String] = []
     /// The relay's rows as the fake router holds them, by yard name:
     /// the push token a register call last wrote for that yard.
     private var pushRows: [String: String] = [:]
@@ -477,6 +478,12 @@ final class FakeYard: HTTPTransport, @unchecked Sendable {
         return openStreams.count
     }
 
+    /// The path and query of each stream asked for sealed, which no request's
+    /// own path says.
+    var sealedStreamPaths: [String] {
+        lock.withLock { sealedPaths }
+    }
+
     var allRequests: [RecordedRequest] {
         lock.lock()
         defer { lock.unlock() }
@@ -502,6 +509,9 @@ final class FakeYard: HTTPTransport, @unchecked Sendable {
         takenIndex += 1
         return request
     }
+
+    /// The routes that answer with a stream of lines, which take the scripts.
+    private static let streams = ["/user/events", "/user/screen"]
 
     // MARK: - HTTPTransport
 
@@ -533,11 +543,11 @@ final class FakeYard: HTTPTransport, @unchecked Sendable {
         if path == "/user/e2e" {
             return sealedStream(recorded: recorded)
         }
-        guard path == "/user/events" else {
+        guard Self.streams.contains(path) else {
             let response = answerLocked(recorded: recorded, popOverrides: false)
             return (finiteStream(response.body), response.head)
         }
-        // The events route goes through the same gates as a call,
+        // A stream's route goes through the same gates as a call,
         // then through the next script, or ends at once.
         switch streamDecision(recorded: recorded) {
         case .gated(let response):
@@ -725,10 +735,11 @@ final class FakeYard: HTTPTransport, @unchecked Sendable {
     /// The gates of a stream, with the lock held: a response where
     /// the stream is refused before it opens, nil where it opens.
     private func streamGateLocked(recorded: RecordedRequest) -> FakeResponse? {
+        let path = recorded.path.split(separator: "?", maxSplits: 1).first.map(String.init) ?? recorded.path
         // A stream with no edge headers is a yard of its own, reached
         // directly: the home yard, with its device tokens.
         guard let session = recorded.header("X-Edge-Token") else {
-            return directStreamGateLocked(recorded: recorded)
+            return directStreamGateLocked(path: path, recorded: recorded)
         }
         guard sessions.contains(session) else {
             return FakeResponse.signedOut()
@@ -737,7 +748,6 @@ final class FakeYard: HTTPTransport, @unchecked Sendable {
         guard let yard = yards.first(where: { $0.name == named }) else {
             return FakeResponse.notReady("the account holds no yard of that name")
         }
-        let path = "/user/events"
         if var queue = yardOverrides[named + "\u{1}" + path], !queue.isEmpty {
             let response = queue.removeFirst()
             yardOverrides[named + "\u{1}" + path] = queue
@@ -749,11 +759,10 @@ final class FakeYard: HTTPTransport, @unchecked Sendable {
         return tokenGateLocked(yard: yard, recorded: recorded)
     }
 
-    private func directStreamGateLocked(recorded: RecordedRequest) -> FakeResponse? {
+    private func directStreamGateLocked(path: String, recorded: RecordedRequest) -> FakeResponse? {
         if recorded.header("X-Edge-Yard") != nil {
             return FakeResponse(status: 400, text: "no edge is spoken to here\n")
         }
-        let path = "/user/events"
         if var queue = yardOverrides["\u{1}" + path], !queue.isEmpty {
             let response = queue.removeFirst()
             yardOverrides["\u{1}" + path] = queue
@@ -847,7 +856,7 @@ final class FakeYard: HTTPTransport, @unchecked Sendable {
             let coordinator = yard.coordinator.map { ", \"yardmaster\": \"\($0)\"" } ?? ""
             return FakeResponse.json(200, "{\"user\": \"\(yard.user)\", \"said_by\": \"\(yard.device)\", \"yard\": \"\(yard.yard)\"\(coordinator)}")
         }
-        if path == "/user/events" {
+        if Self.streams.contains(path) {
             return FakeResponse(status: 200, headers: ["Content-Type": "application/x-ndjson"], body: Data())
         }
         if path == "/user/call/RegisterChannelKey" {
@@ -1042,12 +1051,14 @@ final class FakeYard: HTTPTransport, @unchecked Sendable {
         let present = recorded.headers.keys.contains("x-edge-e2e-stream")
         guard let plain = try? session.openWhole(run: recorded.body, call: call, marker: marker, present: present),
               let head = sealedHeadObject(plain),
-              (head["path"] as? String)?.hasPrefix("/user/events") == true
+              let path = head["path"] as? String, let route = path.split(separator: "?").first,
+              Self.streams.contains(String(route))
         else {
             return refused(FakeResponse(status: 400, text: "Bad Request\n"))
         }
         let script: StreamScript
         lock.lock()
+        sealedPaths.append(path)
         if streamScripts.isEmpty {
             script = StreamScript(lines: [])
         } else {

@@ -144,6 +144,12 @@ struct Board: Equatable, Sendable {
     /// The device is the yard's operator's.
     var isOperators: Bool { switches[.shellCards] != nil }
 
+    /// Whether `name`'s Screen may be opened from here: a member of this
+    /// yard's crew, on the operator's device.
+    func opensScreen(of name: String) -> Bool {
+        isOperators && crew.contains { $0.name == name }
+    }
+
     init(me: String, head: Int64) {
         self.me = me
         self.head = head
@@ -450,9 +456,7 @@ struct Board: Equatable, Sendable {
         // None where the load read the open asks alone: the history is
         // unread, and the Mailroom keeps what it held of it.
         board.decided = loaded.asks.decided ?? []
-        // The yard's operator is the user it names; a yard that names none
-        // has no operator's device.
-        if !loaded.settings.operator.isEmpty, loaded.settings.operator == me {
+        if loaded.isOperators {
             for one in SettingSwitch.allCases {
                 let value = loaded.settings.value(of: one)
                 if one == .shellCards || !value.isEmpty { board.switches[one] = one.isOn(value) }

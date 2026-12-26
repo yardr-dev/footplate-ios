@@ -483,6 +483,13 @@ struct DemoYard: Sendable {
 
     // MARK: - What a yard answers
 
+    /// Whether a session runs under `name`, which has a screen then: a crew
+    /// member's that is up, and one that works a bead.
+    func runs(_ name: String) -> Bool {
+        crew.contains { $0.name == name && $0.state == "running" }
+            || board.depots.flatMap(\.flows).flatMap(\.stages).flatMap(\.beads).contains { $0.working && $0.worker == name }
+    }
+
     var me: Me {
         Me(user: Self.user, saidBy: "phone", yard: Self.yard, yardmaster: Self.coordinator)
     }

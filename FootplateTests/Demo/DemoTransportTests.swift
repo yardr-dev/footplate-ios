@@ -204,6 +204,26 @@ final class DemoTransportTests: XCTestCase {
         XCTAssertLessThan(DemoTransport.heartbeat * 2, YardClient.streamQuiet)
     }
 
+    /// A session that runs has the recorded screen, streamed whole and read
+    /// the same; one that does not is refused both.
+    func testARunningSessionHasTheRecordedScreen() async throws {
+        let client = try client(DemoTransport())
+        for session in ["yardmaster", "builder-1"] {
+            var lines = try await client.screen(session: session).makeAsyncIterator()
+            let next = try await lines.next()
+            let first = try XCTUnwrap(next)
+            var grid = PaneGrid()
+            grid.full(columns: first.cols, rows: first.rows, try XCTUnwrap(first.frame))
+            XCTAssertTrue(first.full)
+            XCTAssertEqual(grid.screen.width, 119)
+            XCTAssertTrue(grid.screen.plain.contains { $0.contains("Signals at the east junction") })
+            let read = try await client.sessionScreen(session: session)
+            XCTAssertEqual(paneSnapshot(read.screen).plain, grid.screen.plain)
+        }
+        let refused = await raisedApiError { _ = try await client.screen(session: "shunter") }
+        XCTAssertEqual(refused, .refused(code: "stream", message: "No session runs as shunter."))
+    }
+
     func testAPictureIsKeptAndReadBack() async throws {
         let client = try client(DemoTransport())
         let png = Data([0x89, 0x50, 0x4E, 0x47, 0x0D, 0x0A, 0x1A, 0x0A, 0x01, 0x02])
