@@ -256,10 +256,10 @@ final class DemoScreenshotTests: XCTestCase {
     // header with a word beside its name, are lower where the height is compact
     // (footplate-ios-9yj0). At the default size they are a row either way.
     func testLargeTextStandsInARowWhereTheHeightIsCompact() {
-        func height(_ view: some View, _ text: DynamicTypeSize, _ heightClass: UserInterfaceSizeClass) -> CGFloat {
+        func height(_ view: some View, _ text: DynamicTypeSize, _ heightClass: UserInterfaceSizeClass, width: CGFloat = 750) -> CGFloat {
             UIHostingController(
                 rootView: view.environment(\.dynamicTypeSize, text).environment(\.verticalSizeClass, heightClass)
-            ).sizeThatFits(in: CGSize(width: 750, height: CGFloat.greatestFiniteMagnitude)).height
+            ).sizeThatFits(in: CGSize(width: width, height: CGFloat.greatestFiniteMagnitude)).height
         }
         let header = PlaceHeader(
             state: InboxState(head: "demo · guest"), title: "yardmaster", word: "waiting on you", waiting: true,
@@ -269,6 +269,12 @@ final class DemoScreenshotTests: XCTestCase {
             XCTAssertLessThan(height(view, .accessibility2, .compact), height(view, .accessibility2, .regular), name)
             XCTAssertEqual(height(view, .large, .compact), height(view, .large, .regular), name)
         }
+        // Upright, at the largest size, the banner leaves the screen under it
+        // room: it is at most a quarter of an iPhone 17 Pro's height, at that
+        // phone's width (footplate-ios-1xnn).
+        XCTAssertLessThanOrEqual(
+            height(DemoBanner(onLeave: {}), .accessibility5, .regular, width: phone.width), 218
+        )
     }
 
     // Held sideways a phone has safe area at its sides, and the banner's raised

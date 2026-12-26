@@ -381,8 +381,6 @@ struct PageOutsideLinks: View {
                 ForEach([1, 7, 30], id: \.self) { days in
                     Button { model.linkDays = days } label: {
                         ChipLabel(text: days == 1 ? "1 day" : "\(days) days", selected: model.linkDays == days)
-                            .frame(minHeight: 48)
-                            .contentShape(Rectangle())
                     }
                     .buttonStyle(.plain)
                     .accessibilityAddTraits(model.linkDays == days ? .isSelected : [])
@@ -430,7 +428,6 @@ private struct PageInfo: View {
                         ChipLabel(text: page.pageFrom, selected: false)
                     }
                     .buttonStyle(.plain)
-                    .frame(minHeight: 48)
                 }
                 if let files = model.files { NoteFiles(note: files) }
                 if let shown = model.shown, !shown.text.isEmpty {

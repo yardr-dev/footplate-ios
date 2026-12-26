@@ -256,6 +256,13 @@ final class LineScreenTests: XCTestCase {
         XCTAssertTrue(app.buttons["quiet/drafts/default"].exists)
         XCTAssertTrue(app.buttons["bead-row/yd-fence"].exists)
         XCTAssertTrue(app.buttons["bead-row/yd-crm"].exists)
+        // A chip's target is at least 48 points each way, its capsule
+        // smaller in the middle of it; half a point of room for rounding.
+        for id in ["filter-all", "quiet/drafts/default"] {
+            let target = app.buttons[id].frame
+            XCTAssertGreaterThanOrEqual(target.height, 47.5, id)
+            XCTAssertGreaterThanOrEqual(target.width, 47.5, id)
+        }
     }
 
     // After AAPairForHand against scripts/fake-edge: a route map's

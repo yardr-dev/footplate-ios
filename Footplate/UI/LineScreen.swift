@@ -67,9 +67,8 @@ struct LinesScreen: View {
                             .foregroundStyle(ThemeColor.textPrimary.color)
                             .padding(.horizontal, 20)
                             .padding(.top, 16)
-                            .padding(.bottom, 4)
                             .accessibilityIdentifier("quiet-head")
-                        FlowLayout {
+                        FlowLayout(rowSpacing: 0) {
                             ForEach(state.quiet, id: \.title) { line in
                                 Button {
                                     model.openLine(depot: line.depot, flow: line.flow)
@@ -170,7 +169,7 @@ struct LinesScreen: View {
                 }
             }
             .padding(.horizontal, 20)
-            .padding(.vertical, 12)
+            .padding(.vertical, 4)
         }
     }
 
@@ -383,7 +382,10 @@ func stateColor(_ state: StageState) -> Color {
     }
 }
 
-/// A filter chip's label, on a stat button or a quiet line.
+/// The label of a chip that is a button: a stat filter, a quiet line, a
+/// day of an outside link, the bead a page came from. Its tap target is at
+/// least 48 points each way (yardr's design: never smaller), and the capsule
+/// is smaller, in the middle of it, so a caller adds no room of its own.
 struct ChipLabel: View {
     var text: String
     var selected: Bool
@@ -400,6 +402,8 @@ struct ChipLabel: View {
                     Capsule().strokeBorder(ThemeColor.borderStrong.color, lineWidth: 1)
                 }
             }
+            .frame(minWidth: 48, minHeight: 48)
+            .contentShape(Rectangle())
     }
 }
 
