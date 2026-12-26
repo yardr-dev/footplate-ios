@@ -1,4 +1,5 @@
 import SwiftUI
+import UIKit
 
 // The chrome the places share (the one-header design, 3.2): `PlaceHeader`, the
 // burger that opens the yard drawer, the place's name and the yard line, over
@@ -7,7 +8,8 @@ import SwiftUI
 // The drawer, the crew sheet, Forget's alert and Rename's prompt stand once
 // over the tabs, not here. The tab bar is the system's own, and so is the back
 // button of what a place pushes: the root keeps its title for the pushed
-// screen's back button to name, and hides its bar.
+// screen's back button to name, and hides its bar. A phone held sideways leaves
+// the header out while its keyboard is up (`LeftOutWhileTypingSideways`).
 struct YardPlace<Trailing: View>: ViewModifier {
     @Bindable var inbox: InboxModel
     @Bindable var nav: Nav
@@ -27,6 +29,7 @@ struct YardPlace<Trailing: View>: ViewModifier {
                 onAct: { inbox.act() },
                 trailing: trailing
             )
+            .modifier(LeftOutWhileTypingSideways())
             if let notice = state.notice {
                 NoticeRow(text: notice) { inbox.dismissNotice() }
                     .padding(.horizontal, 20)
@@ -45,6 +48,32 @@ struct YardPlace<Trailing: View>: ViewModifier {
         .navigationTitle(title)
         .navigationBarTitleDisplayMode(.inline)
         .toolbar(.hidden, for: .navigationBar)
+    }
+}
+
+/// Leaves its content out while the on-screen keyboard is up and the height is
+/// compact: a phone held sideways is too low for the demo's banner, a place's
+/// header, the composer, the keyboard and a line of the conversation at once, so
+/// the first two give up their room until the keyboard shuts or the phone is
+/// turned upright (yd-896k). The stack stays while its content is out, so that
+/// it goes on hearing of the keyboard and what stands beside it keeps its
+/// identity, the composer's field its focus.
+struct LeftOutWhileTypingSideways: ViewModifier {
+    @Environment(\.verticalSizeClass) private var verticalSizeClass
+    @State private var keyboardUp = false
+
+    func body(content: Content) -> some View {
+        VStack(spacing: 0) {
+            if !keyboardUp || verticalSizeClass != .compact {
+                content
+            }
+        }
+        .onReceive(NotificationCenter.default.publisher(for: UIResponder.keyboardWillShowNotification)) { _ in
+            keyboardUp = true
+        }
+        .onReceive(NotificationCenter.default.publisher(for: UIResponder.keyboardWillHideNotification)) { _ in
+            keyboardUp = false
+        }
     }
 }
 

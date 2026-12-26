@@ -22,6 +22,30 @@ func words(in image: UIImage) throws -> String {
     return (request.results ?? []).compactMap { $0.topCandidates(1).first?.string }.joined(separator: "\n")
 }
 
+/// Waits on `match`, and fails past ten seconds.
+@MainActor
+func waitFor(_ what: String, _ match: () -> Bool) async throws {
+    let deadline = ContinuousClock.now + .seconds(10)
+    while !match() {
+        if ContinuousClock.now > deadline {
+            XCTFail("timed out waiting for \(what)")
+            throw TestTimeout(what: what)
+        }
+        try await Task.sleep(for: .milliseconds(10))
+    }
+}
+
+/// The first scroll view under `view` that is taller than `height` and no text
+/// view: the one that fills the window, a list's or a conversation's.
+@MainActor
+func verticalScroll(in view: UIView, tallerThan height: CGFloat = 400) -> UIScrollView? {
+    if let scroll = view as? UIScrollView, !(scroll is UITextView), scroll.bounds.height > height { return scroll }
+    for subview in view.subviews {
+        if let found = verticalScroll(in: subview, tallerThan: height) { return found }
+    }
+    return nil
+}
+
 /// Draws `view` in a window of `size` points and writes its PNG to `file`,
 /// returning the image drawn. `opaque` leaves the alpha channel out of the PNG,
 /// which App Store Connect refuses. `settle` is how long the window stands

@@ -3,7 +3,8 @@ import SwiftUI
 // The tabs over the demo yard (Try a demo): the same four places, under a
 // banner on every screen that says plainly the yard is made up, with the
 // way out to pairing beside it. The banner stands above the places' headers
-// and above the yard drawer too, which opens over the tabs alone.
+// and above the yard drawer too, which opens over the tabs alone. A phone held
+// sideways leaves it out, with the header, while its keyboard is up.
 struct DemoTabs: View {
     var demo: Demo
     var onLeave: () -> Void
@@ -11,6 +12,7 @@ struct DemoTabs: View {
     var body: some View {
         VStack(spacing: 0) {
             DemoBanner(onLeave: onLeave)
+                .modifier(LeftOutWhileTypingSideways())
             TabsView(
                 nav: demo.nav, inbox: demo.inbox, records: demo.records, conversation: demo.conversation,
                 decisions: demo.decisions, decision: demo.decision, line: demo.line, pair: demo.pair,

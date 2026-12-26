@@ -1312,17 +1312,6 @@ final class CrewScreenshotTests: XCTestCase {
         conversation.leave()
     }
 
-    private func waitFor(_ what: String, _ match: () -> Bool) async throws {
-        let deadline = ContinuousClock.now + .seconds(10)
-        while !match() {
-            if ContinuousClock.now > deadline {
-                XCTFail("timed out waiting for \(what)")
-                throw TestTimeout(what: what)
-            }
-            try await Task.sleep(for: .milliseconds(10))
-        }
-    }
-
     /// A conversation with the yardmaster holding `letters`, open and read,
     /// on a board that holds `moreAsks` open beside the fixture's own, which
     /// `boardAsks` false leaves out;
@@ -1388,15 +1377,6 @@ final class CrewScreenshotTests: XCTestCase {
         var found = view.subviews.flatMap { horizontalScrolls(in: $0) }
         if let scroll = view as? UIScrollView, !(scroll is UITextView), scroll.bounds.height < 400 { found.append(scroll) }
         return found
-    }
-
-    /// The list's own scroll view: the one that fills the window.
-    private func verticalScroll(in view: UIView) -> UIScrollView? {
-        if let scroll = view as? UIScrollView, !(scroll is UITextView), scroll.bounds.height > 400 { return scroll }
-        for subview in view.subviews {
-            if let found = verticalScroll(in: subview) { return found }
-        }
-        return nil
     }
 
     /// The window drawn light and then dark, as `<name>-light.png` and

@@ -222,7 +222,9 @@ Under `Footplate/`:
   with the `BurgerShape` burger, a word beside the title and icon buttons at
   the end where a place has them: Chat's) over each place's root and hides
   that root's navigation bar, since a system bar cannot hold the title over
-  the yard line (a view pushed on a place keeps its own bar and back button);
+  the yard line (a view pushed on a place keeps its own bar and back button),
+  and whose `LeftOutWhileTypingSideways` leaves that header, and the demo's
+  banner, out while a phone held sideways has its on-screen keyboard up;
   `SidePanel`, one overlay over the tabs that takes the edge it comes from
   (leading for the yard drawer, trailing for the crew sheet Chat's crew button
   opens, `CrewScreen`), at 85 per cent of the width and at most 360 points over a scrim, which

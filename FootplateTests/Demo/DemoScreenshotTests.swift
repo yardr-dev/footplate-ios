@@ -259,6 +259,91 @@ final class DemoScreenshotTests: XCTestCase {
         }
     }
 
+    // Held sideways a phone has too little height for the banner, the header,
+    // the composer, the keyboard and a line of the conversation, so while the
+    // keyboard is up there the banner and the header are left out, and come
+    // back when it shuts (yd-896k). The thread stays the view it was, so a
+    // reader at its foot stays there and one up it is not moved. Where the
+    // height is not compact they stay. What stands is read off the drawn view:
+    // the banner's button, and the header's yard line.
+    func testTheBannerAndTheHeaderAreLeftOutWhileTypingSideways() async throws {
+        let scene = try scene()
+        let demo = Demo()
+        defer { demo.close() }
+        demo.nav.place = .chat
+        let chrome: Set = ["Pair a real yard", "guest"]
+        let shows = UIResponder.keyboardWillShowNotification
+        let hides = UIResponder.keyboardWillHideNotification
+        let dir = try shots()
+        for (name, height, typing) in [("compact", UserInterfaceSizeClass.compact, Set<String>()), ("regular", .regular, chrome)] {
+            try await renderScreenshot(
+                DemoTabs(demo: demo, onLeave: {}).environment(\.verticalSizeClass, height),
+                scene: scene, size: CGSize(width: 874, height: 402), style: .dark,
+                to: dir.appendingPathComponent("sideways-\(name).png")
+            ) { view in
+                @MainActor func stands(_ expected: Set<String>, _ when: String) async throws {
+                    let deadline = ContinuousClock.now + .seconds(10)
+                    var read = ""
+                    repeat {
+                        try await Task.sleep(for: .milliseconds(100))
+                        read = try words(in: UIGraphicsImageRenderer(bounds: view.bounds).image { _ in
+                            view.drawHierarchy(in: view.bounds, afterScreenUpdates: true)
+                        })
+                    } while (chrome.filter { read.contains($0) } != expected || !read.contains("Write back"))
+                        && ContinuousClock.now <= deadline
+                    XCTAssertEqual(chrome.filter { read.contains($0) }, expected, "\(name) height, \(when): \(read)")
+                    XCTAssertTrue(read.contains("Write back"), "\(name) height, \(when), the field stands: \(read)")
+                }
+                // The keyboard comes or goes. The wait is past the thread's
+                // 300 ms scroll to its foot, and gives a change that is not to
+                // happen the time to show.
+                @MainActor func keyboard(_ change: NSNotification.Name, _ expected: Set<String>, _ when: String) async throws {
+                    NotificationCenter.default.post(name: change, object: nil)
+                    try await Task.sleep(for: .milliseconds(700))
+                    try await stands(expected, when)
+                }
+                try await stands(chrome, "before the keyboard")
+                guard typing.isEmpty else {
+                    try await keyboard(shows, typing, "the keyboard up")
+                    try await keyboard(hides, chrome, "the keyboard shut")
+                    return
+                }
+                // Of any height: the thread is low in this window, which keeps
+                // a portrait phone's safe areas.
+                let thread = try XCTUnwrap(verticalScroll(in: view, tallerThan: 0), "the thread")
+                func foot() -> CGFloat {
+                    thread.contentSize.height - thread.bounds.height + thread.adjustedContentInset.bottom
+                }
+                // Where the reader is in the content, whatever the insets: the
+                // thread reaches under the safe area once the header is gone.
+                func place() -> CGFloat {
+                    thread.contentOffset.y + thread.adjustedContentInset.top
+                }
+                for up in [false, true] {
+                    let reader = up ? "a reader up the thread" : "a reader at the foot"
+                    if up {
+                        thread.contentOffset.y = 200 - thread.adjustedContentInset.top
+                        try await Task.sleep(for: .milliseconds(500))
+                    } else {
+                        try await waitFor("the thread at its foot") {
+                            thread.contentSize.height > thread.bounds.height && thread.contentOffset.y >= foot() - 64
+                        }
+                    }
+                    let was = place()
+                    for (change, expected) in [(shows, typing), (hides, chrome)] {
+                        try await keyboard(change, expected, reader)
+                        XCTAssertTrue(verticalScroll(in: view, tallerThan: 0) === thread, "\(reader): the same thread")
+                        if up {
+                            XCTAssertEqual(place(), was, accuracy: 1, "\(reader) is not moved")
+                        } else {
+                            XCTAssertGreaterThanOrEqual(thread.contentOffset.y, foot() - 64, "\(reader) stays there")
+                        }
+                    }
+                }
+            }
+        }
+    }
+
     private func render(
         _ view: some View, scene: UIWindowScene, size: CGSize, style: UIUserInterfaceStyle, to file: URL
     ) async throws {

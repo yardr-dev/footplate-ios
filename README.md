@@ -31,6 +31,12 @@ a device that is its operator's the Providers entry and the yard's switches
 (Shell cards, General cards, Upgrade notices), and on a member's one line, that Providers and Shell cards are the
 operator's.
 
+A phone held sideways has little height, so while its on-screen keyboard is up
+the header is left out, and the demo's banner with it: the conversation and what
+is being written keep the room. They come back when the keyboard shuts or the
+phone is turned upright. A drag from a conversation's thread down into the
+keyboard shuts it.
+
 Chat, the first tab, is one conversation: the one the person last opened in
 the selected yard, kept for each yard on the phone, and the yard's coordinator
 on a first visit (the yardmaster, where the yard names none). Its header's name
