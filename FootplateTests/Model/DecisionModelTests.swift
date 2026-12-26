@@ -641,6 +641,7 @@ final class DecisionModelTests: XCTestCase {
         XCTAssertEqual(asked?["actor"] as? String, "jo")
         XCTAssertFalse(String(describing: card.state).contains("ABCD"), "the state printed the value")
         XCTAssertFalse(String(reflecting: card.state).contains("ABCD"), "the state's debug text printed the value")
+        XCTAssertFalse(cardText(card.state).contains("ABCD"), "the card's copy holds the value")
 
         // The queue moves and the card is read again: the value stands, and
         // nothing more is asked.
@@ -1780,6 +1781,74 @@ final class DecisionModelTests: XCTestCase {
         XCTAssertEqual(askLine(bead: "yd-a", ask: 3, asker: "jo", since: "2026-10-08T11:30:00Z", now: now), "yd-a · ask 3 · jo · asked now")
         XCTAssertEqual(askLine(bead: "yd-a", ask: 3, asker: "jo", since: "2026-10-08T11:25:00Z", now: now), "yd-a · ask 3 · jo · asked 5m")
         XCTAssertEqual(askLine(bead: "yd-a", ask: 3, asker: "jo", since: "2026-10-05T11:30:00Z", now: now), "yd-a · ask 3 · jo · asked 3d")
+    }
+
+    // The card's Copy: the question, each context line as written and what the
+    // card draws after them, a blank line between the parts, and none of the
+    // other lines of the card or what is typed on it.
+    func testTheCardsCopyIsItsQuestionItsContextAndWhatItDraws() {
+        let picking = DecisionState(
+            weighty: ["WEIGHTY · trust: lets another yard in"],
+            question: "Which checks should run?",
+            defaultLine: "No answer by 20:23: takes 1 · Unit",
+            context: ["The checks run **before** the release.", "Run `yardr bead show yd-shed`."],
+            options: [
+                Choice(number: 1, label: "Unit", consequence: "run the unit suite", defaulted: true),
+                Choice(number: 2, label: "Lint", consequence: "run lint", recommended: true, why: "lint is fast"),
+                Choice(number: 3, label: "You decide", consequence: ""),
+            ],
+            words: "typed so far"
+        )
+        XCTAssertEqual(cardText(picking), """
+            Which checks should run?
+
+            The checks run **before** the release.
+
+            Run `yardr bead show yd-shed`.
+
+            1. Unit: run the unit suite
+            2. Lint: run lint (recommended)
+            3. You decide
+            """)
+
+        // A card that is approved, not picked, has what it proposes in the
+        // options' place, an invisible character marked as the card draws it;
+        // one the yard refused to approve draws it all the same.
+        var run = DecisionState(
+            question: "Remove the merged worktrees now?",
+            context: ["12 worktrees belong to landed beads."],
+            options: [Choice(number: 1, label: "Drawn on no run card", consequence: "")],
+            proposes: ["yardr depot tidy --merged", "removes the worktrees of landed\u{200B} beads"],
+            approvable: true
+        )
+        let proposed = """
+            Remove the merged worktrees now?
+
+            12 worktrees belong to landed beads.
+
+            yardr depot tidy --merged
+            removes the worktrees of landedU+200B beads
+            """
+        XCTAssertEqual(cardText(run), proposed)
+        run.approvable = false
+        run.options = []
+        XCTAssertEqual(cardText(run), proposed)
+
+        // A code card's value is the reader's alone.
+        let code = DecisionState(
+            shownCode: .value(LoginCode(value: "K7QM-2XPD")),
+            question: "Copy the link to page weekly-summary",
+            context: ["Anyone who has it can read the page."],
+            options: [Choice(number: 1, label: "Done", consequence: "the yard forgets the address")],
+            typed: "35"
+        )
+        XCTAssertEqual(cardText(code), """
+            Copy the link to page weekly-summary
+
+            Anyone who has it can read the page.
+
+            1. Done: the yard forgets the address
+            """)
     }
 
     // About is the card's own bead's description and the beads the ask is

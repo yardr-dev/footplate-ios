@@ -175,11 +175,7 @@ private struct CodeBlock: View {
         .buttonStyle(.plain)
         .accessibilityLabel(copied ? "Copied" : "Copy code")
         .accessibilityIdentifier("code-copy")
-        .task(id: copied) {
-            guard copied else { return }
-            try? await Task.sleep(for: .seconds(2))
-            copied = false
-        }
+        .clearsCopied($copied)
     }
 }
 

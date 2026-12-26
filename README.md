@@ -232,8 +232,13 @@ bead's description whole, then one row for each bead the ask is about, whose tap
 opens that bead's description and notes; and Activity · 3, the bead's notes,
 the newest first, each with the time it was written. A button is left out where
 its sheet would be empty, and a bead named in the context opens About at that
-bead. The recommended option says why under its own row; a recommendation none
-of the options holds stands past them. Where the yard says a pick needs words
+bead. The question and the context can be selected by the system's own hold,
+and the icon at the right of the line over the question copies the whole card:
+the question, each context line as written, and each option with what it costs,
+or what the card proposes where it is approved and not picked. A code card's
+value is never in it. The recommended option says why under its own row; a
+recommendation none of the options holds stands past them. Where the yard says a
+pick needs words
 (a move back, an answer, a question), the words field says `Words needed with
 this pick` once it is chosen, and Pick waits for them. Ask about this stands
 under Later and Decline, which opens the coordinator's conversation with the

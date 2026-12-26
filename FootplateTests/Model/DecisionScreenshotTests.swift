@@ -119,7 +119,7 @@ final class DecisionScreenshotTests: XCTestCase {
         ])
         XCTAssertEqual(decision.state.knownBeads, ["yd-links", "yd-train"])
         XCTAssertEqual(messageBlocks(context[0])[0].marks.map(\.marks), [Marks(bold: true)])
-        XCTAssertEqual(copyableProse(context[0]), context[0])
+        XCTAssertTrue(cardText(decision.state).contains(context[0]), "the card's copy keeps the line's marks")
         // Over the question stands the line that names the bead and the ask,
         // who asks and how long ago; the own bead is first of the details and
         // the bead the ask is about second, and no sheet is open.

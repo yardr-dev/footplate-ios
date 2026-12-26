@@ -25,8 +25,9 @@ func askIsSaving(_ state: DecisionState) -> Bool {
 }
 
 /// The ask's context: its lines in place, always, each drawn as a letter's
-/// words are, selectable with a copy of it as written. Its links go where the
-/// screen's `openURL` takes them.
+/// words are, and selectable. The hold is the system's alone, with no menu of
+/// the app's, which would take it from the selection's handles. Its links go
+/// where the screen's `openURL` takes them.
 struct AskContextView: View {
     var lines: [String]
     var beads: Set<String>
@@ -36,13 +37,6 @@ struct AskContextView: View {
             ForEach(Array(lines.enumerated()), id: \.offset) { _, line in
                 MessageText(text: line, beads: beads)
                     .textSelection(.enabled)
-                    .contextMenu {
-                        if let copy = copyableProse(line) {
-                            Button("Copy line") {
-                                UIPasteboard.general.string = copy
-                            }
-                        }
-                    }
             }
         }
     }

@@ -1557,6 +1557,25 @@ func recommendedLine(why: String) -> String {
     why.isEmpty ? "recommended" : "recommended: \(why)"
 }
 
+/// What a card's Copy takes, a blank line between its parts: the question; each
+/// context line as it was written, with its Markdown marks; what a run or a
+/// secret card proposes, line by line, its invisible characters marked as the
+/// card draws them; and, unless it is approved and not picked, its options,
+/// `1. label: consequence`, with `(recommended)` after a recommended one. Never
+/// a code card's value, a secret's typed fields or the words typed so far.
+/// Android's `cardText`, in the same words.
+func cardText(_ state: DecisionState) -> String {
+    let options = state.approvable ? [] : state.options.map { option in
+        "\(option.number). \(option.label)"
+            + (option.consequence.isEmpty ? "" : ": \(option.consequence)")
+            + (option.recommended ? " (recommended)" : "")
+    }
+    let proposes = state.proposes.map(markedReading(of:)).joined(separator: "\n")
+    return ([state.question] + state.context + [proposes, options.joined(separator: "\n")])
+        .filter { !$0.isEmpty }
+        .joined(separator: "\n\n")
+}
+
 /// What an approval says of the follow-ons that went with it, in a line:
 /// `Ran it, then 2 more; 1 wait: <why the first was refused>`. The ones that
 /// wait are cards of their own, which the list shows, and the yard's words

@@ -153,6 +153,49 @@ struct ShownValue: View {
     }
 }
 
+/// A quiet Copy of words taken whole, with no frame and no ground: a target of
+/// 48 points with its glyph in the middle. For two seconds after a tap the glyph
+/// is a tick and it says Copied.
+struct CopyIcon: View {
+    /// How far the target reaches past the glyph on each side. A caller pulls
+    /// the icon over its margin by this, to stand the glyph in line with its
+    /// words.
+    static let glyphInset: CGFloat = 15
+
+    var text: String
+    /// What a screen reader calls it while it has not just copied.
+    var label: String
+    @State private var copied = false
+
+    var body: some View {
+        Button {
+            UIPasteboard.general.string = text
+            copied = true
+        } label: {
+            Image(systemName: copied ? "checkmark" : "square.on.square")
+                .font(.system(size: 17))
+                .foregroundStyle((copied ? ThemeColor.textPrimary : ThemeColor.textSecondary).color)
+                .frame(width: 48, height: 48)
+                .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .accessibilityLabel(copied ? "Copied" : label)
+        .clearsCopied($copied)
+    }
+}
+
+extension View {
+    /// How long a Copy says that it did: two seconds after `copied` turns true
+    /// it turns back.
+    func clearsCopied(_ copied: Binding<Bool>) -> some View {
+        task(id: copied.wrappedValue) {
+            guard copied.wrappedValue else { return }
+            try? await Task.sleep(for: .seconds(2))
+            copied.wrappedValue = false
+        }
+    }
+}
+
 /// A sentence the person is told once, with its dismissal: over the
 /// places and the Pair screen.
 struct NoticeRow: View {

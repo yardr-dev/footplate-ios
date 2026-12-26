@@ -163,9 +163,13 @@ Under `Footplate/`:
   does (`decideOrder`): the beads newest first by their newest ask, each
   bead's asks in the order they were asked; `Board.open` keeps the yard's
   order for the counts and the notifications. A card says over its question
-  which ask it is (`askLine`), and its recommended option says why under its
-  own row (`Choice.why`; `recommendedLine` where no option holds the
-  recommendation). A card's bead opens in two sheets, one `DecisionSheet`
+  which ask it is (`askLine`), and at the right of that line `CopyIcon` copies
+  the whole card (`cardText`: the question, the context as written, the
+  options, or what it proposes where it is approved; never a code card's value
+  or what is typed). Its question and context are selectable, with no menu of
+  the app's on a hold. Its recommended option says why under its own row
+  (`Choice.why`; `recommendedLine` where no option holds the recommendation).
+  A card's bead opens in two sheets, one `DecisionSheet`
   value of `DecisionModel` (a button, or a chip in the context, sets it; `open`
   and `leave` clear it): About, the description whole and a page for each bead
   the ask is about, read once by `readAbout`, and Activity, the own bead's

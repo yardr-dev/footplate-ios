@@ -17,8 +17,8 @@ import XCTest
 // one by one, and a letter of three sent with its pictures in their
 // tiles),
 // a letter sent, a fenced one whose Copy puts its code
-// alone on the pasteboard, the one question answered and
-// the line are walked; and Pair a real yard leaves for the first screen with
+// alone on the pasteboard, the one question's card copied and answered
+// and the line are walked; and Pair a real yard leaves for the first screen with
 // no place of the tabs left, to enter a demo as new, its question open again,
 // and leave by the yard drawer. The gate never runs it.
 final class DemoScreenTests: XCTestCase {
@@ -289,6 +289,12 @@ final class DemoScreenTests: XCTestCase {
         let option = app.buttons.matching(NSPredicate(format: "label BEGINSWITH 'Land it today'")).firstMatch
         XCTAssertTrue(option.waitForExistence(timeout: 10))
         attach(app, "Demo decision")
+        // The card's one Copy, at the right of the line over the question,
+        // says that it did.
+        let copyCard = app.buttons["decision-copy"]
+        XCTAssertEqual(copyCard.label, "Copy card")
+        copyCard.tap()
+        XCTAssertEqual(copyCard.label, "Copied")
         option.tap()
         app.buttons["Pick"].tap()
         XCTAssertTrue(app.staticTexts["answered: Land it today"].waitForExistence(timeout: 10))

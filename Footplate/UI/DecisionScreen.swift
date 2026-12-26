@@ -408,18 +408,32 @@ struct DecisionScreen: View {
                 .foregroundStyle(ThemeColor.textAccent.color)
                 .accessibilityIdentifier("decision-door")
         }
-        // Which ask this is, to select and copy whole: the words to answer it by.
-        if !state.askLine.isEmpty {
-            Text(state.askLine)
-                .themeType(.meta)
-                .foregroundStyle(ThemeColor.textSecondary.color)
+        // Which ask this is, to select and copy whole: the words to answer it
+        // by; at its end, the Copy of the whole card. The line and the question
+        // stand with no card spacing between them, as the icon's 48 points
+        // leave room enough under the line; the line keeps 8 of its own above
+        // and below for when it wraps and is the taller of the two.
+        VStack(alignment: .leading, spacing: 0) {
+            if !state.askLine.isEmpty {
+                HStack(spacing: 8) {
+                    Text(state.askLine)
+                        .themeType(.meta)
+                        .foregroundStyle(ThemeColor.textSecondary.color)
+                        .textSelection(.enabled)
+                        .accessibilityIdentifier("decision-ask-line")
+                        .padding(.vertical, 8)
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                    CopyIcon(text: cardText(state), label: "Copy card")
+                        .accessibilityIdentifier("decision-copy")
+                        .padding(.trailing, -CopyIcon.glyphInset)
+                }
+            }
+            linkedText(state.question)
+                .themeType(.title)
+                .foregroundStyle(ThemeColor.textPrimary.color)
                 .textSelection(.enabled)
-                .accessibilityIdentifier("decision-ask-line")
+                .environment(\.openURL, detailLinks)
         }
-        linkedText(state.question)
-            .themeType(.title)
-            .foregroundStyle(ThemeColor.textPrimary.color)
-            .environment(\.openURL, detailLinks)
         if !state.context.isEmpty {
             contextLines(state)
         }
@@ -591,7 +605,7 @@ struct DecisionScreen: View {
     }
 
     /// The ask's context: its lines in place, always, each drawn as a
-    /// letter's words are, selectable with a copy of it as written.
+    /// letter's words are, and selectable.
     private func contextLines(_ state: DecisionState) -> some View {
         AskContextView(lines: state.context, beads: state.knownBeads)
             .environment(\.openURL, detailLinks)
