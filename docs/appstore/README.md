@@ -24,10 +24,10 @@ The other fields are on the page of the iOS version.
 | File | App Store Connect field | Limit | Now |
 |---|---|---|---|
 | `name.txt` | App Information, Name | 2 to 30 characters | 15 |
-| `subtitle.txt` | App Information, Subtitle | 30 characters | 25 |
+| `subtitle.txt` | App Information, Subtitle | 30 characters | 26 |
 | `promotional-text.txt` | Version page, Promotional Text | 170 characters | 155 |
-| `description.txt` | Version page, Description | 4,000 characters, plain text | 2,474 |
-| `keywords.txt` | Version page, Keywords | 100 bytes, keywords of more than two characters | 90 |
+| `description.txt` | Version page, Description | 4,000 characters, plain text | 2,512 |
+| `keywords.txt` | Version page, Keywords | 100 bytes, keywords of more than two characters | 87 |
 | `shots/iphone/` | Version page, iPhone screenshots, the 6.9 inch display | 1 to 10 files, `.jpeg`, `.jpg` or `.png`, no alpha, 1260 x 2736, 1290 x 2796 or 1320 x 2868 | 6 to upload, each 1320 x 2868, no alpha |
 | `shots/iphone-medium/` | Version page, iPhone screenshots, the required Dynamic Island medium display | 1 to 10 files, `.jpeg`, `.jpg` or `.png`, no alpha, 1179 x 2556 or 1206 x 2622 | 6 to upload, each 1206 x 2622, no alpha |
 | `shots/ipad/` | Version page, iPad screenshots, the 13 inch display | the same, 2064 x 2752 or 2048 x 2732 | 6 to upload, each 2064 x 2752, no alpha |
@@ -111,9 +111,10 @@ names in lowercase, even at the start of a sentence, as the design system has it
 - No product of another company is named, apart from the platforms the app and
   yardr run on (iOS, iPhone, iPad, macOS and Linux) and Apple's own Face ID, Touch
   ID and Keychain. No price, ranking or call to action stands in a field.
-- The words are the Google Play listing's (`docs/play/` in footplate-android,
-  read at cf9731c), fitted to Apple's fields. Each sentence of that text was read
-  against this app before it was kept:
+- The words are adapted from the Google Play listing's (`docs/play/` in
+  footplate-android, read at cf9731c), fitted to Apple's fields; the subtitle,
+  description and keywords also reflect later picks. Each sentence of the Play
+  text was read against this app before it was kept:
 
 | Play text | On iOS | In this listing |
 |---|---|---|
@@ -293,11 +294,11 @@ None of these is answered here.
 ## Notes for App Review
 
 Paste into App Review Information, Notes. Apple's page allows up to 4000 bytes,
-and this is 2,079. Leave Sign-in required unticked: the demo needs no account.
+and this is 2,109. Leave Sign-in required unticked: the demo needs no account.
 The contact name, email and phone are yours.
 
 ```
-footplate is the phone app for yardr, which gets coding agents' changes reviewed and merged. It is a remote for a yard, the workspace a person runs on their own machine or hosts at my.yardr.dev, so it has nothing to show until one is paired.
+footplate is the phone app for yardr, which gets agents' work reviewed, tested where it can be, and merged or handed over. It is a remote for a yard, the workspace a person runs on their own machine or hosts at my.yardr.dev, so it has nothing to show until one is paired.
 
 To review it without a yard, use the demo. It needs no account, no sign-in and no pairing. On the first screen tap Try a demo. It opens a made-up yard under a banner that says so: a crew, a long thread with the yardmaster, a few issues and one question to answer. Nothing in the demo leaves the phone, and Pair a real yard in the banner leaves it.
 

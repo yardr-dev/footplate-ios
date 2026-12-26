@@ -1,4 +1,4 @@
-footplate is the phone app for yardr. yardr gets your coding agents' changes reviewed, tested and merged, and stops for you only when a decision is yours. footplate is where you answer.
+footplate is the phone app for yardr. Leave your agents to it: their work is reviewed, tested where it can be, and merged or handed over, and yardr stops for you only when a decision is yours. footplate is where you answer.
 
 footplate does nothing on its own. It talks to a yardr that runs on your own macOS or Linux machine, or is hosted at my.yardr.dev by invite. With no yardr yet, Try a demo on the first screen opens a made-up yard that lives in the app and nowhere else.
 

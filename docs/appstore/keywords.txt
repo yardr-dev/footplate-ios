@@ -1,1 +1,1 @@
-approve,decisions,review,merge,pipeline,workflow,remote,developer,automation,git,questions
+approve,decisions,review,merge,pipeline,workflow,remote,agents,automation,git,questions
