@@ -62,6 +62,16 @@ protocol Followed: AnyObject {
     /// A comment on a slide or a frame of a page, `at` its `<file hash>#<id>`.
     func commentPage(bead: String, text: String, at: String) async throws
 
+    /// The links that show a page to someone outside, first made first: the
+    /// yard decides who may read them.
+    func linksOfPage(_ page: String) async throws -> [OutsideLink]
+    /// Makes such a link, `version` 0 following the current one, and answers
+    /// its address, which the yard tells this once: the caller holds it in a
+    /// screen's memory and nowhere else.
+    func makePageLink(page: String, version: Int64, days: Int) async throws -> MadeOutsideLink
+    /// Ends one link of a page.
+    func endPageLink(page: String, link: String) async throws
+
     func bead(_ bead: String) async throws -> Bead
 
     /// The flows view, read-only: the depots as lines with the open

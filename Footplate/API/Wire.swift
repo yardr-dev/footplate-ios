@@ -837,6 +837,51 @@ struct FoundLine: Equatable, Sendable {
     var depot: String = ""
 }
 
+/// A link that shows one published page to whoever holds its address, with no
+/// account, as `LinksOfPage` lists it (docs/api.md). The yard keeps only a
+/// hash of its token, so no link is told its address again. Not `PageLinks`,
+/// which opens a page's own address as it is tapped.
+struct OutsideLink: Equatable, Sendable, Identifiable {
+    var id: String = ""
+    /// The page's bead.
+    var page: String = ""
+    /// The version it shows, from 1; 0 for a link that follows the page's
+    /// current version (the yard sends none then).
+    var version: Int64 = 0
+    var expires: String = ""
+    /// Who made it, and when.
+    var by: String = ""
+    var at: String = ""
+}
+
+/// What `MakePageLink` answers: the link and its whole address, which the
+/// yard tells this once. Whoever holds the address reads the page, so nothing
+/// prints it, as nothing prints a `LoginCode`.
+struct MadeOutsideLink: Equatable, Sendable {
+    var link: OutsideLink
+    var address: String
+}
+
+extension MadeOutsideLink {
+    /// The `address` of a `MakePageLink` answer's `result`, but for white
+    /// space around it, or nil where it holds none: no `address`, one that is
+    /// no string, or white space alone.
+    static func address(in result: [String: Any]?) -> String? {
+        let address = (result?["address"] as? String)?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
+        return address.isEmpty ? nil : address
+    }
+}
+
+extension MadeOutsideLink: CustomStringConvertible, CustomDebugStringConvertible, CustomReflectable {
+    var description: String { "MadeOutsideLink(\(link.id), address=<address>)" }
+
+    var debugDescription: String { description }
+
+    var customMirror: Mirror {
+        Mirror(self, children: ["link": link])
+    }
+}
+
 /// One bead whole: body, stage, labels, notes and its asks.
 struct Bead: Equatable, Sendable {
     var id: String = ""
@@ -1678,6 +1723,19 @@ extension FoundLine: Codable {
         let box = try decoder.container(keyedBy: CodingKeys.self)
         name = box.string(.name)
         depot = box.string(.depot)
+    }
+}
+
+extension OutsideLink: Codable {
+    enum CodingKeys: String, CodingKey { case id, page, version, expires, by, at }
+    init(from decoder: Decoder) throws {
+        let box = try decoder.container(keyedBy: CodingKeys.self)
+        id = box.string(.id)
+        page = box.string(.page)
+        version = box.int64(.version)
+        expires = box.string(.expires)
+        by = box.string(.by)
+        at = box.string(.at)
     }
 }
 

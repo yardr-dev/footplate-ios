@@ -104,6 +104,8 @@ struct PageView: View {
         // Here, not on the full-screen layout: a read that swaps the layout
         // must not take an open sheet with it.
         .sheet(item: $sheet) { sheetView($0) }
+        // The address of an outside link goes with the page.
+        .onDisappear { model.leave(route) }
     }
 
     private func full(_ page: Bead, _ html: BlobRef) -> some View {
@@ -136,6 +138,12 @@ struct PageView: View {
                     Menu {
                         Button("Versions") { sheet = .versions }
                         Button("Information") { sheet = .information }
+                        // Where the yard answered the page's links: who may
+                        // see them is the yard's to say.
+                        if model.links != nil {
+                            Button("Outside links") { sheet = .links }
+                                .accessibilityIdentifier("page-outside-links")
+                        }
                         if isDeck {
                             Button("Save as PDF") { deck.savePDF(title: title) }
                                 .disabled(deck.count == 0)
@@ -174,25 +182,36 @@ struct PageView: View {
 
     private func sheetView(_ which: PageSheet) -> some View {
         NavigationStack {
-            ScrollView {
-                VStack(alignment: .leading, spacing: 12) {
-                    readFailure
-                    sheetBody(which)
+            ScrollViewReader { scroll in
+                ScrollView {
+                    VStack(alignment: .leading, spacing: 12) {
+                        readFailure
+                        sheetBody(which)
+                    }
+                    .padding(20)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .id("sheet")
                 }
-                .padding(20)
-                .frame(maxWidth: .infinity, alignment: .leading)
-            }
-            // The page fills the screen with a web view that scrolls itself,
-            // so it has no pull of its own: a sheet reads the page again
-            // when it opens, and on a pull.
-            .task { await model.open(route) }
-            .refreshable { await model.open(route) }
-            .navigationTitle(which.title)
-            .navigationBarTitleDisplayMode(.inline)
-            .toolbar {
-                ToolbarItem(placement: .confirmationAction) {
-                    Button("Done") { sheet = nil }
-                        .accessibilityIdentifier("sheet-done")
+                // The page fills the screen with a web view that scrolls itself,
+                // so it has no pull of its own: a sheet reads the page again
+                // when it opens, and on a pull.
+                .task { await model.open(route) }
+                .refreshable { await model.open(route) }
+                // An outside link just made stands at the sheet's head, and why
+                // one was not at its foot, under a list that can still grow:
+                // the button tapped may be far from either.
+                .onChange(of: model.made?.link.id) { _, made in
+                    if made != nil { scroll.scrollTo("sheet", anchor: .top) }
+                }
+                .onChange(of: model.makeError) { if model.makeError != nil { scroll.scrollTo("sheet", anchor: .bottom) } }
+                .onChange(of: model.links) { if model.makeError != nil { scroll.scrollTo("sheet", anchor: .bottom) } }
+                .navigationTitle(which.title)
+                .navigationBarTitleDisplayMode(.inline)
+                .toolbar {
+                    ToolbarItem(placement: .confirmationAction) {
+                        Button("Done") { sheet = nil }
+                            .accessibilityIdentifier("sheet-done")
+                    }
                 }
             }
         }
@@ -218,6 +237,8 @@ struct PageView: View {
         case .information:
             PageInfo(model: model, openBead: openBeadFromSheet)
                 .environment(\.openURL, sheetLinks)
+        case .links:
+            PageOutsideLinks(model: model)
         }
     }
 
@@ -277,6 +298,7 @@ private enum PageSheet: String, Identifiable {
     case comments
     case versions
     case information
+    case links
 
     var id: String { rawValue }
 
@@ -285,6 +307,108 @@ private enum PageSheet: String, Identifiable {
         case .comments: return "Comments"
         case .versions: return "Versions"
         case .information: return "Information"
+        case .links: return "Outside links"
+        }
+    }
+}
+
+/// The links that show the page to someone with no account: the address of the
+/// one just made, a row for each that stands, and the form for another.
+struct PageOutsideLinks: View {
+    @Bindable var model: PagesModel
+    @Environment(\.dynamicTypeSize) private var dynamicTypeSize
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 16) {
+            if let made = model.made {
+                ShownValue(line: "It is shown this once. Copy it now.", value: made.address, name: "link")
+                Divider()
+            }
+            if let links = model.links {
+                if links.isEmpty { Text("No link stands.").themeType(.body) }
+                ForEach(links) { row($0) }
+            }
+            refusal(model.endError)
+            Divider()
+            form
+            refusal(model.makeError)
+        }
+    }
+
+    /// The button beside the words, and under them where the text is large.
+    private func row(_ link: OutsideLink) -> some View {
+        let large = dynamicTypeSize.isAccessibilitySize
+        let layout = large
+            ? AnyLayout(VStackLayout(alignment: .leading, spacing: 8))
+            : AnyLayout(HStackLayout(spacing: 12))
+        return layout {
+            VStack(alignment: .leading, spacing: 4) {
+                Text(linkShows(link)).themeType(.body)
+                Text(linkUntil(link)).themeType(.meta).foregroundStyle(ThemeColor.textSecondary.color)
+            }
+            .frame(maxWidth: .infinity, alignment: .leading)
+            Button("Take back") { Task { await model.takeBack(link) } }
+                .buttonStyle(FootplateButtonStyle(primary: false))
+                .fixedSize(horizontal: !large, vertical: false)
+                .disabled(model.ending.contains(link.id))
+                .accessibilityIdentifier("link-take-back")
+        }
+        .accessibilityElement(children: .contain)
+    }
+
+    private var form: some View {
+        VStack(alignment: .leading, spacing: 12) {
+            // A menu with a label of our own, which wraps: a menu picker's
+            // cuts a sentence at large text.
+            Menu {
+                Picker("The version", selection: $model.linkVersion) {
+                    Text(versionChoice(0)).tag(Int64(0))
+                    ForEach(model.linkVersions, id: \.self) { Text(versionChoice($0)).tag($0) }
+                }
+            } label: {
+                Text("\(versionChoice(model.linkVersion)) \(Image(systemName: "chevron.up.chevron.down"))")
+                    .themeType(.body)
+                    .foregroundStyle(ThemeColor.textAccent.color)
+                    .multilineTextAlignment(.leading)
+                    .frame(maxWidth: .infinity, minHeight: 48, alignment: .leading)
+                    .contentShape(Rectangle())
+                    .accessibilityLabel(versionChoice(model.linkVersion))
+            }
+            .accessibilityIdentifier("link-version")
+            // The house's chips, each a 48 point target, and no segmented
+            // control, which is shorter than a phone's target.
+            FlowLayout(spacing: 8) {
+                ForEach([1, 7, 30], id: \.self) { days in
+                    Button { model.linkDays = days } label: {
+                        ChipLabel(text: days == 1 ? "1 day" : "\(days) days", selected: model.linkDays == days)
+                            .frame(minHeight: 48)
+                            .contentShape(Rectangle())
+                    }
+                    .buttonStyle(.plain)
+                    .accessibilityAddTraits(model.linkDays == days ? .isSelected : [])
+                    .accessibilityIdentifier("link-days-\(days)")
+                }
+            }
+            Text("Anyone who has the address can read the page until it ends, with no account, and can keep a copy.")
+                .themeType(.body).foregroundStyle(ThemeColor.textSecondary.color)
+            Button(model.making ? "Making the link…" : "Make a link") {
+                Task { await model.makeLink() }
+            }
+            .buttonStyle(FootplateButtonStyle(primary: true))
+            .disabled(model.making)
+            .accessibilityIdentifier("link-make")
+        }
+    }
+
+    /// A version a link may show, in the words of its menu.
+    private func versionChoice(_ version: Int64) -> String {
+        version == 0 ? "The current version, and later ones" : "Version \(version) alone"
+    }
+
+    @ViewBuilder
+    private func refusal(_ error: String?) -> some View {
+        if let error {
+            Text(error).themeType(.body).foregroundStyle(ThemeColor.textError.color)
         }
     }
 }

@@ -177,6 +177,56 @@ final class SecrecyTests: XCTestCase {
         }
     }
 
+    // An outside link's address is told once: nothing of ours prints it, and no
+    // error of the call holds it, the answer that is not what docs/api.md says
+    // among them.
+    func testAnOutsideLinksAddressIsInNoDescriptionDebugTextDumpOrErrorOfTheCall() async throws {
+        let address = "https://s-41.preview.example.net/Zk3vQ9x_7hTnP2mWc4aLr8dEs5jYg1oUqB6fNi0XkCe"
+        let made = MadeOutsideLink(link: OutsideLink(id: "3f9a1c02", page: "yd-report", by: "jo"), address: address)
+        var said = [String(describing: made), String(reflecting: made), "\(made)", "\(Optional(made) as Any)", String(reflecting: [made])]
+        var dumped = ""
+        dump(made, to: &dumped)
+        said.append(dumped)
+
+        let session = fake.session()
+        let yard = try fake.edge().yard(device: fake.token(yardName: "laptop"), session: session, name: "laptop")
+        func make() async throws -> MadeOutsideLink {
+            try await yard.makePageLink(page: "yd-report", version: 0, days: 7, actor: "jo")
+        }
+        fake.next("/user/call/MakePageLink", .json(200, #"{"result": {"id": "3f9a1c02", "address": "\#(address)"}}"#))
+        let answered = try await make()
+        XCTAssertEqual(answered.address, address)
+        said.append(String(describing: answered))
+        // Each answer that holds no address is the protocol's failure, the
+        // address beside it or not; a refusal is the yard's sentence alone.
+        let unread = [
+            #"{}"#,
+            #"{"result": {}}"#,
+            #"{"result": {"address": ""}}"#,
+            #"{"result": {"address": "  \n"}, "url": "\#(address)"}"#,
+            #"{"result": {"address": 7, "url": "\#(address)"}}"#,
+            #"{"result": ["\#(address)"]}"#,
+            "not json \(address)",
+        ]
+        for body in unread {
+            fake.next("/user/call/MakePageLink", .json(200, body))
+            let error = await raisedApiError { _ = try await make() }
+            XCTAssertEqual(error.caseName, "Protocol", body)
+            said.append(String(describing: error))
+            said.append(error.message)
+        }
+        fake.next("/user/call/MakePageLink",
+                  .json(200, #"{"error": {"code": "error", "message": "no"}, "result": {"address": "\#(address)"}}"#))
+        let refused = await raisedApiError { _ = try await make() }
+        XCTAssertEqual(refused, .refused(code: "error", message: "no"))
+        said.append(String(describing: refused))
+
+        for text in said {
+            XCTAssertFalse(text.contains("Zk3vQ9x"), "\(text) holds the address")
+            XCTAssertFalse(text.contains("preview.example"), "\(text) holds the address")
+        }
+    }
+
     func testTheAppsTransportKeepsNoCacheAndNoCookies() {
         let configuration = URLSessionTransport.configuration()
         XCTAssertNil(configuration.urlCache)

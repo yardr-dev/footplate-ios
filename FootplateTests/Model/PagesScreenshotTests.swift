@@ -53,6 +53,7 @@ final class PagesScreenshotTests: XCTestCase {
         let dir = ProcessInfo.processInfo.environment["PAGES_SHOTS_DIR"].map { URL(fileURLWithPath: $0) }
             ?? FileManager.default.temporaryDirectory.appendingPathComponent("pages-shots")
         try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
+        try await renderOutsideLinks(scene: scene, to: dir)
         for (style, word) in [(UIUserInterfaceStyle.light, "light"), (.dark, "dark")] {
             // The list is the root of the Pages tab's own stack, the fourth
             // of the tabs, with the demo yard's page in it: the one yard
@@ -126,6 +127,117 @@ final class PagesScreenshotTests: XCTestCase {
                     ["Posted before.", "Posted after.", "Half written.", "the yard is away"],
                     in: try XCTUnwrap(root.window))
             }
+        }
+    }
+
+    /// The Outside links sheet (footplate-ios-aad0) with no link, with two and
+    /// the form, and with an address of 85 characters just made, whole at the
+    /// largest text size too with every button under and over it. The sheet's
+    /// own content, in a bar as the sheet frames it; the menu that opens it is
+    /// the UI test's to see (`PageScreenTests`).
+    private func renderOutsideLinks(scene: UIWindowScene, to dir: URL) async throws {
+        let route = PageRoute(yard: "", bead: "yd-report")
+        let address = "https://p-12.south-jo-k7qm2xpd.yardr.site/Qm7xK2vR9tL4-Nf8sW1yB6_cH3jD5gA0pE2uZ4oT8iC"
+        XCTAssertEqual(address.count, 85)
+        let day = 24 * 3600.0
+        let later = ISO8601DateFormatter().string(from: Date().addingTimeInterval(7 * day))
+        let follows = OutsideLink(id: "3f9a1c02", page: route.bead, expires: later, by: "jo")
+        let alone = OutsideLink(id: "5d3a9f12", page: route.bead, version: 1, expires: later, by: "yardmaster")
+
+        func opened(_ links: [OutsideLink]) async -> PagesModel {
+            let home = FakeFollowed()
+            home.beads[route.bead] = publishedPage()
+            home.linksAnswer = links
+            home.madeAnswered = MadeOutsideLink(link: follows, address: address)
+            let model = PagesModel(followers: { ["": home] })
+            await model.open(route)
+            return model
+        }
+        func shot(_ model: PagesModel, _ name: String, style: UIUserInterfaceStyle,
+                  size: DynamicTypeSize = .large, height: CGFloat = 874) async throws -> String {
+            let picture = try await renderScreenshot(
+                NavigationStack {
+                    ScrollView {
+                        PageOutsideLinks(model: model).padding(20).frame(maxWidth: .infinity, alignment: .leading)
+                    }
+                    .navigationTitle("Outside links")
+                    .navigationBarTitleDisplayMode(.inline)
+                }
+                .foregroundStyle(ThemeColor.textPrimary.color)
+                .environment(\.dynamicTypeSize, size)
+                // The app's scene says it is in front; a test's controller has none.
+                .environment(\.scenePhase, .active),
+                scene: scene, size: CGSize(width: 402, height: height), style: style,
+                to: dir.appendingPathComponent("links-\(name).png")
+            )
+            // A sentence that wraps is read line by line.
+            return try words(in: picture).replacingOccurrences(of: "\n", with: " ")
+        }
+
+        for (style, look) in [(UIUserInterfaceStyle.light, "light"), (.dark, "dark")] {
+            let empty = try await shot(await opened([]), "none-\(look)", style: style)
+            XCTAssertTrue(empty.contains("No link stands."), empty)
+            let two = try await shot(await opened([follows, alone]), "two-\(look)", style: style)
+            for said in ["Follows the current version", "Version 1 alone", "until ", "Take back",
+                         "The current version, and later ones", "30 days", "Make a link",
+                         "Anyone who has the address can read the page"] {
+                XCTAssertTrue(two.contains(said), "\(said): \(two)")
+            }
+            // The largest text stands taller than the screen. A window over some
+            // 2700 points, 8192 pixels on this screen, draws blank.
+            for (size, name, height) in [(DynamicTypeSize.large, "made-\(look)", CGFloat(874)),
+                                         (.accessibility5, "made-largest-\(look)", 2600)] {
+                let model = await opened([])
+                await model.makeLink()
+                XCTAssertNotNil(model.made, name)
+                let read = try await shot(model, name, style: style, size: size, height: height)
+                    .split(whereSeparator: \.isWhitespace).joined()
+                // What stands between the line over the address and Copy.
+                guard let over = read.range(of: "now."),
+                      let under = read.range(of: "Copy", range: over.upperBound..<read.endIndex) else {
+                    XCTFail("\(name): no address and no Copy on the screen: \(read)")
+                    continue
+                }
+                let drawn = read[over.upperBound..<under.lowerBound]
+                // Vision misreads single glyphs of a mono face, as in the code
+                // card's shot: the address is held to its length and to all but
+                // a tenth of its characters.
+                XCTAssertEqual(drawn.count, address.count, "\(name): not the address whole: \(drawn)")
+                XCTAssertLessThanOrEqual(zip(drawn, address).filter { $0.0 != $0.1 }.count, address.count / 10,
+                                         "\(name): \(drawn)")
+                for words in ["CopyShare", "Takeback", "Thecurrentversion,andlaterones", "Makealink"] {
+                    XCTAssertTrue(read.contains(words), "\(name): no \(words): \(read)")
+                }
+            }
+        }
+
+        // A version with no HTML file swaps the page's layout, and the address
+        // stays: the person has not left the page.
+        let home = FakeFollowed()
+        let html = Data("<p>Departures</p>".utf8)
+        home.beads[route.bead] = publishedPage(latestHTML: html)
+        home.blobs[sha256Hex(html)] = html
+        home.beads[route.bead]?.notes.append(BeadNote(seq: 9, files: [
+            BlobRef(hash: String(repeating: "d", count: 64), kind: "text/plain", bytes: 24, name: "times.txt"),
+        ]))
+        home.madeAnswered = MadeOutsideLink(link: follows, address: address)
+        let swapped = PagesModel(followers: { ["": home] })
+        _ = try await renderScreenshot(
+            NavigationStack { PageView(model: swapped, route: route, openBead: { _ in }) },
+            scene: scene, size: CGSize(width: 402, height: 874), style: .light,
+            to: dir.appendingPathComponent("links-swap.png")
+        ) { root in
+            try await waitFor("the page to be read") { swapped.read }
+            await swapped.makeLink()
+            XCTAssertNotNil(swapped.made)
+            // The full-screen layout and its web view, then the list again.
+            swapped.select(1)
+            _ = try await self.loadedPage(in: root)
+            XCTAssertNotNil(swapped.made, "a version with HTML shown")
+            swapped.select(2)
+            try await waitFor("the list") { self.webView(in: root.window ?? root) == nil }
+            try await Task.sleep(for: .milliseconds(300))
+            XCTAssertNotNil(swapped.made, "a version with none shown")
         }
     }
 

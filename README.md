@@ -201,6 +201,16 @@ an HTTP or HTTPS link opens it in the phone's browser. A page with HTML fills
 the screen, its comments, versions and information in sheets: each reads the
 page again as it opens, and on a pull down.
 
+The page's originator or an operator finds Outside links in that menu: the
+links that show the page to someone with no account, until each ends. Copy link
+is another address, which asks for a sign-in. The sheet has a row for each link
+that stands, with what it shows, the day it ends, who made it and Take back, and
+a form for another: the current version and later ones, or one version alone,
+for 1, 7 or 30 days. It asks for no confirmation or unlock. A new link's address
+is shown once, whole, with Copy and Share; the app holds it in memory alone and
+drops it when you leave the page or make another, and the yard never tells it
+again. A yard that does not answer the call has no such item.
+
 A page the yard names a deck stands above a bar instead: previous, which slide
 of how many, next, and Present. With the page's scripts running the page draws
 the number itself. Present shows the slides alone, in landscape with the screen

@@ -2627,6 +2627,78 @@ final class FakeFollowed: Followed {
         commentsAt.append((bead, text, at))
     }
 
+    /// The links its yard holds, what the reads of them refuse with, and each
+    /// read's page. `holdNextLinks` holds the next read until `releaseLinks`,
+    /// which answers it with what stood when it was asked.
+    var linksAnswer: [OutsideLink] = []
+    var linksRefuse: ApiError?
+    var linksAsked: [String] = []
+    var holdNextLinks = false
+    private var pendingLinks: (CheckedContinuation<[OutsideLink], Never>, [OutsideLink])?
+    var linksHeld: Bool { pendingLinks != nil }
+
+    func releaseLinks() {
+        guard let pending = pendingLinks else { return }
+        pendingLinks = nil
+        pending.0.resume(returning: pending.1)
+    }
+
+    func linksOfPage(_ page: String) async throws -> [OutsideLink] {
+        linksAsked.append(page)
+        if let linksRefuse { throw linksRefuse }
+        let answer = linksAnswer
+        guard holdNextLinks else { return answer }
+        holdNextLinks = false
+        return await withCheckedContinuation { pendingLinks = ($0, answer) }
+    }
+
+    /// The links it was asked to make (page, version, days), what answers the
+    /// next, and what refuses them: a made one stands in its yard.
+    var linksMade: [(String, Int64, Int)] = []
+    var madeAnswered = MadeOutsideLink(link: OutsideLink(), address: "")
+    var makeRefuse: ApiError?
+    var holdNextMake = false
+    private var pendingMake: CheckedContinuation<Void, Never>?
+    var makeHeld: Bool { pendingMake != nil }
+
+    func releaseMake() {
+        pendingMake?.resume()
+        pendingMake = nil
+    }
+
+    func makePageLink(page: String, version: Int64, days: Int) async throws -> MadeOutsideLink {
+        linksMade.append((page, version, days))
+        if holdNextMake {
+            holdNextMake = false
+            await withCheckedContinuation { pendingMake = $0 }
+        }
+        if let makeRefuse { throw makeRefuse }
+        linksAnswer.append(madeAnswered.link)
+        return madeAnswered
+    }
+
+    /// The links it was asked to end (page, link), and what refuses them.
+    var linksEnded: [(String, String)] = []
+    var endLinkRefuse: ApiError?
+    var holdNextEnd = false
+    private var pendingEnd: CheckedContinuation<Void, Never>?
+    var endHeld: Bool { pendingEnd != nil }
+
+    func releaseEnd() {
+        pendingEnd?.resume()
+        pendingEnd = nil
+    }
+
+    func endPageLink(page: String, link: String) async throws {
+        linksEnded.append((page, link))
+        if holdNextEnd {
+            holdNextEnd = false
+            await withCheckedContinuation { pendingEnd = $0 }
+        }
+        if let endLinkRefuse { throw endLinkRefuse }
+        linksAnswer.removeAll { $0.id == link }
+    }
+
     func bead(_ bead: String) async throws -> Bead {
         beadAsked.append(bead)
         defer { beadCompleted.append(bead) }

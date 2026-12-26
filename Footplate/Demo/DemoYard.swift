@@ -37,6 +37,10 @@ struct DemoYard: Sendable {
     private var decided: [DecidedAsk]
     private var beads: [String: Bead]
     let pages: [PageRow]
+    /// The outside links that stand, first made first: one on the demo's page.
+    private var links: [OutsideLink]
+    /// How many links were made, so that each new one has its own id and token.
+    private var linksMade = 0
     private var board: Flows
     private var blobs: [String: Data] = [:]
     private var refs: [String: BlobRef] = [:]
@@ -208,6 +212,8 @@ struct DemoYard: Sendable {
         let host = ProcessInfo.processInfo.environment["DEMO_PAGE_HOST"] ?? ""
         pages = [PageRow(id: page.id, title: page.title, originator: Self.user, version: 1,
                          publishedAt: publication.at, author: publication.author, host: host)]
+        links = [OutsideLink(id: "3f9a1c02", page: page.id, expires: stamped(start.addingTimeInterval(6 * 24 * hour)),
+                             by: Self.user, at: ago(hour))]
         beads = [
             page.id: page,
             "yd-4k2m": Bead(
@@ -776,6 +782,34 @@ struct DemoYard: Sendable {
     /// takes several, with `words` beside it. False where the ask is not open.
     mutating func answer(bead: String, ask: Int64, option: Int64, picks: [Int64] = [], words: String) -> Bool {
         decide(bead: bead, ask: ask, state: "answered", option: option, picks: picks, words: words)
+    }
+
+    /// The links that stand on a page, first made first; nil where `id` names
+    /// no page of the demo's.
+    func links(of id: String) -> [OutsideLink]? {
+        guard beads[id]?.stage == "page" else { return nil }
+        return links.filter { $0.page == id }
+    }
+
+    /// Makes a link as the yard does, for `days` days (0 is 7), `version` 0
+    /// following the current one. Its address is made up, on a host that
+    /// answers nobody. Nil where `id` names no page.
+    mutating func makeLink(of id: String, version: Int64, days: Int64) -> MadeOutsideLink? {
+        guard beads[id]?.stage == "page" else { return nil }
+        linksMade += 1
+        let token = sha256Hex(Data("demo link \(linksMade)".utf8))
+        let now = clock()
+        let link = OutsideLink(id: String(token.prefix(8)), page: id, version: version,
+                               expires: stamped(now.addingTimeInterval(Double(days == 0 ? 7 : days) * 24 * 3600)),
+                               by: Self.user, at: stamped(now))
+        links.append(link)
+        return MadeOutsideLink(link: link, address: "https://s-41.preview.example.invalid/\(token.prefix(43))")
+    }
+
+    /// Ends one link of a page, and answers it; nil where none of that id stands.
+    mutating func endLink(of id: String, link: String) -> OutsideLink? {
+        guard let index = links.firstIndex(where: { $0.page == id && $0.id == link }) else { return nil }
+        return links.remove(at: index)
     }
 
     /// The open ask `ask` of `bead`, as its bead has it.

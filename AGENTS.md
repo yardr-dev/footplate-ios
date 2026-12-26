@@ -157,7 +157,8 @@ Under `Footplate/`:
   and never read again after the unlock.
   A code card (`shows_code`) shows a value: `DecisionModel` reads it with
   `LoginCode` once a visit and holds it on the `AnswerCard` alone
-  (`ShownCode`; `LoginCode` prints no value), and `AskCodeView` draws it.
+  (`ShownCode`; `LoginCode` prints no value), and `AskCodeView` draws it,
+  with `ShownValue`.
   `DecisionsModel` stands the asks that wait as the desktop's Decide column
   does (`decideOrder`): the beads newest first by their newest ask, each
   bead's asks in the order they were asked; `Board.open` keeps the yard's
@@ -212,6 +213,13 @@ Under `Footplate/`:
   sheet, for the words of its comments and information. Any other address, and
   a miss, a failed yard or a wait that ran out, goes to Safari as before, the
   sheet staying up, as do a page's own links inside `PageWebView`.
+  A page's outside links are `PagesModel`'s: `open` asks `LinksOfPage` after
+  the page and the rows, and the menu's Outside links (`PageOutsideLinks`)
+  stands where the yard answered (a later read takes it away on the yard's no
+  alone). A link's address (`MadeOutsideLink`, which prints none) is in the
+  model alone, dropped with the page (`leave`), by another link or by taking
+  that link back; `ShownValue` draws it with Copy and Share, as a code card's
+  value.
   A session's Screen, the operator's alone (`Board.opensScreen` for a crew
   member's conversation, `BeadCard.session` for a bead's), is `ScreenModel`: one
   task that follows the pane's stream, or reads the pane every 2 seconds where

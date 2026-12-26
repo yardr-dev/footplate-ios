@@ -101,6 +101,17 @@ final class FollowTests: XCTestCase {
         XCTAssertEqual(peer.path, "/user/call/MailPeer")
         XCTAssertEqual(peer.header("X-Edge-Yard"), "laptop")
         assertBody(peer, #"{"to":"clerk","peer":"north","text":"Is the ledger closed?","actor":"jo"}"#)
+        // A page's outside links are listed, made and ended as the user too.
+        fake.next("/user/call/LinksOfPage", .json(200, #"{"result": []}"#))
+        let links = try await laptop.linksOfPage("yd-report")
+        XCTAssertEqual(links, [])
+        assertBody(fake.taken(), #"{"page":"yd-report","actor":"jo"}"#)
+        fake.next("/user/call/MakePageLink", .json(200, #"{"result": {"id": "3f9a1c02", "address": "https://x/y"}}"#))
+        _ = try await laptop.makePageLink(page: "yd-report", version: 2, days: 30)
+        assertBody(fake.taken(), #"{"page":"yd-report","version":2,"days":30,"actor":"jo"}"#)
+        fake.next("/user/call/EndPageLink", .json(200, #"{"result": {"id": "3f9a1c02"}}"#))
+        try await laptop.endPageLink(page: "yd-report", link: "3f9a1c02")
+        assertBody(fake.taken(), #"{"page":"yd-report","link":"3f9a1c02","actor":"jo"}"#)
     }
 
     func testStateChangesAreObserved() async throws {

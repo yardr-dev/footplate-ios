@@ -95,6 +95,109 @@ final class PageScreenTests: XCTestCase {
         XCTAssertFalse(unhosted.buttons["Copy link"].exists)
     }
 
+    /// The demo page's outside links (footplate-ios-aad0), which the gate's
+    /// render draws without the menu and the system's sheet: the menu has the
+    /// item after Information, the sheet the standing link and, once it is taken
+    /// back, none; a link made shows its address, Share opens the system's
+    /// sheet and closing it leaves the address. It is there while the page is
+    /// and gone once the page is left. In light and dark, then once at the
+    /// largest text size, with shots in PAGE_SHOTS_DIR.
+    @MainActor
+    func testTheDemoPagesOutsideLinks() {
+        continueAfterFailure = false
+        let app = XCUIApplication()
+        let previous = XCUIDevice.shared.appearance
+        defer { XCUIDevice.shared.appearance = previous }
+        for (style, word) in [(XCUIDevice.Appearance.light, "light"), (.dark, "dark")] {
+            XCUIDevice.shared.appearance = style
+            openThePage(app)
+            openTheLinks(app, shot: "links-menu-\(word)")
+            XCTAssertTrue(app.staticTexts["Follows the current version"].waitForExistence(timeout: 5))
+            shoot(app, "links-standing-\(word)")
+            app.buttons["Take back"].tap()
+            XCTAssertTrue(app.staticTexts["No link stands."].waitForExistence(timeout: 5))
+            shoot(app, "links-none-\(word)")
+
+            tap(app.buttons["Make a link"], in: app)
+            let address = app.staticTexts["link-value"]
+            XCTAssertTrue(address.waitForExistence(timeout: 10))
+            XCTAssertTrue(waitFor { address.isHittable }, "the sheet shows the address just made")
+            let made = address.label
+            XCTAssertTrue(made.hasPrefix("https://s-41.preview.example.invalid/"), made)
+            shoot(app, "links-made-\(word)")
+            tap(app.buttons["link-share"], in: app)
+            let shareSheet = app.otherElements["ActivityListView"]
+            XCTAssertTrue(shareSheet.waitForExistence(timeout: 10), "the system's share sheet")
+            shoot(app, "links-share-\(word)")
+            // The share sheet is a popover over the links sheet, with no button
+            // to close it, and each has its own dismiss region: a tap above the
+            // popover closes it alone.
+            app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.15)).tap()
+            XCTAssertTrue(waitFor { !shareSheet.exists }, "the share sheet closed")
+            XCTAssertTrue(address.waitForExistence(timeout: 5))
+            XCTAssertEqual(address.label, made, "closing the share sheet leaves the address")
+            tap(app.buttons["link-copy"], in: app)
+
+            app.buttons["sheet-done"].tap()
+            openTheLinks(app)
+            XCTAssertEqual(app.staticTexts["link-value"].label, made, "the page still stands")
+            app.buttons["sheet-done"].tap()
+            app.navigationBars["Weekend timetable"].buttons.element(boundBy: 0).tap()
+            app.staticTexts["Weekend timetable"].tap()
+            XCTAssertTrue(app.navigationBars["Weekend timetable"].waitForExistence(timeout: 10))
+            openTheLinks(app)
+            XCTAssertTrue(app.staticTexts["Follows the current version"].waitForExistence(timeout: 5))
+            XCTAssertFalse(app.staticTexts["link-value"].exists, "the address left with the page")
+            shoot(app, "links-again-\(word)")
+        }
+
+        XCUIDevice.shared.appearance = .light
+        let large = XCUIApplication()
+        large.launchArguments = ["-UIPreferredContentSizeCategoryName", "UICTContentSizeCategoryAccessibilityXXXL"]
+        openThePage(large)
+        openTheLinks(large, shot: "links-menu-largest")
+        tap(large.buttons["Make a link"], in: large)
+        XCTAssertTrue(large.staticTexts["link-value"].waitForExistence(timeout: 10))
+        shoot(large, "links-made-largest-top")
+        for button in ["link-copy", "link-share", "link-take-back", "link-make"] {
+            let found = large.buttons.matching(identifier: button).firstMatch
+            reach(found, in: large)
+            shoot(large, "links-made-largest-\(button)")
+            XCTAssertTrue(found.isHittable, button)
+        }
+    }
+
+    /// The page's menu, its Outside links item and the sheet it opens.
+    @MainActor
+    private func openTheLinks(_ app: XCUIApplication, shot: String? = nil) {
+        app.buttons["page-menu"].tap()
+        let item = app.buttons["Outside links"]
+        XCTAssertTrue(item.waitForExistence(timeout: 5))
+        if let shot { shoot(app, shot) }
+        item.tap()
+        XCTAssertTrue(app.navigationBars["Outside links"].waitForExistence(timeout: 5))
+    }
+
+    /// Brought into sight, then tapped.
+    @MainActor
+    private func tap(_ element: XCUIElement, in app: XCUIApplication) {
+        XCTAssertTrue(element.waitForExistence(timeout: 5))
+        reach(element, in: app)
+        element.tap()
+    }
+
+    /// Short, slow drags up the sheet, which opens half up, until the element
+    /// can be pressed: a swipe's momentum carries a button past at the
+    /// largest text.
+    @MainActor
+    private func reach(_ element: XCUIElement, in app: XCUIApplication) {
+        let low = app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.9))
+        let high = app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.7))
+        for _ in 0..<24 where !element.isHittable {
+            low.press(forDuration: 0.05, thenDragTo: high, withVelocity: .slow, thenHoldForDuration: 0.1)
+        }
+    }
+
     /// A pull down on the open sheet, under its bar. It reads the page
     /// again and leaves the sheet up: a sheet with no pull of its own takes
     /// this drag as a dismissal.

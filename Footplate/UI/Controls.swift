@@ -100,6 +100,59 @@ struct FlowLayout: Layout {
     }
 }
 
+/// A value the person is shown to take away (a code card's, an outside link's
+/// address), under its line: whole in the code face at the question's size, to
+/// select, then Copy and Share side by side, one under the other where the text
+/// is too large. The value is plain text, never a link. `name` names the parts
+/// to a test: `<name>-value`, `<name>-copy` and `<name>-share`.
+struct ShownValue: View {
+    var line: String
+    var value: String
+    var name: String
+    @Environment(\.dynamicTypeSize) private var dynamicTypeSize
+    @Environment(\.scenePhase) private var scenePhase
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 8) {
+            Text(line)
+                .themeType(.body)
+                .foregroundStyle(ThemeColor.textSecondary.color)
+                .frame(maxWidth: .infinity, alignment: .leading)
+            Text(verbatim: value)
+                .font(.custom(ThemeType.code.face, size: ThemeType.title.size, relativeTo: ThemeType.title.textStyle))
+                .foregroundStyle(ThemeColor.textPrimary.color)
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .fixedSize(horizontal: false, vertical: true)
+                .textSelection(.enabled)
+                // The system keeps a picture of the screen for its app
+                // switcher in a file of the app's, so the value is out of
+                // sight while the app is not in front, as a pairing's code
+                // is. The buttons stay, and a share sheet with them.
+                .opacity(scenePhase == .active ? 1 : 0)
+                .accessibilityIdentifier("\(name)-value")
+            buttons
+        }
+    }
+
+    private var buttons: some View {
+        let layout = dynamicTypeSize.isAccessibilitySize
+            ? AnyLayout(VStackLayout(spacing: 12))
+            : AnyLayout(HStackLayout(spacing: 12))
+        return layout {
+            Button("Copy") {
+                UIPasteboard.general.string = value
+            }
+            .buttonStyle(FootplateButtonStyle(primary: false))
+            .accessibilityIdentifier("\(name)-copy")
+            ShareLink(item: value) {
+                Text("Share")
+            }
+            .buttonStyle(FootplateButtonStyle(primary: false))
+            .accessibilityIdentifier("\(name)-share")
+        }
+    }
+}
+
 /// A sentence the person is told once, with its dismissal: over the
 /// places and the Pair screen.
 struct NoticeRow: View {

@@ -22,6 +22,29 @@ final class PagesModel {
     /// while the comment is sent and after a refusal, and dropped when it is
     /// sent or another version or file is shown.
     var picked: String?
+    /// The links that let someone outside read the open page, first made
+    /// first; nil while the yard has told none for it, so the page's menu has
+    /// no Outside links.
+    private(set) var links: [OutsideLink]?
+    /// The link just made, with its address: held here alone, from the answer
+    /// until the page is left or another link is made, and printed by nothing.
+    private(set) var made: MadeOutsideLink?
+    /// What the next link shows, a version from 1 or 0 for the current one and
+    /// later ones, and for how many days.
+    var linkVersion: Int64 = 0
+    var linkDays = 7
+    private(set) var making = false
+    /// The links being taken back, by id.
+    private(set) var ending: Set<String> = []
+    /// Why the last link was not made, and why the last was not taken back.
+    private(set) var makeError: String?
+    private(set) var endError: String?
+    /// What a link made or taken back answers to: another page, and the page
+    /// left, drop it.
+    private var linkVisit = UUID()
+    /// The newest read of the links: one asked before it that answers after it
+    /// is dropped.
+    private var linksRead = UUID()
     /// The slide or frame a comment opened from the list marks.
     private var mark: PageMark?
     private var route: PageRoute?
@@ -99,6 +122,10 @@ final class PagesModel {
             host = ""
             picked = nil
             mark = nil
+            links = nil
+            linkVersion = 0
+            linkDays = 7
+            dropLinkWork()
         }
         self.route = route
         read = false
@@ -125,19 +152,22 @@ final class PagesModel {
             if let shown { pictures.fetch([shown], from: followed) }
             // Bead does not carry the originator. Read the device's Pages
             // rows also for a page opened directly from a conversation chip.
-            let rows = try await followed.pages()
+            // A failed list must not hide a page already read from Bead, and
+            // the links are asked after it all the same.
+            let rows = try? await followed.pages()
             guard visit == asked, !Task.isCancelled, followers()[route.yard] === followed else { return }
-            if let row = rows.first(where: { $0.id == route.bead }) {
-                originator = row.originator
-                host = row.host
-            } else {
-                originator = nil
-                host = ""
+            if let rows {
+                if let row = rows.first(where: { $0.id == route.bead }) {
+                    originator = row.originator
+                    host = row.host
+                } else {
+                    originator = nil
+                    host = ""
+                }
             }
+            await readLinks(route, from: followed)
         } catch {
             guard visit == asked, !Task.isCancelled else { return }
-            // A failed list must not hide a page already read from Bead.
-            guard !read else { return }
             if case .refused(let code, _) = error as? ApiError, code == "not-found" {
                 page = nil
                 pageError = "This page is missing."
@@ -237,6 +267,116 @@ final class PagesModel {
             }
         }
     }
+
+    /// The versions a link may show alone, newest first, numbered as the
+    /// Versions sheet numbers them: those with an HTML file, which is all the
+    /// yard links.
+    var linkVersions: [Int64] {
+        versions.enumerated().reversed()
+            .filter { $0.element.files.contains(where: isPageHTML) }
+            .map { Int64($0.offset + 1) }
+    }
+
+    /// Makes a link as the form says, and holds its address. A tap while one
+    /// is made does nothing, and nothing is sent a second time by itself.
+    func makeLink() async {
+        guard !making, let route, let followed = followers()[route.yard] else { return }
+        let asked = linkVisit
+        making = true
+        // What was said of the last tap goes with this one.
+        makeError = nil
+        endError = nil
+        let answer: Result<MadeOutsideLink, Error>
+        do {
+            answer = .success(try await followed.makePageLink(page: route.bead, version: linkVersion, days: linkDays))
+        } catch {
+            answer = .failure(error)
+        }
+        guard linkVisit == asked else { return }
+        making = false
+        guard followers()[route.yard] === followed else { return }
+        switch answer {
+        case .success(let link):
+            made = link
+        case .failure(let error):
+            if case .refused(_, let message) = error as? ApiError {
+                makeError = message
+                return
+            }
+            // No answer that can be read: the yard may have made the link.
+            makeError = "The yard did not answer. If a new link is in the list, nobody has its address: take it back."
+        }
+        await readLinks(route, from: followed)
+    }
+
+    /// Takes one link back by its id, and reads the list again. The address of
+    /// the link just made goes with it.
+    func takeBack(_ link: OutsideLink) async {
+        guard !ending.contains(link.id), let route, let followed = followers()[route.yard] else { return }
+        let asked = linkVisit
+        ending.insert(link.id)
+        // The sentence of a link not answered for says to take it back.
+        makeError = nil
+        endError = nil
+        defer { if linkVisit == asked { ending.remove(link.id) } }
+        do {
+            try await followed.endPageLink(page: route.bead, link: link.id)
+            guard linkVisit == asked, followers()[route.yard] === followed else { return }
+            if made?.link.id == link.id { made = nil }
+        } catch {
+            guard linkVisit == asked, followers()[route.yard] === followed else { return }
+            if case .refused(_, let message) = error as? ApiError {
+                endError = message
+            } else {
+                endError = "The yard did not answer."
+            }
+        }
+        // Where the answer was lost, or the link had ended already, the list
+        // says whether its address is still worth holding.
+        let standing = await readLinks(route, from: followed)
+        if linkVisit == asked, let standing, made?.link.id == link.id, !standing.contains(where: { $0.id == link.id }) {
+            made = nil
+        }
+    }
+
+    /// The person left the page: the address of a link made goes with it, and
+    /// a link being made drops its answer. Only for the page still open, since
+    /// a screen replaced can say it went after its successor came.
+    func leave(_ route: PageRoute) {
+        guard self.route == route else { return }
+        dropLinkWork()
+    }
+
+    private func dropLinkWork() {
+        linkVisit = UUID()
+        made = nil
+        making = false
+        ending = []
+        makeError = nil
+        endError = nil
+    }
+
+    /// Reads the links of the page, and answers them where they were read. The
+    /// yard decides who may: on a visit's first read a refusal, a yard from
+    /// before the call and an answer that did not come all leave none, and the
+    /// menu has no Outside links. Later only the yard's no takes the list away,
+    /// so a read that got no answer leaves what a sheet stands on. None of them
+    /// is shown, and none takes the page from under the person.
+    @discardableResult
+    private func readLinks(_ route: PageRoute, from followed: any Followed) async -> [OutsideLink]? {
+        let asked = UUID()
+        linksRead = asked
+        do {
+            let answer = try await followed.linksOfPage(route.bead)
+            guard linksRead == asked, self.route == route, followers()[route.yard] === followed else { return nil }
+            links = answer
+            return answer
+        } catch {
+            guard linksRead == asked, self.route == route, followers()[route.yard] === followed else { return nil }
+            if case .refused = error as? ApiError { links = nil }
+            return nil
+        }
+    }
 }
 
 /// The slide or frame marked on one version's file. A tap on a comment makes a
@@ -284,5 +424,17 @@ func newestPages(_ rows: [PageRow]) -> [PageRow] {
 
 func pageVersionWords(_ number: Int64, author: String, at: String) -> String {
     ["v\(number)", author, dayClock(at, now: Date(), zone: .current)]
+        .filter { !$0.isEmpty }.joined(separator: " · ")
+}
+
+/// What a standing link shows, on its row.
+func linkShows(_ link: OutsideLink) -> String {
+    link.version == 0 ? "Follows the current version" : "Version \(link.version) alone"
+}
+
+/// Under it, the day it ends and who made it.
+func linkUntil(_ link: OutsideLink, now: Date = Date(), zone: TimeZone = .current) -> String {
+    let day = dayOf(link.expires, now: now, zone: zone)
+    return [day.isEmpty ? "" : "until \(day)", link.by]
         .filter { !$0.isEmpty }.joined(separator: " · ")
 }

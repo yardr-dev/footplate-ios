@@ -553,6 +553,19 @@ func stamp(_ instant: Date?, now: Date, zone: TimeZone) -> String {
     return formatter.string(from: instant)
 }
 
+/// The day of a time, for what ends on one: `9 Dec`, today's too, and the
+/// year where it is another than `now`'s. A time the yard wrote that cannot be
+/// read says nothing.
+func dayOf(_ at: String, now: Date, zone: TimeZone) -> String {
+    guard let instant = parseInstant(at) else { return "" }
+    var calendar = Calendar(identifier: .gregorian)
+    calendar.timeZone = zone
+    let sameYear = calendar.component(.year, from: instant) == calendar.component(.year, from: now)
+    let formatter = sameYear ? stampDayFormatter : stampYearFormatter
+    formatter.timeZone = zone
+    return formatter.string(from: instant)
+}
+
 /// A time as a person reads it on the day of `now`, as the yard's own clock
 /// says it: `15:04`, and with the day for a time that is not today, `Tue 9
 /// Dec 15:04`. Both are in `zone`. A time the yard wrote that cannot be read

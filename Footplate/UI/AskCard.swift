@@ -102,15 +102,11 @@ struct AskProposalView: View {
     }
 }
 
-/// The value a code card shows, under its context: the desktop's line, the
-/// value whole in the code face at the question's size, to select, then Copy
-/// and Share side by side, one under the other where the text is too large.
-/// While the yard is asked, and where it gave no value, one quiet line with no
-/// buttons. The value is plain text, never a link.
+/// The value a code card shows, under its context: the desktop's line, then
+/// the value with Copy and Share (`ShownValue`). While the yard is asked, and
+/// where it gave no value, one quiet line with no buttons.
 struct AskCodeView: View {
     var shown: ShownCode
-    @Environment(\.dynamicTypeSize) private var dynamicTypeSize
-    @Environment(\.scenePhase) private var scenePhase
 
     var body: some View {
         switch shown {
@@ -119,22 +115,7 @@ struct AskCodeView: View {
         case .line(let line):
             quiet(line)
         case .value(let code):
-            VStack(alignment: .leading, spacing: 8) {
-                quiet("Only you are shown this. Copy it now.")
-                Text(verbatim: code.value)
-                    .font(.custom(ThemeType.code.face, size: ThemeType.title.size, relativeTo: ThemeType.title.textStyle))
-                    .foregroundStyle(ThemeColor.textPrimary.color)
-                    .frame(maxWidth: .infinity, alignment: .leading)
-                    .fixedSize(horizontal: false, vertical: true)
-                    .textSelection(.enabled)
-                    // The system keeps a picture of the screen for its app
-                    // switcher in a file of the app's, so the value is out of
-                    // sight while the app is not in front, as a pairing's code
-                    // is. The buttons stay, and a share sheet with them.
-                    .opacity(scenePhase == .active ? 1 : 0)
-                    .accessibilityIdentifier("code-value")
-                buttons(code)
-            }
+            ShownValue(line: "Only you are shown this. Copy it now.", value: code.value, name: "code")
         }
     }
 
@@ -143,24 +124,6 @@ struct AskCodeView: View {
             .themeType(.body)
             .foregroundStyle(ThemeColor.textSecondary.color)
             .frame(maxWidth: .infinity, alignment: .leading)
-    }
-
-    private func buttons(_ code: LoginCode) -> some View {
-        let layout = dynamicTypeSize.isAccessibilitySize
-            ? AnyLayout(VStackLayout(spacing: 12))
-            : AnyLayout(HStackLayout(spacing: 12))
-        return layout {
-            Button("Copy") {
-                UIPasteboard.general.string = code.value
-            }
-            .buttonStyle(FootplateButtonStyle(primary: false))
-            .accessibilityIdentifier("code-copy")
-            ShareLink(item: code.value) {
-                Text("Share")
-            }
-            .buttonStyle(FootplateButtonStyle(primary: false))
-            .accessibilityIdentifier("code-share")
-        }
     }
 }
 

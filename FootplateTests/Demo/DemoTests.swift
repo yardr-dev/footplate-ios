@@ -170,6 +170,18 @@ final class DemoTests: XCTestCase {
         pages.draft = "Keep both departures."
         await pages.comment()
         XCTAssertEqual(pages.comments.last?.text, "Keep both departures.")
+        // The page has one outside link; another is made, at an address that
+        // answers nobody, and taken back.
+        XCTAssertEqual(pages.links?.map(\.version), [0])
+        pages.linkVersion = 1
+        pages.linkDays = 30
+        await pages.makeLink()
+        let made = try XCTUnwrap(pages.made)
+        XCTAssertEqual(URL(string: made.address)?.host(), "s-41.preview.example.invalid")
+        XCTAssertEqual(pages.links?.map(\.version), [0, 1])
+        await pages.takeBack(made.link)
+        XCTAssertNil(pages.made)
+        XCTAssertEqual(pages.links?.map(\.version), [0])
     }
 
     func testASearchIsAnsweredInMemory() async throws {

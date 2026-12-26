@@ -605,6 +605,18 @@ extension Follower: Followed {
         try await client.commentPage(bead: bead, text: text, at: at, actor: me())
     }
 
+    func linksOfPage(_ page: String) async throws -> [OutsideLink] {
+        try await client.linksOfPage(page: page, actor: me())
+    }
+
+    func makePageLink(page: String, version: Int64, days: Int) async throws -> MadeOutsideLink {
+        try await client.makePageLink(page: page, version: version, days: days, actor: me())
+    }
+
+    func endPageLink(page: String, link: String) async throws {
+        try await client.endPageLink(page: page, link: link, actor: me())
+    }
+
     func bead(_ bead: String) async throws -> Bead {
         try await client.bead(bead)
     }

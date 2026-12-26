@@ -329,6 +329,34 @@ final class YardClient: Sendable {
         _ = try await call(method: "CommentPage", args: ["bead": bead, "text": text, "at": at, "actor": actor])
     }
 
+    /// The links that stand on a page, first made first: the originator's and
+    /// the operators' to read. A yard from before it has no such method.
+    func linksOfPage(page: String, actor: String) async throws -> [OutsideLink] {
+        try await list(method: "LinksOfPage", args: ["page": page, "actor": actor], of: OutsideLink.self)
+    }
+
+    /// Makes a link that shows the page to whoever holds its address, for
+    /// `days` days, `version` 0 following the current one. The yard waits for
+    /// the edge's host, so it can take 20 seconds, and it says the address this
+    /// once: an answer with none is not what docs/api.md says, and the value is
+    /// in no description or error of ours.
+    func makePageLink(page: String, version: Int64, days: Int, actor: String) async throws -> MadeOutsideLink {
+        let args: [String: Any] = ["page": page, "version": version, "days": days, "actor": actor]
+        let reply = try await call(method: "MakePageLink", args: args)
+        guard let address = MadeOutsideLink.address(in: reply.whole["result"] as? [String: Any]) else {
+            throw ApiError.protocol(what: "MakePageLink: the answer holds no address")
+        }
+        let link = try decode("MakePageLink", OutsideLink.self, from: resultData(reply))
+        return MadeOutsideLink(link: link, address: address)
+    }
+
+    /// Ends one link of a page, by its id: its address opens nothing from the
+    /// next request. Answers the link that ended.
+    @discardableResult
+    func endPageLink(page: String, link: String, actor: String) async throws -> OutsideLink {
+        try await answer(method: "EndPageLink", args: ["page": page, "link": link, "actor": actor], as: OutsideLink.self)
+    }
+
     /// The flows view: the depots as lines with the open beads on
     /// each. A device's viewer is its user, which the yard reads from
     /// the token and fills in where the call leaves it out, so none is
