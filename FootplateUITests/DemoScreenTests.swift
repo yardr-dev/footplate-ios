@@ -231,15 +231,29 @@ final class DemoScreenTests: XCTestCase {
         app.menuItems["Paste"].tap()
         XCTAssertEqual(field.value as? String, "select 1;\nselect 2;")
         attach(app, "Demo code pasted")
-        // A long-press on the letter still offers the whole of it, fences
-        // and all, over its code block as over its words.
+        // A hold on a letter's words is the system's (footplate-ios-j9p8):
+        // its Copy, of the paragraph held, and no menu of the app's own.
         field.typeText(String(repeating: XCUIKeyboardKey.delete.rawValue, count: "select 1;\nselect 2;".count))
-        let code = app.staticTexts.matching(NSPredicate(format: "label CONTAINS 'select 1;'")).firstMatch
-        XCTAssertTrue(code.waitForExistence(timeout: 10))
-        code.press(forDuration: 1.2)
-        XCTAssertTrue(app.buttons["Copy message"].waitForExistence(timeout: 5))
-        attach(app, "Demo copy message over a code block")
-        app.buttons["Copy message"].tap()
+        let words = app.staticTexts.matching(NSPredicate(format: "label == 'Run this:'")).firstMatch
+        XCTAssertTrue(words.waitForExistence(timeout: 10))
+        words.press(forDuration: 1.2)
+        XCTAssertTrue(app.menuItems["Copy"].waitForExistence(timeout: 5))
+        XCTAssertFalse(app.collectionViews.buttons["Copy message"].exists, "no hold menu of the app's")
+        attach(app, "Demo system menu over a letter")
+        app.menuItems["Copy"].tap()
+        field.press(forDuration: 1.2)
+        app.menuItems["Paste"].tap()
+        XCTAssertEqual(field.value as? String, "Run this:")
+        // Under each letter stands its own Copy, which takes the whole of it,
+        // fences and all: the newest letter's is the last.
+        field.typeText(String(repeating: XCUIKeyboardKey.delete.rawValue, count: "Run this:".count))
+        let copies = app.buttons.matching(identifier: "letter-copy")
+        XCTAssertTrue(copies.firstMatch.waitForExistence(timeout: 10))
+        let letterCopy = copies.element(boundBy: copies.count - 1)
+        XCTAssertEqual(letterCopy.label, "Copy message")
+        attach(app, "Demo letter with its copy icon")
+        letterCopy.tap()
+        XCTAssertEqual(letterCopy.label, "Copied")
         field.press(forDuration: 1.2)
         app.menuItems["Paste"].tap()
         XCTAssertEqual(field.value as? String, "Run this:\n```\nselect 1;\nselect 2;\n```")

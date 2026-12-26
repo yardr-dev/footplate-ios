@@ -4,9 +4,9 @@ import UIKit
 import XCTest
 import os
 
-// A long-press on a letter offers its whole text to copy, the
-// person's own and the yard's alike; a letter with no text (an
-// image alone) offers nothing. A known full id chips in mail, and an
+// A letter's Copy takes its whole text, the person's own and the
+// yard's alike; a letter with no text (an image alone) has none to
+// take. A known full id chips in mail, and an
 // unknown one is asked about once: the yard confirming it chips it,
 // refusing it leaves it plain, and answering nothing for want of a
 // link asks again when mail next comes into view. A chip's tap

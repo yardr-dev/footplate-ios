@@ -154,17 +154,22 @@ struct ShownValue: View {
 }
 
 /// A quiet Copy of words taken whole, with no frame and no ground: a target of
-/// 48 points with its glyph in the middle. For two seconds after a tap the glyph
-/// is a tick and it says Copied.
+/// 48 points with its glyph in the middle. Under a letter it is smaller: a
+/// 14-point glyph in a row 40 high, its target reaching 4 points more over the
+/// gap below. For two seconds after a tap the glyph is a tick and it says
+/// Copied.
 struct CopyIcon: View {
     /// How far the target reaches past the glyph on each side. A caller pulls
     /// the icon over its margin by this, to stand the glyph in line with its
-    /// words.
+    /// words; `underLetterInset` is the same for the smaller one.
     static let glyphInset: CGFloat = 15
+    static let underLetterInset: CGFloat = 16.33
 
     var text: String
     /// What a screen reader calls it while it has not just copied.
     var label: String
+    /// The smaller one that stands under a letter (footplate-ios-j9p8).
+    var underLetter = false
     @State private var copied = false
 
     var body: some View {
@@ -173,10 +178,10 @@ struct CopyIcon: View {
             copied = true
         } label: {
             Image(systemName: copied ? "checkmark" : "square.on.square")
-                .font(.system(size: 17))
+                .font(.system(size: underLetter ? 14 : 17))
                 .foregroundStyle((copied ? ThemeColor.textPrimary : ThemeColor.textSecondary).color)
-                .frame(width: 48, height: 48)
-                .contentShape(Rectangle())
+                .frame(width: 48, height: underLetter ? 40 : 48)
+                .contentShape(Rectangle().size(width: 48, height: underLetter ? 44 : 48))
         }
         .buttonStyle(.plain)
         .accessibilityLabel(copied ? "Copied" : label)

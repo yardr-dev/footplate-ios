@@ -127,7 +127,9 @@ private struct KeepingPlace: UIViewRepresentable {
 // state word stand in the place's header (`ChatScreen`), over the tabs; the
 // letters oldest first with the newest at the foot, the correspondent's the
 // width of the screen on no surface and the person's own in a bubble at the
-// right, each drawn by its Markdown (`MessageText`); its images under its
+// right, each drawn by its Markdown (`MessageText`), its words selected by
+// the system's own hold, and under it a Copy of the whole letter beside its
+// time (`LetterFoot`, footplate-ios-j9p8); its images under its
 // text, opened full on tap, and its other files as rows, each with its size
 // and a Save that offers the file to the system's Files dialog
 // (footplate-ios-6frj); the composer, one box, holding the field
@@ -143,7 +145,7 @@ private struct KeepingPlace: UIViewRepresentable {
 // tapped opens its bead as a sheet over the conversation, with an
 // Open on the line under the card; a bead that is a page is not shown
 // there, but opened on the Pages place. An ask stands under the first letter
-// that names it, between the letter's words (or bubble) and its time, or by
+// that names it, between the letter's words (or bubble) and its foot, or by
 // itself between the letters at the time it was asked, as a card (`AskRow`):
 // the question, then which ask and how long, or the answer once it is decided.
 // A tap anywhere on it opens the card in Decide, where it is answered
@@ -467,16 +469,19 @@ struct ConversationScreen: View {
     /// The person's own letter is a bubble on the right, as wide as its
     /// words and no wider than the conversation less `bubbleRoom` at the left;
     /// any other (the crew's, the yard's notices) is drawn the width of the
-    /// conversation on no surface. The cards of the asks it names stand under
-    /// it and over its time, the width of the conversation whoever wrote it,
-    /// for a box inside the bubble would be a box in a box.
+    /// conversation on no surface. Its words are selected by the system's own
+    /// hold, and under it stands `LetterFoot`, the Copy of the whole letter
+    /// and the time. The cards of the asks it names stand under it and over
+    /// that foot, the width of the conversation whoever wrote it, for a box
+    /// inside the bubble would be a box in a box.
     private func letterBubble(_ letter: Shown, beads: Set<String>, saving: Bool, opened: String?) -> some View {
         let bubble = RoundedRectangle(cornerRadius: 8)
-        // The room is the bubble's and the time's: a card takes it too.
+        // The room is the bubble's and the foot's: a card takes it too.
         let room: CGFloat = letter.mine ? bubbleRoom : 0
+        let copy = copyableMessage(letter)
         return VStack(alignment: letter.mine ? .trailing : .leading, spacing: 0) {
             VStack(alignment: .leading, spacing: 4) {
-                if let copy = copyableMessage(letter) {
+                if copy != nil {
                     // Equatable, so a letter whose words and beads are
                     // unchanged is not read into blocks again when
                     // another letter arrives or a row moves
@@ -484,11 +489,7 @@ struct ConversationScreen: View {
                     MessageText(text: letter.text, beads: beads)
                         .equatable()
                         .environment(\.openURL, letterLinks)
-                        .contextMenu {
-                            Button("Copy message") {
-                                UIPasteboard.general.string = copy
-                            }
-                        }
+                        .textSelection(.enabled)
                 }
                 if !letter.images.isEmpty {
                     pictureTiles(letter)
@@ -512,14 +513,8 @@ struct ConversationScreen: View {
                 }
                 .padding(.top, cardRoom)
             }
-            if !letter.time.isEmpty {
-                Text(letter.time)
-                    .themeType(.meta)
-                    .foregroundStyle(ThemeColor.textSecondary.color)
-                    .padding(.horizontal, letter.mine ? 12 : 0)
-                    .padding(.leading, room)
-                    .padding(.top, letter.mine ? 2 : 6)
-            }
+            LetterFoot(copy: copy, time: letter.time, mine: letter.mine)
+                .padding(.leading, room)
         }
         .frame(maxWidth: .infinity, alignment: letter.mine ? .trailing : .leading)
     }
@@ -576,6 +571,42 @@ struct ConversationScreen: View {
             }
         }
         .padding(.top, letter.text.isEmpty ? 0 : 8)
+    }
+}
+
+/// What stands under a letter (footplate-ios-j9p8): its icons, then the time
+/// beside them. The one icon is the Copy of the whole letter; the thumbs
+/// (footplate-ios-sdkk) join it. The row is 40 points high and holds the room
+/// around it, so no more stands over it. A letter with no text has nothing to
+/// copy: the time alone, in the room it had. At the left of another's letter
+/// the row is pulled over the margin, so that the glyph and the words share an
+/// edge; at the person's right the time ends where the bubble's words do.
+private struct LetterFoot: View {
+    var copy: String?
+    var time: String
+    /// The person's own, at the right.
+    var mine: Bool
+
+    var body: some View {
+        if let copy {
+            HStack(spacing: 0) {
+                CopyIcon(text: copy, label: "Copy message", underLetter: true)
+                    .accessibilityIdentifier("letter-copy")
+                if !time.isEmpty { timeText }
+            }
+            .padding(.leading, mine ? 0 : -CopyIcon.underLetterInset)
+            .padding(.trailing, mine ? 12 : 0)
+        } else if !time.isEmpty {
+            timeText
+                .padding(.horizontal, mine ? 12 : 0)
+                .padding(.top, mine ? 2 : 6)
+        }
+    }
+
+    private var timeText: some View {
+        Text(time)
+            .themeType(.meta)
+            .foregroundStyle(ThemeColor.textSecondary.color)
     }
 }
 

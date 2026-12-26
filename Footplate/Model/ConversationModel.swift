@@ -38,9 +38,9 @@ struct Shown: Equatable, Sendable {
     var asks: [AskPreview] = []
 }
 
-/// The whole text a long-press on the letter offers to copy, or nil
-/// where the letter has none (an image alone). The copy is the
-/// letter's words entire, never one link of them.
+/// The whole text the letter's Copy takes, or nil where the letter has
+/// none (an image alone), which has no Copy. The copy is the letter's
+/// words entire, never one link of them.
 func copyableMessage(_ letter: Shown) -> String? {
     letter.text.isEmpty ? nil : letter.text
 }

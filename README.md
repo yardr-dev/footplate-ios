@@ -300,6 +300,11 @@ has no Change. The phone draws an ask that takes several picks as a plain one
 and answers one pick, as the yard allows, so Change chooses the first of the
 picks that stand. A yard that sends none of these fields is drawn as before.
 
+A letter's words are selected by the system's own hold, as a card's are. Under
+each letter stands a small copy icon, always shown, with the time beside it: it
+copies the whole letter as it was written, its marks and code fences with it. A
+letter with no words has its time alone.
+
 A letter's pictures are drawn under its words and open full size on a tap. The
 phone draws each tile from a small preview, made in the background and kept in
 memory, so that opening and scrolling a thread does not wait for large pictures
@@ -323,7 +328,8 @@ It is a card with a chevron, and a tap anywhere on it opens the ask in Decide,
 where it is answered; back from there goes to the Decide list, and the
 conversation waits in Chat. The conversation answers nothing and reads no bead,
 ask text or picture for an ask: a card is drawn from the queue's own line. Under
-a letter it stands between the letter's words, or your own bubble, and its time.
+a letter it stands between the letter's words, or your own bubble, and the copy
+icon and time under them.
 
 The card leads with the question's first line, over `Waiting on you · ask 3 ·
 asked 2h`, with `secret ask` for a secret, which shows no value, and `run ask`

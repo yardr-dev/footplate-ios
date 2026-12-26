@@ -273,7 +273,8 @@ Under `Footplate/`:
   after the rows, in their scroll, elsewhere (a small phone, a large text
   size). The shared controls (`NoteFiles` among them: a note's
   pictures and files under its words; a letter's file rows, with their Save,
-  are `ConversationScreen`'s, and so are its pictures, equal square tiles in a
+  are `ConversationScreen`'s, and so is its foot, `LetterFoot` (its icons,
+  `CopyIcon` alone today, then the time), and its pictures, equal square tiles in a
   wrapping row (`FlowLayout`), the composer's picked pictures the same tiles
   smaller, each with its cross until a send carries it, `ComposerShown.tiles`;
   a tile draws a preview its own size, which `PicturePreview` makes by ImageIO
