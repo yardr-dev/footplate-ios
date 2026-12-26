@@ -51,16 +51,19 @@ func verticalScroll(in view: UIView, tallerThan height: CGFloat = 400) -> UIScro
 /// which App Store Connect refuses. `settle` is how long the window stands
 /// before it is drawn: a view that opens with a push or a sheet needs more than
 /// the default. `ready` can wait for the view's content in place of that delay.
+/// `extraSafeArea` adds to the window's safe area, for the parts a window drawn
+/// in a test lacks, such as the sides of a phone held sideways.
 @MainActor
 @discardableResult
 func renderScreenshot(
     _ view: some View, scene: UIWindowScene, size: CGSize, scale: CGFloat = 3, style: UIUserInterfaceStyle,
-    opaque: Bool = false, settle: Duration = .milliseconds(700), to file: URL,
-    ready: ((UIView) async throws -> Void)? = nil
+    opaque: Bool = false, extraSafeArea: UIEdgeInsets = .zero, settle: Duration = .milliseconds(700),
+    to file: URL, ready: ((UIView) async throws -> Void)? = nil
 ) async throws -> UIImage {
     // As the scene draws it: the accent is the app's, not the system's.
     let hosting = UIHostingController(rootView: AnyView(view.tint(ThemeColor.textAccent.color)))
     hosting.overrideUserInterfaceStyle = style
+    hosting.additionalSafeAreaInsets = extraSafeArea
     let window = UIWindow(windowScene: scene)
     // A sheet takes its traits from the window, not from the controller.
     window.overrideUserInterfaceStyle = style

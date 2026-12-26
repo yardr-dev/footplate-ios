@@ -58,7 +58,7 @@ struct DemoBanner: View {
                 .fill(ThemeColor.borderSubtle.color)
                 .frame(height: 1)
         }
-        .background(ThemeColor.surfaceRaised.color.ignoresSafeArea(edges: .top))
+        .background(ThemeColor.surfaceRaised.color.ignoresSafeArea(edges: [.top, .horizontal]))
         .accessibilityElement(children: .contain)
     }
 }

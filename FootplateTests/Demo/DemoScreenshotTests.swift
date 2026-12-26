@@ -11,8 +11,9 @@ import XCTest
 // largest text size too. Hand-run for the bead note; the gate
 // runs it too, and it asserts that each screen renders non-empty, that the
 // demo has data to draw, that the question's card opened from Chat draws
-// as the one over Decide's list, and that the banner and the header are
-// lower at a large text size where the height is compact. PNGs land in
+// as the one over Decide's list, that the banner and the header are
+// lower at a large text size where the height is compact, and that the
+// banner's fill runs to the sides of a phone held sideways. PNGs land in
 // `TEST_RUNNER_DEMO_SHOTS_DIR`, or the temporary directory's `demo-shots`
 // where that names none.
 @MainActor
@@ -178,15 +179,6 @@ final class DemoScreenshotTests: XCTestCase {
     /// out a level apart, in a few pixels, from one window to the next.
     private func largestStep(from one: UIImage, to other: UIImage) throws -> Int {
         let row = Int(one.size.width * one.scale) * 4
-        func bytes(of image: UIImage) throws -> Data {
-            let bitmap = try XCTUnwrap(image.cgImage, "nothing drawn")
-            let context = try XCTUnwrap(CGContext(
-                data: nil, width: bitmap.width, height: bitmap.height, bitsPerComponent: 8, bytesPerRow: row,
-                space: CGColorSpaceCreateDeviceRGB(), bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue
-            ))
-            context.draw(bitmap, in: CGRect(x: 0, y: 0, width: bitmap.width, height: bitmap.height))
-            return Data(bytes: try XCTUnwrap(context.data), count: row * bitmap.height)
-        }
         let a = try bytes(of: one)
         let b = try bytes(of: other)
         var step = 0
@@ -198,6 +190,26 @@ final class DemoScreenshotTests: XCTestCase {
             }
         }
         return step
+    }
+
+    /// A drawn picture's pixels as 8-bit RGBA, row by row from the top,
+    /// whatever depth it was drawn at.
+    private func bytes(of image: UIImage) throws -> Data {
+        let bitmap = try XCTUnwrap(image.cgImage, "nothing drawn")
+        let row = bitmap.width * 4
+        let context = try XCTUnwrap(CGContext(
+            data: nil, width: bitmap.width, height: bitmap.height, bitsPerComponent: 8, bytesPerRow: row,
+            space: CGColorSpaceCreateDeviceRGB(), bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue
+        ))
+        context.draw(bitmap, in: CGRect(x: 0, y: 0, width: bitmap.width, height: bitmap.height))
+        return Data(bytes: try XCTUnwrap(context.data), count: row * bitmap.height)
+    }
+
+    /// The colour of a drawn picture at a point of the window.
+    private func colour(of image: UIImage, at point: CGPoint) throws -> [UInt8] {
+        let row = Int(image.size.width * image.scale)
+        let start = (Int(point.y * image.scale) * row + Int(point.x * image.scale)) * 4
+        return Array(try bytes(of: image)[start..<start + 4])
     }
 
     func testTheDemoProvidersListAndCardRender() async throws {
@@ -256,6 +268,43 @@ final class DemoScreenshotTests: XCTestCase {
         for (name, view) in [("banner", AnyView(DemoBanner(onLeave: {}))), ("header", AnyView(header))] {
             XCTAssertLessThan(height(view, .accessibility2, .compact), height(view, .accessibility2, .regular), name)
             XCTAssertEqual(height(view, .large, .compact), height(view, .large, .regular), name)
+        }
+    }
+
+    // Held sideways a phone has safe area at its sides, and the banner's raised
+    // fill runs through it to both edges of the screen, as the header's ground
+    // under it does (footplate-ios-r0wt). The words and the button stay inside
+    // the safe area, so a point just inside it is clear of them.
+    func testTheBannersFillRunsToTheSidesOfAPhoneHeldSideways() async throws {
+        let scene = try scene()
+        let dir = try shots()
+        let size = CGSize(width: 874, height: 402)
+        // The banner at the top of the window over a ground of another colour,
+        // which shows where the fill stops: the window's own is as white as
+        // the fill in light.
+        let banner = DemoBanner(onLeave: {})
+            .frame(maxHeight: .infinity, alignment: .top)
+            .background(Color.red.ignoresSafeArea())
+        for (style, word) in [(UIUserInterfaceStyle.dark, "dark"), (.light, "light")] {
+            var safe = UIEdgeInsets.zero
+            let shot = try await renderScreenshot(
+                banner, scene: scene, size: size, style: style,
+                extraSafeArea: UIEdgeInsets(top: 0, left: 62, bottom: 0, right: 62),
+                to: dir.appendingPathComponent("banner-sideways-\(word).png")
+            ) { view in
+                try await waitFor("the window's side safe area") {
+                    view.safeAreaInsets.left >= 62 && view.safeAreaInsets.right >= 62
+                }
+                safe = view.safeAreaInsets
+            }
+            XCTAssertGreaterThanOrEqual(min(safe.left, safe.right), 62, "\(word): the window has its sides")
+            // A height among the banner's own rows.
+            let y = safe.top + 10
+            let fill = try colour(of: shot, at: CGPoint(x: safe.left + 5, y: y))
+            let ground = try colour(of: shot, at: CGPoint(x: safe.left + 5, y: size.height - 20))
+            XCTAssertNotEqual(fill, ground, "\(word): the height is inside the banner's fill")
+            XCTAssertEqual(try colour(of: shot, at: CGPoint(x: 5, y: y)), fill, "\(word): the left side")
+            XCTAssertEqual(try colour(of: shot, at: CGPoint(x: size.width - 5, y: y)), fill, "\(word): the right side")
         }
     }
 
