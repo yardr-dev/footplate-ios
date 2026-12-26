@@ -119,16 +119,20 @@ on_sim() {
 }
 # A cold simulator that xcodebuild boots for itself can refuse the app's launch
 # with Busy before any test runs (footplate-ios-ts3d). So under the lock, boot it
-# and wait until it is ready first; bootstatus returns at once for one that is.
+# and wait until it is ready first. Shut it down before that, on every run: a UI
+# test that failed or was killed can leave it sideways (79 layout tests failed
+# for that on 26 Dec 2026), simctl can neither read nor set the orientation, and
+# a new boot stands upright.
 # xcodebuild shuts down only a simulator it booted itself, so this one stays
-# booted after the run for the next run of the same session. scripts/sims-down
-# shuts it down when the depot's sessions are done. The quoted script is
-# the inner shell's own: its $1 is the simulator, its $2 the pid file, its $@
-# the xcodebuild arguments.
+# booted after the run. scripts/sims-down shuts it down when the depot's sessions
+# are done. The quoted script is the inner shell's own: its $1 is the simulator,
+# its $2 the pid file, its $@ the xcodebuild arguments.
 # The bare run and a named one both go through this function, so the lock, the
 # boot and the destination have one copy: its own $1, if any, is the suite.
 gate() {
   on_sim sh -ec '
+    # This fails for a simulator that is down already, which is as good.
+    xcrun simctl shutdown "$1" 2>/dev/null || true
     xcrun simctl bootstatus "$1" -b
     # A by-hand UI walk can leave the simulator in light, and unstyled shots follow it.
     xcrun simctl ui "$1" appearance dark

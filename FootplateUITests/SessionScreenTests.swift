@@ -11,7 +11,8 @@ final class SessionScreenTests: XCTestCase {
     func testASessionsScreenFromEachOfItsEntries() {
         continueAfterFailure = false
         let device = XCUIDevice.shared
-        defer { device.orientation = .portrait }
+        // Not a defer, which a failing test never runs: the next test would start sideways.
+        addTeardownBlock { @MainActor in XCUIDevice.shared.orientation = .portrait }
         device.orientation = .portrait
         let app = XCUIApplication()
         app.terminate()

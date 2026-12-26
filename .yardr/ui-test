@@ -80,10 +80,9 @@ on_sim() {
 # its SpringBoard has crashed and started again, the app no longer turns until a
 # new boot, and bootstatus takes such a simulator for ready (footplate-ios-7bhz).
 # xcodebuild shuts down only a simulator it booted itself, so this one stays
-# booted after the run: leave it, the gate's next run starts warm. run takes the
-# names and makes one -only-testing of each. The quoted script is the inner
-# shell's own: its $1 is the simulator, its $2 the app, its $@ the xcodebuild
-# arguments.
+# booted after the run: leave it. run takes the names and makes one
+# -only-testing of each. The quoted script is the inner shell's own: its $1 is
+# the simulator, its $2 the app, its $@ the xcodebuild arguments.
 run() {
   for name; do
     set -- "$@" "-only-testing:FootplateUITests/$name"

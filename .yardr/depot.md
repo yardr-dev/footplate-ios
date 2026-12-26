@@ -9,7 +9,8 @@ A class that needs a paired simulator runs in one call with `AAPairForHand`, aga
 Several FootplateTests suites are several runs of `.yardr/test`.
 A run outside the lock shows up as "Test crashed with signal kill" in whatever test the other run was at.
 A screenshot suite takes its output directory as `TEST_RUNNER_<X>_SHOTS_DIR` (xcodebuild strips `TEST_RUNNER_` for the test host and drops an unprefixed `<X>_SHOTS_DIR`, which the script refuses before it runs anything), for example `TEST_RUNNER_CREW_SHOTS_DIR=$(mktemp -d) sh .yardr/test CrewScreenshotTests`.
-The gate sets the simulator to dark appearance at each run, so a by-hand walk's appearance doesn't carry over.
+The gate boots the simulator anew and sets it to dark appearance at each run, so a turn or an appearance left by an earlier run or a walk by hand doesn't carry over.
+The gate's simulator (the iOS 26.3 runtime) draws every emoji as a boxed question mark, wider than the emoji is: the runtime lacks the font file, and the app is not at fault. A shot with emoji from it shows neither the emoji nor the width of its line, so say so beside the shot (footplate-ios-rg1b).
 A targeted run that executes no tests fails, naming the suite: a name that matches nothing is a typo, not a pass, and a skipped test is not an executed one, so a suite that skips every test fails too.
 A test that needs a real iPhone is run by hand and named in the bead's note as not run by the gate.
 A session that needs a simulator uses the gate's (`sim=` in `.yardr/test`), which a run of either script boots, and leaves it running.

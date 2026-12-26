@@ -71,10 +71,15 @@ import os
 import sys
 from pathlib import Path
 
-if sys.argv[1] == "simctl" and sys.argv[2] in ("bootstatus", "ui"):
+if sys.argv[1] == "simctl" and sys.argv[2] in ("shutdown", "bootstatus", "ui"):
+    what = " ".join(sys.argv[1:])
+    # A call to the simulator outside the lock would hit another run's.
+    if os.environ.get("TEST_LOCKED") != "1":
+        what = "unlocked: " + what
     with Path(os.environ["TEST_SIM_LOG"]).open("a") as output:
-        output.write(" ".join(sys.argv[1:]) + "\n")
-    sys.exit(0)
+        output.write(what + "\n")
+    # simctl ends a shutdown of a simulator that is down already in 149.
+    sys.exit(149 if sys.argv[2] == "shutdown" else 0)
 if sys.argv[1] == "xcresulttool":
     with Path(os.environ["TEST_XCRUN_LOG"]).open("a") as output:
         output.write("\n".join(sys.argv[1:]) + "\n")
@@ -282,14 +287,20 @@ class GateDiagnosisTests(unittest.TestCase):
         self.assertFalse(self.bundle_path().exists(), "a pass should remove its bundle")
         self.assertFalse(self.xcrun_log.exists(), "xcresulttool should not run")
         self.assertEqual(self.script_tests_run(), SCRIPT_TESTS)
-        # A by-hand UI walk can leave the simulator in light, so the run sets
-        # dark on the simulator it tests on, once that one is up and before the
-        # tests start.
+        # A UI test that failed or was killed can leave the simulator sideways,
+        # so the run shuts it down and boots it anew, and one that is down
+        # already does not stop the run. A by-hand UI walk can leave it in light,
+        # so the run sets dark on it, once it is up and before the tests start.
         argv = self.argv_log.read_text().splitlines()
         sim = argv[argv.index("-destination") + 1].split("id=")[1]
         self.assertEqual(
             self.sim_log.read_text().splitlines(),
-            [f"simctl bootstatus {sim} -b", f"simctl ui {sim} appearance dark", "xcodebuild"],
+            [
+                f"simctl shutdown {sim}",
+                f"simctl bootstatus {sim} -b",
+                f"simctl ui {sim} appearance dark",
+                "xcodebuild",
+            ],
         )
 
     def test_failure_without_bundle_says_so(self):
