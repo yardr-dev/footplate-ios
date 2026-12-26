@@ -759,6 +759,19 @@ final class CrewScreenshotTests: XCTestCase {
         func drawn(_ color: UIColor, in image: UIImage) throws -> [CGSize] {
             try patches(of: color, tolerance: 12, in: image).filter { $0.width > 8 }.map(\.size)
         }
+        /// What stands in a window right now.
+        func seen(_ view: UIView) -> UIImage {
+            UIGraphicsImageRenderer(bounds: view.bounds).image { _ in
+                view.drawHierarchy(in: view.bounds, afterScreenUpdates: true)
+            }
+        }
+        /// Held until `done`, or the deadline: the effect, not a wait.
+        func until(_ done: () throws -> Bool) async throws {
+            let deadline = ContinuousClock.now + .seconds(10)
+            while try !done(), ContinuousClock.now <= deadline {
+                try await Task.sleep(for: .milliseconds(100))
+            }
+        }
         func shot(_ name: String, _ size: CGSize) async throws -> UIImage {
             try await renderScreenshot(
                 ConversationScreen(model: conversation, line: line, yard: "", with: "yardmaster")
@@ -788,6 +801,18 @@ final class CrewScreenshotTests: XCTestCase {
             if !rows.contains(where: { abs($0 - y) <= 2 }) { rows.append(y) }
         }
         XCTAssertEqual(rows.count, 5, "one row for the one, one for the three and three for the seven: \(rows)")
+
+        // Seen once, the pictures stand in the first frame of a screen opened
+        // again (footplate-ios-m8fs): drawn with nothing yielded, so that no
+        // tile's task has run.
+        let again = try await renderScreenshot(
+            ConversationScreen(model: conversation, line: line, yard: "", with: "yardmaster"),
+            scene: scene, size: CGSize(width: 402, height: 1100), style: .light,
+            to: dir.appendingPathComponent("conversation-tiles-again.png"), ready: { _ in }
+        )
+        for (color, what) in [(pink, "wide"), (cyan, "tall"), (violet, "tiny"), (blue, "one")] {
+            XCTAssertEqual(try drawn(color, in: again).count, 1, "\(what) stands in the first frame")
+        }
 
         let side = try await shot("conversation-tiles-side", CGSize(width: 874, height: 402))
         XCTAssertGreaterThanOrEqual(try tiles(100, in: side).count, 7, "the seven, whole, on the side")
@@ -830,6 +855,56 @@ final class CrewScreenshotTests: XCTestCase {
         followed.releasePut()
         await sending.value
         conversation.leave()
+
+        // Bytes that are no picture, and a picture the yard holds no more:
+        // each tile says its name.
+        let broken = Data([0x89, 0x50, 0x4E, 0x47, 0x0D, 0x0A, 0x1A, 0x0A]) + Data("no picture".utf8)
+        let (unhad, unhadLine) = try await openConversation([
+            Letter(seq: 16, at: "2026-10-08T09:33:00Z", from: "yardmaster", to: "jo", text: "Neither can be drawn.", files: [
+                BlobRef(hash: sha256Hex(broken), kind: "image/png", bytes: Int64(broken.count), name: "broken.png"),
+                BlobRef(hash: sha256Hex(Data("gone".utf8)), kind: "image/png", bytes: 4, name: "gone.png"),
+            ]),
+        ], boardAsks: false) { $0.blobs = [sha256Hex(broken): broken] }
+        let answered = ContinuousClock.now + .seconds(10)
+        while !unhad.state.letters[0].images.allSatisfy({ $0.bytes != nil || $0.missed }), ContinuousClock.now <= answered {
+            try await Task.sleep(for: .milliseconds(10))
+        }
+        XCTAssertEqual(unhad.state.letters[0].images.map(\.missed), [false, true])
+        var said = ""
+        try await renderScreenshot(
+            ConversationScreen(model: unhad, line: unhadLine, yard: "", with: "yardmaster"),
+            scene: scene, size: CGSize(width: 402, height: 874), style: .light,
+            to: dir.appendingPathComponent("conversation-tiles-unhad.png"), ready: { view in
+                try await until {
+                    said = try words(in: seen(view))
+                    return said.contains("broken.png") && said.contains("gone.png")
+                }
+            }
+        )
+        XCTAssertTrue(said.contains("broken.png"), said)
+        XCTAssertTrue(said.contains("gone.png"), said)
+        unhad.leave()
+
+        // Opened where no preview was made, as a note's picture is: the ground
+        // until it is decoded, never the name, then the picture.
+        let orange = UIColor(red: 0.95, green: 0.45, blue: 0.05, alpha: 1)
+        let fresh = picture(300, 200, orange, "full.png")
+        let opened = VStack(spacing: 0) {
+            Text("A picture opened")
+            FullPicture(image: ShownImage(hash: fresh.ref.hash, name: "full.png", bytes: fresh.data), onClose: {})
+        }
+        let unready = try await renderScreenshot(
+            opened, scene: scene, size: CGSize(width: 402, height: 874), style: .light,
+            to: dir.appendingPathComponent("picture-opening.png"), ready: { _ in }
+        )
+        XCTAssertFalse(try words(in: unready).contains("full.png"))
+        let decoded = try await renderScreenshot(
+            opened, scene: scene, size: CGSize(width: 402, height: 874), style: .light,
+            to: dir.appendingPathComponent("picture-open.png"), ready: { view in
+                try await until { try drawn(orange, in: seen(view)).count == 1 }
+            }
+        )
+        XCTAssertEqual(try drawn(orange, in: decoded).count, 1)
     }
 
     /// The crew's letter is the width of the conversation on no surface,

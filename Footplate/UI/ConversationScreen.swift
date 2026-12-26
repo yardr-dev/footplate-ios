@@ -570,10 +570,9 @@ struct ConversationScreen: View {
     private func pictureTiles(_ letter: Shown) -> some View {
         FlowLayout(spacing: 6, rowSpacing: 6, hugs: true) {
             ForEach(placedImages(letter)) { placed in
-                PictureTile(bytes: placed.image.bytes, name: placed.image.name, side: letterTileSide, missed: placed.image.missed)
-                    .onTapGesture {
-                        if placed.image.bytes.flatMap({ UIImage(data: $0) }) != nil { model.openPicture(placed.image.hash) }
-                    }
+                PictureTile(bytes: placed.image.bytes, key: placed.image.hash, name: placed.image.name, side: letterTileSide, missed: placed.image.missed) {
+                    model.openPicture(placed.image.hash)
+                }
             }
         }
         .padding(.top, letter.text.isEmpty ? 0 : 8)
@@ -676,34 +675,65 @@ private struct CrewWorkLine: View {
 private let letterTileSide: CGFloat = 100
 private let attachedTileSide: CGFloat = 64
 
+/// The pixels of the preview of a tile `side` points wide.
+private func previewPixels(_ side: CGFloat, scale: CGFloat) -> Int {
+    Int((side * scale).rounded())
+}
+
 /// One picture in a square tile (footplate-ios-dh7w): fitted whole in it and
 /// centred, never made larger than it is, on a quiet ground with rounded
 /// corners. It stands a few points in from the edge, so that a square one
 /// keeps its own corners. Its name stands for a picture that cannot be had,
-/// and a spinner over one being prepared or sent.
+/// and a spinner over one being prepared or sent. What it draws is a preview
+/// the tile's size, made off the main actor and kept (`PicturePreviews`), so
+/// that one seen before stands in the first frame; while one is made the
+/// ground stands alone (footplate-ios-m8fs).
 private struct PictureTile: View {
     var bytes: Data?
+    /// What its preview is kept under: the picture's hash, or the pick's id.
+    var key: String
     var name: String
     var side: CGFloat
     /// Asked of the yard and not answered with one.
     var missed = false
     var busy = false
+    /// A tap on a tile whose picture stands; nil for one that takes no tap.
+    var open: (() -> Void)? = nil
+    @Environment(\.displayScale) private var displayScale
+    /// What this tile made of its bytes, held here so that the cache letting
+    /// it go blanks nothing on screen.
+    @State private var made: Made? = nil
+
+    private struct Request: Equatable {
+        var key: String
+        var pixels: Int
+    }
+
+    private struct Made {
+        var request: Request
+        /// Nil where the bytes are no picture.
+        var preview: PicturePreview?
+    }
 
     var body: some View {
-        let decoded = bytes.flatMap { UIImage(data: $0) }
+        let pixels = previewPixels(side, scale: displayScale)
+        let request = Request(key: key, pixels: pixels)
+        let current = made?.request == request ? made : nil
+        let preview = current?.preview ?? PicturePreviews.cached(key, pixels: pixels)
         let label = name.isEmpty ? "Picture" : name
-        ZStack {
+        let tile = ZStack {
             RoundedRectangle(cornerRadius: 8)
                 .fill(ThemeColor.surfaceSunken.color)
-            if let decoded {
-                Image(uiImage: decoded)
+            if let preview {
+                Image(uiImage: preview.image)
                     .resizable()
                     .aspectRatio(contentMode: .fit)
-                    .frame(maxWidth: min(decoded.size.width, side - 8), maxHeight: min(decoded.size.height, side - 8))
+                    .frame(maxWidth: min(preview.size.width, side - 8), maxHeight: min(preview.size.height, side - 8))
                     .accessibilityLabel(label)
-            } else if !busy, missed || bytes != nil {
+            } else if !busy, missed || current != nil {
                 // Asked and answered with nothing, or with bytes that are no
-                // picture: the file's name. While asked for, the ground alone.
+                // picture: the file's name. While asked for or made, the
+                // ground alone.
                 Text(label)
                     .themeType(.meta)
                     .foregroundStyle(ThemeColor.textSecondary.color)
@@ -722,6 +752,16 @@ private struct PictureTile: View {
         }
         .frame(width: side, height: side)
         .contentShape(Rectangle())
+        .task(id: bytes == nil ? nil : request) {
+            guard let bytes, made?.request != request else { return }
+            let preview = await PicturePreviews.preview(of: bytes, key: key, pixels: pixels)
+            if !Task.isCancelled { made = Made(request: request, preview: preview) }
+        }
+        if let open {
+            tile.onTapGesture { if preview != nil { open() } }
+        } else {
+            tile
+        }
     }
 }
 
@@ -953,7 +993,7 @@ private struct ConversationComposer: View {
     /// its own. A picture the send under way carries has no cross.
     private func attachedTile(_ tile: ComposerTile) -> some View {
         ZStack(alignment: .topTrailing) {
-            PictureTile(bytes: tile.bytes, name: tile.name, side: attachedTileSide, busy: tile.busy)
+            PictureTile(bytes: tile.bytes, key: tile.id.uuidString, name: tile.name, side: attachedTileSide, busy: tile.busy)
             if tile.removable {
                 Button {
                     model.removeAttach(id: tile.id)
@@ -1047,14 +1087,28 @@ struct FullPicture: View {
     var onClose: () -> Void
     @State private var scale: CGFloat = 1
     @State private var offset: CGSize = .zero
+    /// The whole picture once decoded, off the main actor.
+    @State private var whole: Whole? = nil
+    @Environment(\.displayScale) private var displayScale
+
+    private struct Whole {
+        var hash: String
+        /// Nil where the bytes are no picture.
+        var image: UIImage?
+    }
 
     var body: some View {
+        // The tile's preview, where one was made, at once and in the place the
+        // whole picture takes when it is decoded, so that the swap moves
+        // nothing and a zoom begun on it stays (footplate-ios-m8fs).
+        let preview = PicturePreviews.cached(image.hash, pixels: previewPixels(letterTileSide, scale: displayScale))
+        let decoded = whole?.hash == image.hash ? whole : nil
         ZStack {
             ThemeColor.surfaceApp.color.ignoresSafeArea()
-            if let decoded = image.bytes.flatMap({ UIImage(data: $0) }) {
-                Image(uiImage: decoded)
+            if let shown = decoded?.image ?? preview?.image {
+                Image(uiImage: shown)
                     .resizable()
-                    .aspectRatio(contentMode: .fit)
+                    .aspectRatio(preview.map { $0.size.width / $0.size.height }, contentMode: .fit)
                     .frame(maxWidth: .infinity, maxHeight: .infinity)
                     .scaleEffect(scale)
                     .offset(offset)
@@ -1071,7 +1125,9 @@ struct FullPicture: View {
                     )
                     .onChange(of: scale) { _, scale in zoomed.wrappedValue = scale > 1 }
                     .accessibilityLabel(image.name.isEmpty ? "Picture" : image.name)
-            } else {
+            } else if image.missed || decoded != nil {
+                // The name for a picture the yard missed or bytes that are no
+                // picture; while asked for or decoded, the ground alone.
                 Text(image.name.isEmpty ? "Picture" : image.name)
                     .themeType(.body)
                     .foregroundStyle(ThemeColor.textPrimary.color)
@@ -1080,6 +1136,13 @@ struct FullPicture: View {
         }
         .contentShape(Rectangle())
         .onTapGesture { onClose() }
+        .task(id: image.bytes == nil ? nil : image.hash) {
+            guard let bytes = image.bytes, whole?.hash != image.hash else { return }
+            // Not sampled to the screen: the zoom goes to six times.
+            let picture = UIImage(data: bytes)
+            let ready = await picture?.byPreparingForDisplay()
+            if !Task.isCancelled { whole = Whole(hash: image.hash, image: ready) }
+        }
     }
 }
 

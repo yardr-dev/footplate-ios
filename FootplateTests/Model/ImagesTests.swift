@@ -1,12 +1,72 @@
 @testable import Footplate
+import ImageIO
 import UIKit
+import UniformTypeIdentifiers
 import XCTest
 
 // A picture shrunk for a letter: the target size, the name, and
 // the downscale driven end to end through the platform codec
 // (after Android's ImagesTest). A large input stands for a phone
-// photo.
+// photo. And the preview a tile draws (footplate-ios-m8fs).
 final class ImagesTests: XCTestCase {
+    /// The long side of a preview is the tile's pixels, or the picture's own
+    /// where that is smaller; the size kept beside it is the original's, turned
+    /// as its metadata says, and bytes that are no picture give none.
+    func testAPreviewIsTheTilesSizeAndNeverLargerThanThePicture() async throws {
+        let format = UIGraphicsImageRendererFormat()
+        format.scale = 1
+        func picture(_ width: CGFloat, _ height: CGFloat) -> UIImage {
+            UIGraphicsImageRenderer(size: CGSize(width: width, height: height), format: format).image { context in
+                UIColor.systemTeal.setFill()
+                context.fill(CGRect(x: 0, y: 0, width: width, height: height))
+            }
+        }
+        // A phone's photo lying on its side, turned by its metadata alone.
+        let turned = NSMutableData()
+        let destination = try XCTUnwrap(CGImageDestinationCreateWithData(turned, UTType.jpeg.identifier as CFString, 1, nil))
+        CGImageDestinationAddImage(destination, try XCTUnwrap(picture(600, 400).cgImage), [kCGImagePropertyOrientation: 6] as CFDictionary)
+        XCTAssertTrue(CGImageDestinationFinalize(destination))
+        let pictures: [(String, Data, [Int], CGSize)] = [
+            ("tall", try XCTUnwrap(picture(1179, 2556).pngData()), [138, 300], CGSize(width: 1179, height: 2556)),
+            ("wide", try XCTUnwrap(picture(2400, 800).pngData()), [300, 100], CGSize(width: 2400, height: 800)),
+            ("tiny", try XCTUnwrap(picture(24, 24).pngData()), [24, 24], CGSize(width: 24, height: 24)),
+            ("turned", turned as Data, [200, 300], CGSize(width: 400, height: 600)),
+        ]
+        for (what, bytes, made, original) in pictures {
+            let found = await makePicturePreview(bytes, pixels: 300)
+            let preview = try XCTUnwrap(found, what)
+            let drawn = try XCTUnwrap(preview.image.cgImage, what)
+            XCTAssertEqual([drawn.width, drawn.height], made, what)
+            XCTAssertEqual(preview.size, original, what)
+        }
+        for bytes in [Data("not a picture".utf8), Data(), Data([0x89, 0x50, 0x4E, 0x47, 0x0D, 0x0A, 0x1A, 0x0A, 0x00])] {
+            let none = await makePicturePreview(bytes, pixels: 300)
+            XCTAssertNil(none)
+        }
+    }
+
+    /// A tile moved to a different display scale needs a different preview;
+    /// the cache must not hand it the one made for its old pixel size.
+    @MainActor
+    func testPreviewCacheKeepsPixelSizesSeparate() async throws {
+        let format = UIGraphicsImageRendererFormat()
+        format.scale = 1
+        let bytes = try XCTUnwrap(
+            UIGraphicsImageRenderer(size: CGSize(width: 200, height: 100), format: format)
+                .pngData { UIColor.systemTeal.setFill(); $0.fill(CGRect(x: 0, y: 0, width: 200, height: 100)) }
+        )
+        let key = UUID().uuidString
+
+        let smallMade = await PicturePreviews.preview(of: bytes, key: key, pixels: 40)
+        let largeMade = await PicturePreviews.preview(of: bytes, key: key, pixels: 80)
+        let small = try XCTUnwrap(smallMade)
+        let large = try XCTUnwrap(largeMade)
+        XCTAssertEqual(small.image.cgImage?.width, 40)
+        XCTAssertEqual(large.image.cgImage?.width, 80)
+        XCTAssertEqual(PicturePreviews.cached(key, pixels: 40)?.image.cgImage?.width, 40)
+        XCTAssertEqual(PicturePreviews.cached(key, pixels: 80)?.image.cgImage?.width, 80)
+    }
+
     func testTheLongSideIs1600AndTheAspectIsKept() {
         XCTAssertEqual(targetSize(width: 4000, height: 3000).width, 1600)
         XCTAssertEqual(targetSize(width: 4000, height: 3000).height, 1200)

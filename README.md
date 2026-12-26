@@ -295,7 +295,10 @@ has no Change. The phone draws an ask that takes several picks as a plain one
 and answers one pick, as the yard allows, so Change chooses the first of the
 picks that stand. A yard that sends none of these fields is drawn as before.
 
-A letter's pictures are drawn under its words and open full size on a tap.
+A letter's pictures are drawn under its words and open full size on a tap. The
+phone draws each tile from a small preview, made in the background and kept in
+memory, so that opening and scrolling a thread does not wait for large pictures
+to decode; an opened picture shows its preview until the whole one is decoded.
 Each of its other files is a row of the file's name and size with a Save. Save
 asks the yard for the file, checks it against the hash it is named by and
 offers it to the system's Files dialog, which asks where it goes; one save

@@ -271,7 +271,12 @@ Under `Footplate/`:
   pictures and files under its words; a letter's file rows, with their Save,
   are `ConversationScreen`'s, and so are its pictures, equal square tiles in a
   wrapping row (`FlowLayout`), the composer's picked pictures the same tiles
-  smaller, each with its cross until a send carries it, `ComposerShown.tiles`),
+  smaller, each with its cross until a send carries it, `ComposerShown.tiles`;
+  a tile draws a preview its own size, which `PicturePreview` makes by ImageIO
+  off the main actor and `PicturePreviews` keeps in memory alone (16 MB, by
+  the picture's hash or the pick's id), so that the main actor decodes no
+  original for a tile, and `FullPicture` stands that preview where the whole
+  one will, until `byPreparingForDisplay` has decoded it),
   `PagesScreen` (the Pages place, the fourth tab: the selected yard's pages
   list as the root of its own stack, and the page viewer pushed over it, its
   versions and comments; a comment may point at one slide or frame of a
@@ -343,8 +348,10 @@ Under `Footplate/`:
   cards take an on only with `weighed` as a yard's do, among them; `DEMO_ASKS=1` in a UI test's launch
   environment adds a run, a weighty, a secret, a sign-in code, an identity and
   a mapping ask, and `DEMO_ASKS=many` fills the yardmaster's thread with asks,
-  thirty its letters name and a hundred decided ones they do not, for
-  `ConversationPerfTests`), `DemoTransport` the `HTTPTransport` that
+  thirty its letters name and a hundred decided ones they do not, and
+  `DEMO_PICTURES=large` puts a phone screenshot that `DemoPicture` draws on
+  each of six letters near its foot, both for `ConversationPerfTests`),
+  `DemoTransport` the `HTTPTransport` that
   serves it in memory (no `URLSession`, no request leaves the phone),
   `DemoScreen` the recorded screen its running sessions show,
   and `Demo` the app's models over it, on records in memory, with no

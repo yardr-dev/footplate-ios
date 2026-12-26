@@ -9,7 +9,12 @@ import XCTest
 // person meets them, not summed from the model's parts. Opening, flinging
 // and typing are measured twice, on the plain thread and on the same one
 // full of asks (`DEMO_ASKS=many`, footplate-ios-v8xe), which should
-// read about alike. A measure's clock holds XCUITest's own reading of the
+// read about alike. Opening and flinging are measured a third time with
+// large pictures near the foot (`DEMO_PICTURES=large`, footplate-ios-m8fs):
+// opening also reports the app's memory (`Memory Peak Physical`), and its
+// clock ends where the foot stands, which with pictures is after they were
+// first made (the demo's first screen is this thread), so it measures a
+// thread opened again. A measure's clock holds XCUITest's own reading of the
 // element tree, which is larger where there are more cards, so a ratio of
 // two clocks overstates what the person meets. The measures below print their averages
 // in the test log (`measured [Clock, seconds] average: …`); they carry no
@@ -35,12 +40,17 @@ final class ConversationPerfTests: XCTestCase {
     }
 
     @MainActor
-    private func measureOpening(cards: Bool) {
+    func testOpeningTheConversationFullOfPictures() {
+        measureOpening(pictures: true)
+    }
+
+    @MainActor
+    private func measureOpening(cards: Bool = false, pictures: Bool = false) {
         continueAfterFailure = false
-        let app = openDemo(app: XCUIApplication(), cards: cards)
+        let app = openDemo(app: XCUIApplication(), cards: cards, pictures: pictures)
         let options = XCTMeasureOptions()
         options.iterationCount = 5
-        measure(metrics: [XCTClockMetric()], options: options) {
+        measure(metrics: [XCTClockMetric(), XCTMemoryMetric(application: app)], options: options) {
             app.openCrewSheet()
             app.crewRow("yardmaster").tap()
             // The field stands under the letters from the first draw;
@@ -85,9 +95,14 @@ final class ConversationPerfTests: XCTestCase {
     }
 
     @MainActor
-    private func measureFlinging(cards: Bool) {
+    func testFlingThroughTheConversationFullOfPictures() {
+        measureFlinging(pictures: true)
+    }
+
+    @MainActor
+    private func measureFlinging(cards: Bool = false, pictures: Bool = false) {
         continueAfterFailure = false
-        let app = openDemo(app: XCUIApplication(), cards: cards)
+        let app = openDemo(app: XCUIApplication(), cards: cards, pictures: pictures)
         openConversation(app)
         XCTAssertTrue(footShown(app), "the conversation opens at its foot")
         let options = XCTMeasureOptions()
@@ -241,18 +256,23 @@ final class ConversationPerfTests: XCTestCase {
 
     /// The demo yard open on Chat, from a fresh launch, standing on another
     /// conversation than the yardmaster's, which the tests open. `cards`
-    /// fills the yardmaster's with asks.
+    /// fills the yardmaster's with asks, `pictures` gives it large pictures.
     @MainActor
-    private func openDemo(app: XCUIApplication, cards: Bool = false) -> XCUIApplication {
+    private func openDemo(app: XCUIApplication, cards: Bool = false, pictures: Bool = false) -> XCUIApplication {
         // A launch that finds the last test's demo still open in the
         // app's memory starts there, not at the first screen.
         app.terminate()
         if cards { app.launchEnvironment["DEMO_ASKS"] = "many" }
+        if pictures { app.launchEnvironment["DEMO_PICTURES"] = "large" }
         app.launch()
         let demo = app.buttons["Try a demo"]
         XCTAssertTrue(demo.waitForExistence(timeout: 10), "run on a simulator with no yard paired")
         demo.tap()
         XCTAssertTrue(app.placeTitle("yardmaster").waitForExistence(timeout: 10))
+        // A measure of pictures that draws none measures nothing.
+        if pictures {
+            XCTAssertTrue(app.images["screen-6.png"].waitForExistence(timeout: 20), "the large pictures stand near the foot")
+        }
         app.openConversation("signalman")
         return app
     }

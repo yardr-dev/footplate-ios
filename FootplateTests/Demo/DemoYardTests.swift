@@ -1,4 +1,5 @@
 @testable import Footplate
+import UIKit
 import XCTest
 
 // The made-up yard of Try a demo as plain state: what a load reads of it,
@@ -84,6 +85,32 @@ final class DemoYardTests: XCTestCase {
         let one = DemoYard(now: { now }, demoAsks: "1")
         XCTAssertNil(one.bead("yd-wrd1"), "DEMO_ASKS=1 keeps its existing cards")
         XCTAssertTrue(many.bead("yd-n3")?.asks.first(where: { $0.ask == 104 })?.options.isEmpty == true)
+    }
+
+    /// `DEMO_PICTURES=large` gives each of the six letters just above today's
+    /// a picture as large as a phone's screenshot, no two alike and each
+    /// served by its hash, and changes nothing else.
+    func testTheLargePicturesStandJustAboveTodaysLetters() throws {
+        let now = fixed
+        let plain = DemoYard(now: { now }, demoPictures: "")
+        let pictured = DemoYard(now: { now }, demoPictures: "large")
+        func thread(_ yard: DemoYard) -> [Letter] {
+            yard.conversation(a: DemoYard.user, b: DemoYard.coordinator, limit: 0, before: 0).letters
+        }
+        XCTAssertEqual(thread(pictured).map(\.seq), thread(plain).map(\.seq))
+        XCTAssertEqual(thread(pictured).map(\.text), thread(plain).map(\.text))
+        let changed = zip(thread(plain), thread(pictured)).filter { $0.files != $1.files }.map(\.1)
+        XCTAssertEqual(changed.map(\.seq), Array(285...290))
+        var hashes: Set<String> = []
+        for letter in changed {
+            XCTAssertEqual(letter.files.count, 1)
+            let file = try XCTUnwrap(letter.files.first)
+            let bytes = try XCTUnwrap(pictured.blob(hash: file.hash))
+            XCTAssertEqual(sha256Hex(bytes), file.hash)
+            XCTAssertEqual(try XCTUnwrap(UIImage(data: bytes)).size, CGSize(width: 1179, height: 2556))
+            hashes.insert(file.hash)
+        }
+        XCTAssertEqual(hashes.count, 6)
     }
 
     /// `Search` over the demo's own beads, depots, flows and crew: every word

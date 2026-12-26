@@ -396,6 +396,17 @@ final class DemoScreenTests: XCTestCase {
         attach(app, "Demo board.png letter")
         XCTAssertEqual(board.frame.width, 100, accuracy: 1, "the tiny picture's tile is as wide as any")
         XCTAssertEqual(board.frame.height, 100, accuracy: 1, "the tiny picture's tile is as tall as any")
+
+        // A tap opens it full, and a tap shuts it.
+        func openedFull() -> Bool {
+            app.images.matching(NSPredicate(format: "label == 'board.png'"))
+                .allElementsBoundByIndex.contains { $0.frame.width > 300 }
+        }
+        board.tap()
+        XCTAssertTrue(waitFor { openedFull() }, "the tap opens the picture")
+        attach(app, "Demo board.png opened")
+        app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5)).tap()
+        XCTAssertTrue(waitFor { !openedFull() }, "a tap shuts it")
     }
 
     /// The yard drawer's way out, apart from the banner's.

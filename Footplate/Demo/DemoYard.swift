@@ -53,10 +53,12 @@ struct DemoYard: Sendable {
     /// The yard as it stands when the person opens it: the times of its
     /// mail, notices and cards run back from `now`. `demoAsks` is the extra
     /// cards a test or a measure has (`DEMO_ASKS`): `1` or `many`; a
-    /// person's demo has none.
+    /// person's demo has none. `demoPictures` is the pictures a measure has
+    /// (`DEMO_PICTURES`): `large`, or none.
     init(
         now: @escaping @Sendable () -> Date = { Date() },
-        demoAsks: String = ProcessInfo.processInfo.environment["DEMO_ASKS"] ?? ""
+        demoAsks: String = ProcessInfo.processInfo.environment["DEMO_ASKS"] ?? "",
+        demoPictures: String = ProcessInfo.processInfo.environment["DEMO_PICTURES"] ?? ""
     ) {
         clock = now
         let start = now()
@@ -333,6 +335,28 @@ struct DemoYard: Sendable {
         }
         if demoAsks == "many" {
             addManyAsks(history: history.count)
+        }
+        if demoPictures == "large" {
+            addLargePictures(history: history.count)
+        }
+    }
+
+    /// The thread with the yardmaster with large pictures near its foot
+    /// (`DEMO_PICTURES=large`), for measuring how it opens and scrolls with
+    /// them (footplate-ios-m8fs): each of the six letters just above today's
+    /// carries a picture as large as a phone's screenshot, drawn at launch and
+    /// no two alike. Their words are as they were, and no letter is added.
+    private mutating func addLargePictures(history: Int) {
+        for number in 0..<6 {
+            let picture = demoScreenshot(number)
+            let ref = BlobRef(
+                hash: sha256Hex(picture), kind: "image/png", bytes: Int64(picture.count),
+                name: "screen-\(number + 1).png"
+            )
+            blobs[ref.hash] = picture
+            refs[ref.hash] = ref
+            // A letter's place in `letters` is its seq less one.
+            letters[history - 6 + number].files = [ref]
         }
     }
 
