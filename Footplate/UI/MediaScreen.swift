@@ -5,7 +5,9 @@ import UIKit
 // the newest note's first, pushed from the bead card's Media row. A tap
 // opens one full size over the screen, to swipe from to the next and the
 // previous, with who attached it and when under it. Pages and other files
-// are not in it, nor the body's pictures, which a body has none of.
+// are not in it, nor the body's pictures, which a body has none of. The
+// viewer (`PictureViewer`) is the one every opened picture is shown by: a
+// conversation's, a note's and a Decision card's as well.
 
 /// The grid: square thumbnails of the bead's note pictures, read from the
 /// card as it stands, so a picture shows where it arrives. Pull to refresh
@@ -38,7 +40,7 @@ struct MediaGridScreen: View {
         .navigationBarTitleDisplayMode(.inline)
         .toolbar(.hidden, for: .tabBar)
         .fullScreenCover(isPresented: Binding(get: { opened != nil }, set: { if !$0 { opened = nil } })) {
-            MediaViewer(media: media, start: opened ?? 0) { opened = nil }
+            PictureViewer(pictures: media.map(ViewedPicture.init), shown: opened.map(String.init) ?? "") { opened = nil }
         }
     }
 
@@ -84,28 +86,50 @@ struct MediaGridScreen: View {
     }
 }
 
-/// The grid's pictures one at a time and full size, over the screen: a
-/// swipe to the next or the previous, who attached the one shown and when
-/// under it, and Close above. A tap on the picture shuts it too, as a
-/// conversation's picture does.
-struct MediaViewer: View {
-    var media: [CardMedia]
+extension ViewedPicture {
+    /// A bead's media as the viewer takes it.
+    init(_ media: CardMedia) {
+        self.init(id: String(media.id), image: media.image, author: media.author, at: media.at)
+    }
+}
+
+/// Pictures one at a time and full size, over the screen: a swipe to the next
+/// or the previous, Close above and Share at its right, the place (`2 of 3`)
+/// where there is more than one, and who sent or attached the one shown and
+/// when under it where that is known. A tap on a picture shuts it too. A
+/// zoomed picture keeps the swipe for its pan.
+struct PictureViewer: View {
+    var pictures: [ViewedPicture]
+    /// The picture it opens on, by `ViewedPicture.id`: the swipes go on from
+    /// there, and a picture named anew is gone to.
+    var shown: String
     var onClose: () -> Void
-    /// The picture shown, by its `CardMedia.id`.
-    @State private var shown: Int
+    /// `FullPicture.decode`, for a test to watch.
+    var decode: @MainActor (Data) async -> UIImage?
+    /// The picture on the screen.
+    @State private var page: String?
     /// The picture shown is zoomed in, and has the swipe then.
     @State private var zoomed = false
+    /// Where the share sheet is opened over.
+    @State private var anchor = ShareAnchor()
 
-    init(media: [CardMedia], start: Int, onClose: @escaping () -> Void) {
-        self.media = media
+    init(
+        pictures: [ViewedPicture], shown: String,
+        decode: @escaping @MainActor (Data) async -> UIImage? = wholePicture,
+        onClose: @escaping () -> Void
+    ) {
+        self.pictures = pictures
+        self.shown = shown
+        self.decode = decode
         self.onClose = onClose
-        _shown = State(initialValue: start)
+        _page = State(initialValue: shown)
     }
 
     var body: some View {
-        let place = media.firstIndex { $0.id == shown }
+        let place = pictures.firstIndex { $0.id == page }
+        let picture = place.map { pictures[$0] }
         VStack(spacing: 0) {
-            HStack {
+            HStack(spacing: 8) {
                 Button("Close", action: onClose)
                     .themeType(.label)
                     .foregroundStyle(ThemeColor.textAccent.color)
@@ -113,30 +137,81 @@ struct MediaViewer: View {
                     .contentShape(Rectangle())
                     .accessibilityIdentifier("media-close")
                 Spacer()
-                if let place {
-                    Text("\(place + 1) of \(media.count)")
+                if let place, pictures.count > 1 {
+                    Text("\(place + 1) of \(pictures.count)")
                         .themeType(.meta)
                         .foregroundStyle(ThemeColor.textSecondary.color)
                         .accessibilityIdentifier("media-place")
                 }
-            }
-            .padding(.horizontal, 20)
-            TabView(selection: $shown) {
-                ForEach(media) { item in
-                    FullPicture(image: item.image, zoomed: $zoomed, onClose: onClose)
-                        .tag(item.id)
+                // Only where there is a picture to hand on.
+                if let image = picture?.image, image.bytes != nil {
+                    Button {
+                        sharePicture(image, over: anchor.view)
+                    } label: {
+                        Image(systemName: "square.and.arrow.up")
+                            .font(.system(size: 20))
+                            .foregroundStyle(ThemeColor.textPrimary.color)
+                            .frame(width: 48, height: 48, alignment: .trailing)
+                            .contentShape(Rectangle())
+                    }
+                    .buttonStyle(.plain)
+                    .accessibilityLabel("Share picture")
                 }
             }
-            .tabViewStyle(.page(indexDisplayMode: .never))
-            .scrollDisabled(zoomed)
-            if let place {
+            .padding(.horizontal, 20)
+            // A paging stack, not a paged TabView, which leaves a page it has
+            // turned from as it was drawn, whatever that page is told after.
+            GeometryReader { screen in
+                ScrollView(.horizontal) {
+                    HStack(spacing: 0) {
+                        ForEach(Array(pictures.enumerated()), id: \.element.id) { index, item in
+                            // Only the picture shown and those next to it are
+                            // drawn in full: a conversation may have dozens, of
+                            // 12 MB each decoded.
+                            Group {
+                                if abs(index - (place ?? 0)) <= 1 {
+                                    FullPicture(image: item.image, zoomed: $zoomed, decode: decode, onClose: onClose)
+                                } else {
+                                    Color.clear
+                                }
+                            }
+                            .containerRelativeFrame(.horizontal)
+                        }
+                    }
+                    .scrollTargetLayout()
+                }
+                // Snapped picture by picture, not `.paging`: where the screen
+                // has safe areas at its sides, as a phone held sideways does,
+                // `.paging` steps further than a page and rests off centre.
+                .scrollTargetBehavior(.viewAligned(limitBehavior: .alwaysByOne))
+                // The page across the middle is the one shown: a swipe changes
+                // it halfway, and one let go short of that does not.
+                .scrollPosition(id: $page, anchor: .center)
+                // scrollPosition neither opens on the page named nor keeps it
+                // when the screen turns. So the stack is made anew at each
+                // width, its offset at the page shown: that share of the way
+                // from the first to the last.
+                .defaultScrollAnchor(
+                    UnitPoint(x: CGFloat(place ?? 0) / CGFloat(max(pictures.count - 1, 1)), y: 0.5), for: .initialOffset)
+                .scrollIndicators(.hidden)
+                .scrollDisabled(zoomed)
+                // A stack made anew draws its pictures at their own size.
+                .onAppear { zoomed = false }
+                .id(screen.size.width)
+            }
+            .background(ShareAnchorView(anchor: anchor))
+            if let picture, !picture.author.isEmpty || !picture.at.isEmpty {
                 HStack(spacing: 8) {
-                    Text(media[place].author)
-                        .themeType(.label)
-                        .foregroundStyle(ThemeColor.textPrimary.color)
-                    Text(media[place].at)
-                        .themeType(.meta)
-                        .foregroundStyle(ThemeColor.textSecondary.color)
+                    if !picture.author.isEmpty {
+                        Text(picture.author)
+                            .themeType(.label)
+                            .foregroundStyle(ThemeColor.textPrimary.color)
+                    }
+                    if !picture.at.isEmpty {
+                        Text(picture.at)
+                            .themeType(.meta)
+                            .foregroundStyle(ThemeColor.textSecondary.color)
+                    }
                 }
                 .frame(maxWidth: .infinity, alignment: .leading)
                 .padding(.horizontal, 20)
@@ -146,6 +221,22 @@ struct MediaViewer: View {
             }
         }
         .background(ThemeColor.surfaceApp.color.ignoresSafeArea())
-        .onChange(of: shown) { zoomed = false }
+        .onChange(of: page) { zoomed = false }
+        // Another picture named is gone to; a name of none (the one shown is
+        // shutting) moves nothing.
+        .onChange(of: shown) {
+            if pictures.contains(where: { $0.id == shown }) { page = shown }
+        }
     }
+}
+
+/// Share on an opened picture: it is written as a file, with the bytes as they
+/// came, and the system's sheet opens on it, which has Save Image, Copy and the
+/// apps that share it. Nothing where there are no bytes to write.
+@MainActor
+func sharePicture(_ image: ShownImage, over view: UIView?) {
+    guard let view, let bytes = image.bytes,
+          let file = try? writeSaved(bytes, of: pictureFile(image.name, bytes: bytes), under: savesFolder)
+    else { return }
+    presentShareSheet(on: file, over: view)
 }

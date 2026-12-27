@@ -294,7 +294,7 @@ None of these is answered here.
 ## Notes for App Review
 
 Paste into App Review Information, Notes. Apple's page allows up to 4000 bytes,
-and this is 2,109. Leave Sign-in required unticked: the demo needs no account.
+and this is 2,213. Leave Sign-in required unticked: the demo needs no account.
 The contact name, email and phone are yours.
 
 ```
@@ -308,7 +308,7 @@ In the demo:
 - Lines shows the yard's pipeline and the issues moving through it. Open an issue for its card.
 - Pages lists the page the yardmaster published in the demo. Open it to read it.
 
-The app asks for these when a feature first needs them. The camera scans a yard's pairing QR code or takes a picture for a letter. The microphone and speech recognition dictate a letter: recognition runs on the phone only, every request sets on-device recognition, and the microphone is offered only where the phone can do that. Notifications are asked once, after the first real pairing, and the demo does not ask. Face ID, Touch ID or the passcode is asked before a weighty approval and before the Shell cards switch is turned on. The demo has no weighty approval, but the switch is there, in the list the top left button opens.
+The app asks for these when a feature first needs them. The camera scans a yard's pairing QR code or takes a picture for a letter. Adding to Photos is asked when you save a picture you share; the app only adds there and reads nothing. The microphone and speech recognition dictate a letter: recognition runs on the phone only, every request sets on-device recognition, and the microphone is offered only where the phone can do that. Notifications are asked once, after the first real pairing, and the demo does not ask. Face ID, Touch ID or the passcode is asked before a weighty approval and before the Shell cards switch is turned on. The demo has no weighty approval, but the switch is there, in the list the top left button opens.
 
 The app uses no location, contacts or tracking, and has no ads, analytics or third-party SDKs.
 

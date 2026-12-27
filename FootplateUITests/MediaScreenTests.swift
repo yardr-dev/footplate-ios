@@ -9,7 +9,9 @@ import XCTest
 // first; a tap opens one full size, where a swipe goes to the next and the
 // previous with the note's author under it, and a pinch in keeps the swipe
 // for the picture until it is pinched out again; Close and the back return
-// to the card. A bead whose notes carry no picture has no row.
+// to the card. A bead whose notes carry no picture has no row. A
+// conversation's picture is the same viewer: its test enters the demo, so
+// it wants an app with no yard paired and skips where one is.
 final class MediaScreenTests: XCTestCase {
     @MainActor
     func testTheMediaGridOpensEachPictureToSwipeThrough() {
@@ -86,6 +88,127 @@ final class MediaScreenTests: XCTestCase {
         XCTAssertTrue(row.waitForExistence(timeout: 5))
         app.navigationBars.buttons.element(boundBy: 0).tap()
         XCTAssertTrue(app.buttons["filter-all"].waitForExistence(timeout: 5))
+    }
+
+    // A conversation's picture opens over the screen, swipes to the next and
+    // the previous picture of its letters, saying its place, sender and time,
+    // and shuts by Close and by a tap. Share opens the system's sheet, whose
+    // Save Image puts it in Photos without ending the app. In the demo with
+    // large pictures on six letters near the foot (DEMO_PICTURES=large).
+    @MainActor
+    func testADemoConversationsPicturesSwipeShareAndShut() throws {
+        continueAfterFailure = false
+        let app = XCUIApplication()
+        // A launch that finds another test's demo still open in the app's
+        // memory starts there, not at the first screen.
+        app.terminate()
+        app.launchEnvironment["DEMO_PICTURES"] = "large"
+        app.launch()
+        let demo = app.buttons["Try a demo"]
+        try XCTSkipUnless(demo.waitForExistence(timeout: 10), "a yard is paired: run this test by itself")
+        demo.tap()
+        XCTAssertTrue(app.placeTitle("yardmaster").waitForExistence(timeout: 10))
+
+        // The thread opens at its foot; the last of the six stands above
+        // today's letters.
+        let tile = app.images["screen-6.png"].firstMatch
+        XCTAssertTrue(tile.waitForExistence(timeout: 20))
+        tile.tap()
+        let place = app.staticTexts["media-place"]
+        let caption = app.descendants(matching: .any)["media-caption"]
+        XCTAssertTrue(place.waitForExistence(timeout: 5))
+        XCTAssertEqual(place.label, "6 of 6")
+        XCTAssertTrue(waitFor { pictureShown(app, "screen-6.png") != nil }, "the picture the place names")
+        XCTAssertTrue(caption.label.hasPrefix("yardmaster"), caption.label)
+        shoot(app, "conversation-picture")
+        // Zoomed in, a swipe pans and the page stays; pinched back, it turns.
+        // The pinch is the picture's own: the app's starts wider than it.
+        let sixth = try XCTUnwrap(pictureShown(app, "screen-6.png"))
+        sixth.pinch(withScale: 3, velocity: 2)
+        app.swipeRight()
+        XCTAssertEqual(place.label, "6 of 6")
+        sixth.pinch(withScale: 0.3, velocity: -2)
+        // The last has no next; back two, the fourth is the person's own,
+        // which says the time alone.
+        app.swipeLeft()
+        XCTAssertEqual(place.label, "6 of 6")
+        app.swipeRight()
+        XCTAssertTrue(waitFor { place.label == "5 of 6" }, place.label)
+        app.swipeRight()
+        XCTAssertTrue(waitFor { place.label == "4 of 6" }, place.label)
+        XCTAssertTrue(waitFor { pictureShown(app, "screen-4.png") != nil })
+        XCTAssertFalse(caption.label.contains("yardmaster"), caption.label)
+        // Zoomed in, turned sideways and back: the same picture stands, at its
+        // own size again, and a swipe turns the page.
+        try XCTUnwrap(pictureShown(app, "screen-4.png")).pinch(withScale: 3, velocity: 2)
+        // Not a defer, which a failing test never runs: the simulator is
+        // shared, and left sideways it fails the next run's layout tests.
+        addTeardownBlock { @MainActor in XCUIDevice.shared.orientation = .portrait }
+        XCUIDevice.shared.orientation = .landscapeLeft
+        XCTAssertTrue(waitFor {
+            app.frame.width > app.frame.height && place.label == "4 of 6" && pictureShown(app, "screen-4.png") != nil
+        })
+        // The safe areas are at the sides here: each drag still lands a
+        // picture across the middle, not between two.
+        drag(app, from: 0.75, to: 0.25)
+        XCTAssertTrue(waitFor { place.label == "5 of 6" && pictureShown(app, "screen-5.png") != nil }, place.label)
+        drag(app, from: 0.25, to: 0.75)
+        XCTAssertTrue(waitFor { place.label == "4 of 6" && pictureShown(app, "screen-4.png") != nil }, place.label)
+        XCUIDevice.shared.orientation = .portrait
+        XCTAssertTrue(waitFor {
+            app.frame.width < app.frame.height && place.label == "4 of 6" && pictureShown(app, "screen-4.png") != nil
+        })
+        app.swipeLeft()
+        XCTAssertTrue(waitFor { place.label == "5 of 6" }, place.label)
+
+        // The system's sheet on the file offers to keep, to copy and to
+        // share; Save Image asks once to add to Photos, and the app stays.
+        app.buttons["Share picture"].tap()
+        let save = sheetAction(app, "Save Image")
+        XCTAssertTrue(save.waitForExistence(timeout: 10))
+        XCTAssertTrue(sheetAction(app, "Copy").exists)
+        shoot(app, "picture-share-sheet")
+        save.tap()
+        let allow = XCUIApplication(bundleIdentifier: "com.apple.springboard").alerts.buttons["Allow"]
+        if allow.waitForExistence(timeout: 5) { allow.tap() }
+        XCTAssertTrue(save.waitForNonExistence(timeout: 20))
+        XCTAssertEqual(app.state, .runningForeground)
+        XCTAssertTrue(place.waitForExistence(timeout: 5))
+
+        // Close returns to the thread; so does a tap on the picture.
+        app.buttons["media-close"].tap()
+        XCTAssertTrue(waitFor { !place.exists })
+        XCTAssertTrue(app.descendants(matching: .any)["conversation-field"].waitForExistence(timeout: 5))
+        tile.tap()
+        XCTAssertTrue(place.waitForExistence(timeout: 5))
+        // The middle of the screen is the picture: the tile behind has its
+        // name too.
+        app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5)).tap()
+        XCTAssertTrue(waitFor { !place.exists })
+    }
+
+    /// The picture of that name across the middle of the screen, as the one
+    /// shown is: the tile behind it has the name too, and is small.
+    @MainActor
+    private func pictureShown(_ app: XCUIApplication, _ name: String) -> XCUIElement? {
+        app.images.matching(NSPredicate(format: "label == %@", name)).allElementsBoundByIndex.first {
+            $0.frame.height > app.frame.height / 2 && abs($0.frame.midX - app.frame.midX) < 10
+        }
+    }
+
+    /// A drag across the screen as it now stands, from one share of its width
+    /// to another. After a turn `swipeLeft` keeps the portrait's axis, runs up
+    /// the screen and turns no page.
+    @MainActor
+    private func drag(_ app: XCUIApplication, from: CGFloat, to: CGFloat) {
+        app.coordinate(withNormalizedOffset: CGVector(dx: from, dy: 0.5))
+            .press(forDuration: 0.05, thenDragTo: app.coordinate(withNormalizedOffset: CGVector(dx: to, dy: 0.5)))
+    }
+
+    /// One of the share sheet's actions, by its words.
+    @MainActor
+    private func sheetAction(_ app: XCUIApplication, _ name: String) -> XCUIElement {
+        app.descendants(matching: .any).matching(NSPredicate(format: "label == %@", name)).firstMatch
     }
 
     // The tap on a picture shuts it too, as a conversation's does.

@@ -190,7 +190,10 @@ Under `Footplate/`:
   overview, a line's route map and a bead's card with the bead's
   details (the pictures of its notes among them, for the Media grid) and its web view link. The conversation's pictures (`Images` shrinks one for a letter,
   `Pictures` keeps the ones shown, by hash; `NotePictures` asks for the ones a
-  bead's notes carry, for the bead card and a decision's sheets), its other
+  bead's notes carry, for the bead card and a decision's sheets;
+  `ConversationState.pictures` lists those of the letters shown for the viewer,
+  each a `ViewedPicture` keyed by its letter and place, since one file may stand
+  twice, and `openPicture` takes that key), its other
   files (`Files`: a row's words and size, the name a saved file goes under, and
   the file `ConversationModel.saveFile` writes as `<hash>/<name>` under
   `tmp/saves`, which the app empties at launch, for the Files dialog to
@@ -254,7 +257,17 @@ Under `Footplate/`:
   at the end of the header of Decide, Lines and Pages opens), and `BeadSheet`, a
   bead's card in a sheet, which a conversation's chip and a found bead open, and
   the Lines place's Lines, Route map, Bead card and
-  Media, the grid of a bead's note pictures with its full-size pager),
+  Media, the grid of a bead's note pictures; `MediaScreen.swift` also has
+  `PictureViewer`, which shows every opened picture, a conversation's, the
+  grid's, a note's and a Decision card's, one swipe apart, and draws a
+  `FullPicture` only for the one shown and those next to it, so that no other
+  holds a whole decoded image (its pager is a scroll view snapped picture by
+  picture, since `.paging` rests off centre where there are safe areas at the
+  sides; it is made anew at each width with its offset at the page shown, since
+  `scrollPosition` alone neither opens there nor keeps it on a turn; a paged
+  `TabView` would leave a page it turned from as it was drawn, decoded picture
+  and all); its Share, and a
+  deck's Save as PDF, open the system's sheet through `ShareSheet.swift`),
   the tabs (`YardTabs`, and `DemoTabs` with the demo's banner) and the
   chrome the places share: `YardPlace` stands the one header (`PlaceHeader`,
   with the `BurgerShape` burger, a word beside the title where Chat has one, and

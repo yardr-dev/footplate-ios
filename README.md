@@ -221,7 +221,8 @@ page each.
 
 A note that carries pictures draws them under its words, on the
 bead's card and in a decision's Activity and About alike, and a tap opens one full
-screen; its pages and other files are told by name. A bead's card whose notes
+screen, with who wrote the note and when; its pages and other files are told by
+name. A bead's card whose notes
 carry any picture has a Media row under its labels, Media · 3 for three, which
 opens all of them in one grid, the newest note's first; a tap opens one full
 size, to swipe to the next and the previous, with who attached it and when. A decision's card says over its
@@ -319,7 +320,18 @@ A letter's pictures are drawn under its words and open full size on a tap. The
 phone draws each tile from a small preview, made in the background and kept in
 memory, so that opening and scrolling a thread does not wait for large pictures
 to decode; an opened picture shows its preview until the whole one is decoded.
-Each of its other files is a row of the file's name and size with a Save. Save
+
+An opened picture is a screen of its own, from a conversation, a note, the Media
+grid or a Decision card alike. Close or a tap shuts it, and a pinch zooms. From a
+conversation a swipe goes to the next and the previous picture of the letters on
+screen, oldest first, with its place (`2 of 3`) above and the sender and the
+letter's time under it. Your own says the time alone. It reads no older letters,
+so the swipe stops at the oldest one read. Share, at the right of the screen's
+head, opens the system's sheet on the picture as a file, which has Save Image,
+Copy and the apps that share it. Saving asks once to add to Photos, and the app
+never reads the library.
+
+Each of a letter's other files is a row of the file's name and size with a Save. Save
 asks the yard for the file, checks it against the hash it is named by and
 offers it to the system's Files dialog, which asks where it goes; one save
 goes at a time, a row shows its progress, and a file the yard no longer holds,
@@ -468,7 +480,11 @@ two are equal, with `manifest.json` naming them.
 `LineScreenTests` checks that the app reads the canned line board from
 the stand-in edge. `MediaScreenTests` opens `yd-gate`, whose notes carry
 three pictures that the stand-in makes and serves by their hash, to its
-Media grid, and swipes through them full size.
+Media grid, and swipes through them full size. Its test of a
+conversation's picture, its swipes, its Share and Save Image, enters the
+demo instead, so it wants an app with no yard paired, and skips where one
+is: run it by itself,
+`.yardr/ui-test MediaScreenTests/testADemoConversationsPicturesSwipeShareAndShut`.
 
 The shell trap stops the edge by its pid and removes its files when the
 shell exits, including after an interrupted test run.

@@ -201,7 +201,7 @@ final class LineScreenshotTests: XCTestCase {
         XCTAssertTrue(pictures().allSatisfy { $0.image.bytes != nil })
         try await render(NavigationStack { BeadCardScreen(model: line, route: route) }, scene: scene, to: dir.appendingPathComponent("bead-card-media.png"))
         try await render(NavigationStack { MediaGridScreen(model: line, route: route) }, scene: scene, to: dir.appendingPathComponent("media-grid.png"))
-        try await render(MediaViewer(media: pictures(), start: pictures()[1].id) {}, scene: scene, to: dir.appendingPathComponent("media-viewer.png"))
+        try await render(PictureViewer(pictures: pictures().map(ViewedPicture.init), shown: String(pictures()[1].id)) {}, scene: scene, to: dir.appendingPathComponent("media-viewer.png"))
         // One depot's line: its flows in order with their stages and
         // who serves each, a stage file, a group prompt and a crew
         // prompt opened behind their Reads, and the unreadable prompt's

@@ -8,6 +8,7 @@
         <string>ibm_plex_mono_regular.ttf</string>
     </array>
     <key>NSCameraUsageDescription</key><string>Scan a yard's pairing code or take a picture to send to its crew</string>
+    <key>NSPhotoLibraryAddUsageDescription</key><string>Save a picture you share to your photos</string>
     <key>NSMicrophoneUsageDescription</key><string>Record what you say so the composer can write it down</string>
     <key>NSSpeechRecognitionUsageDescription</key><string>Turn your recorded voice into words on this device; the recording stays here and goes nowhere — not to Apple.</string>
     <key>NSFaceIDUsageDescription</key><string>Check that it is you before a weighty answer, a secret or a switch goes to your yard</string>

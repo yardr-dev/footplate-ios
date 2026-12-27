@@ -1598,18 +1598,30 @@ final class InboxModelTests: XCTestCase {
         conversation.leave()
     }
 
-    func testImageFileIsDrawnUnderItsLetterAndOpensFull() async {
+    func testImageFileIsDrawnUnderItsLetterAndOpensFull() async throws {
         home.up(loaded())
         let bytes = Data([0x89, 0x50, 0x4E, 0x47, 0x0D, 0x0A, 0x1A, 0x0A, 1, 2, 3])
         let hash = sha256Hex(bytes)
+        // The person's own letter carries one picture twice; another letter
+        // one the yard no longer holds, and one after it.
+        let own = testPNG(2)
+        let last = testPNG(3)
+        let gone = String(repeating: "cc", count: 32)
         home.blobs[hash] = bytes
+        home.blobs[sha256Hex(own)] = own
+        home.blobs[sha256Hex(last)] = last
+        func picture(_ hash: String, _ name: String) -> BlobRef {
+            BlobRef(hash: hash, kind: "image/png", bytes: 9, name: name)
+        }
         home.pages["yardmaster|0"] = Page(letters: [
-            letter(70, "yardmaster", "jo", "Seventy.", files: [BlobRef(hash: hash, kind: "image/png", bytes: Int64(bytes.count), name: "shed.png")]),
+            letter(70, "yardmaster", "jo", "Seventy.", files: [picture(hash, "shed.png")]),
+            letter(71, "jo", "yardmaster", "Twice.", files: [picture(sha256Hex(own), "one.png"), picture(sha256Hex(own), "again.png")]),
+            letter(72, "yardmaster", "jo", "Gone, then here.", files: [picture(gone, "gone.png"), picture(sha256Hex(last), "last.png")]),
         ], more: false)
         let conversation = conversation()
         conversation.open(yard: "", with: "yardmaster")
-        let shown = await waitFor("the picture", state: { conversation.state }) {
-            $0.letters.first { $0.seq == 70 }?.images.first?.bytes != nil
+        let shown = await waitFor("the pictures", state: { conversation.state }) {
+            $0.pictures.count == 5 && $0.pictures.allSatisfy { $0.image.bytes != nil || $0.image.missed }
         }
         let image = shown.letters.first { $0.seq == 70 }?.images.first
         XCTAssertEqual(image?.hash, hash)
@@ -1617,24 +1629,49 @@ final class InboxModelTests: XCTestCase {
         XCTAssertEqual(image?.bytes, bytes)
         XCTAssertEqual(image?.missed, false)
         XCTAssertEqual(shown.letters.first { $0.seq == 70 }?.files, [])
-        XCTAssertNil(shown.full)
-        XCTAssertEqual(home.blobAsked, [hash])
-        conversation.openPicture(hash)
-        let full = await waitFor("the full picture", state: { conversation.state }) { $0.full != nil }
-        XCTAssertEqual(full.full?.hash, hash)
-        XCTAssertEqual(full.full?.bytes, bytes)
+        // The viewer's list: the letters' pictures in the order they stand,
+        // each by its letter and place, a missed one keeping its place; the
+        // sender under theirs, the time alone under the person's own.
+        XCTAssertEqual(shown.pictures.map(\.id), ["70 0", "71 0", "71 1", "72 0", "72 1"])
+        XCTAssertEqual(shown.pictures.map(\.image.name), ["shed.png", "one.png", "again.png", "gone.png", "last.png"])
+        XCTAssertEqual(shown.pictures.map(\.image.bytes), [bytes, own, own, nil, last])
+        XCTAssertEqual(shown.pictures.map(\.image.missed), [false, false, false, true, false])
+        XCTAssertEqual(shown.pictures.map(\.author), ["yardmaster", "", "", "yardmaster", "yardmaster"])
+        let times = try [70, 71, 71, 72, 72].map { seq in try XCTUnwrap(shown.letters.first { $0.seq == seq }).time }
+        XCTAssertEqual(shown.pictures.map(\.at), times)
+        XCTAssertFalse(times.contains(""))
+        XCTAssertNil(shown.shownPicture)
+        XCTAssertEqual(Set(home.blobAsked), [hash, sha256Hex(own), gone, sha256Hex(last)])
+        XCTAssertEqual(home.blobAsked.count, 4)
+
+        conversation.openPicture("71 1")
+        XCTAssertEqual(conversation.state.shownPicture, "71 1")
+        // A letter that comes meanwhile joins at the end, and the one shown stays.
+        home.event(event(160, "mail", "yardmaster", [
+            "to": .string("jo"), "to_user": .bool(true), "text": .string("Another."),
+            "files": .array([.object(["hash": .string(hash), "type": .string("image/png"), "name": .string("later.png")])]),
+        ]))
+        let more = await waitFor("the letter that came", state: { conversation.state }) { $0.pictures.count == 6 }
+        XCTAssertEqual(more.pictures.prefix(5).map(\.id), ["70 0", "71 0", "71 1", "72 0", "72 1"])
+        XCTAssertEqual(more.pictures.last?.id, "160 0")
+        XCTAssertEqual(more.shownPicture, "71 1")
+
         conversation.closePicture()
-        _ = await waitFor("the picture shut", state: { conversation.state }) { $0.full == nil }
+        XCTAssertNil(conversation.state.shownPicture)
         // One no letter carries opens nothing.
-        conversation.openPicture(String(repeating: "bb", count: 32))
-        XCTAssertNil(conversation.state.full)
-        // Opened again, the picture is here without asking the yard.
+        conversation.openPicture("71 2")
+        conversation.openPicture("99 0")
+        XCTAssertNil(conversation.state.shownPicture)
+        // Opened again, a picture is here without asking the yard; only what
+        // was missed is asked for again.
+        conversation.openPicture("70 0")
         conversation.leave()
         conversation.open(yard: "", with: "yardmaster")
-        _ = await waitFor("the picture again", state: { conversation.state }) {
-            $0.letters.first { $0.seq == 70 }?.images.first?.bytes != nil
+        XCTAssertNil(conversation.state.shownPicture, "leaving shuts the picture")
+        _ = await waitFor("the pictures again", state: { conversation.state }) {
+            $0.letters.first { $0.seq == 70 }?.images.first?.bytes != nil && home.blobAsked.count == 5
         }
-        XCTAssertEqual(home.blobAsked, [hash])
+        XCTAssertEqual(home.blobAsked.filter { $0 == gone }.count, 2)
         conversation.leave()
     }
 

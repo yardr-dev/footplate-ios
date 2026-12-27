@@ -220,121 +220,113 @@ struct ConversationScreen: View {
         // The letters that come up from the composer: none where less motion
         // is asked for.
         let sent = reduceMotion ? [] : model.sentLetters
-        ZStack {
-            VStack(spacing: 0) {
-                ScrollViewReader { proxy in
-                    ScrollView {
-                        // Not lazy (footplate-ios-g0jx): a lazy stack
-                        // registers a letter only once it has been laid
-                        // out near the reader, so no scroll could name
-                        // the foot before it was reached. The letters
-                        // arrive a page at a time and an unchanged one
-                        // is not read again (MessageText above), so
-                        // laying out the pages read costs the parse of
-                        // each letter once.
-                        VStack(alignment: .leading, spacing: 12) {
-                            VStack(alignment: .leading, spacing: letterRoom) {
-                                ForEach(rows) { row in
-                                    // The beads of the one reading above, not
-                                    // a reading per bubble: `state` rebuilds
-                                    // every letter's row, so a reading here
-                                    // paid it once per letter on screen
-                                    // (footplate-ios-g0jx).
-                                    switch row {
-                                    case .letter(let letter):
-                                        letterBubble(letter, beads: state.knownBeads, saving: saving, opened: state.openedAsk, reactable: state.reactable)
-                                            .modifier(GrowFromComposer(grows: sent.contains(letter.seq)))
-                                    case .ask(let ask):
-                                        AskRow(ask: ask, opened: ask.id == state.openedAsk, openAsk: openAsk)
-                                            .padding(.top, stacked.contains(ask.id) ? cardRoom - letterRoom : 0)
-                                    }
+        VStack(spacing: 0) {
+            ScrollViewReader { proxy in
+                ScrollView {
+                    // Not lazy (footplate-ios-g0jx): a lazy stack
+                    // registers a letter only once it has been laid
+                    // out near the reader, so no scroll could name
+                    // the foot before it was reached. The letters
+                    // arrive a page at a time and an unchanged one
+                    // is not read again (MessageText above), so
+                    // laying out the pages read costs the parse of
+                    // each letter once.
+                    VStack(alignment: .leading, spacing: 12) {
+                        VStack(alignment: .leading, spacing: letterRoom) {
+                            ForEach(rows) { row in
+                                // The beads of the one reading above, not
+                                // a reading per bubble: `state` rebuilds
+                                // every letter's row, so a reading here
+                                // paid it once per letter on screen
+                                // (footplate-ios-g0jx).
+                                switch row {
+                                case .letter(let letter):
+                                    letterBubble(letter, beads: state.knownBeads, saving: saving, opened: state.openedAsk, reactable: state.reactable)
+                                        .modifier(GrowFromComposer(grows: sent.contains(letter.seq)))
+                                case .ask(let ask):
+                                    AskRow(ask: ask, opened: ask.id == state.openedAsk, openAsk: openAsk)
+                                        .padding(.top, stacked.contains(ask.id) ? cardRoom - letterRoom : 0)
                                 }
                             }
-                            // It takes its room only while it is shown.
-                            if let work = state.work {
-                                CrewWorkLine(work: work, name: with)
-                                    .id(ConversationRow.ID.work)
-                            }
                         }
-                        .padding(.horizontal, 16)
-                        .padding(.vertical, 16)
-                        .background(alignment: .top) {
-                            KeepingPlace(oldest: state.letters.first?.seq).frame(width: 0, height: 0)
+                        // It takes its room only while it is shown.
+                        if let work = state.work {
+                            CrewWorkLine(work: work, name: with)
+                                .id(ConversationRow.ID.work)
                         }
                     }
-                    // SwiftUI's default shuts no keyboard here: a drag from
-                    // the thread down into it does, which is how the banner and
-                    // the header come back on a phone held sideways (yd-896k).
-                    .scrollDismissesKeyboard(.interactively)
-                    // The foot is where a conversation stands when it
-                    // opens (footplate-ios-g0jx): the scrolls to it wait
-                    // for the stack's first layout, when every letter
-                    // of the page stands in it to be named.
-                    .onAppear {
-                        scrollTracking.reset()
-                        scrollToFoot(proxy, animated: false)
-                    }
-                    .onChange(of: foot) { before, foot in
-                        // The first page to land opens at the foot,
-                        // whatever the geometry of the empty screen
-                        // said a moment before; a later letter, ask or
-                        // line of work is followed only as the tracking
-                        // allows.
-                        guard let last = foot.target else { return }
-                        if before.row == nil {
-                            scrollToFoot(proxy, animated: false)
-                        } else if scrollTracking.follows(mine: foot.mine && foot.letter != before.letter) {
-                            // A letter just sent is scrolled to at once, so
-                            // that it is seen to grow; the scroll below, which
-                            // waits, then has nothing left to do.
-                            if let letter = foot.letter, letter != before.letter, !reduceMotion, model.sentLetters.contains(letter) {
-                                Task { @MainActor in
-                                    withAnimation(.easeOut(duration: sentMotion)) { proxy.scrollTo(last, anchor: .bottom) }
-                                }
-                            }
-                            scrollToFoot(proxy, animated: true)
-                        }
-                    }
-                    .onScrollGeometryChange(for: ConversationScrollEdges.self) { geometry in
-                        let top = -geometry.contentInsets.top
-                        // The container's size leaves both insets out, so of
-                        // the two only the top one is taken off the content.
-                        let bottom = max(top, geometry.contentSize.height - geometry.containerSize.height - geometry.contentInsets.top)
-                        return ConversationScrollEdges(
-                            atTop: geometry.contentOffset.y <= top + 1,
-                            atFoot: geometry.contentOffset.y >= bottom - 64,
-                            hasOlder: state.more,
-                            container: geometry.containerSize,
-                            height: geometry.contentSize.height
-                        )
-                    } action: { old, edges in
-                        // Written only where the edges changed, so a
-                        // geometry pass that changes nothing redraws
-                        // nothing (footplate-ios-g0jx).
-                        var tracked = scrollTracking
-                        // A turn, the keyboard or a composer that grew
-                        // changes the room: a reader at its foot stays
-                        // there (footplate-ios-w0sw).
-                        let stays = tracked.staysAtFoot(from: old.container, to: edges.container)
-                        let older = tracked.update(edges, staying: stays, grew: edges.height > old.height)
-                        if tracked != scrollTracking { scrollTracking = tracked }
-                        if stays { scrollToFoot(proxy, animated: false) }
-                        if older {
-                            Task { await model.older() }
-                        }
+                    .padding(.horizontal, 16)
+                    .padding(.vertical, 16)
+                    .background(alignment: .top) {
+                        KeepingPlace(oldest: state.letters.first?.seq).frame(width: 0, height: 0)
                     }
                 }
-                ConversationComposer(
-                    model: model, yard: yard, with: with, writable: state.writable,
-                    field: $field, showGallery: $showGallery, showCamera: $showCamera, cameraVisit: $cameraVisit
-                )
+                // SwiftUI's default shuts no keyboard here: a drag from
+                // the thread down into it does, which is how the banner and
+                // the header come back on a phone held sideways (yd-896k).
+                .scrollDismissesKeyboard(.interactively)
+                // The foot is where a conversation stands when it
+                // opens (footplate-ios-g0jx): the scrolls to it wait
+                // for the stack's first layout, when every letter
+                // of the page stands in it to be named.
+                .onAppear {
+                    scrollTracking.reset()
+                    scrollToFoot(proxy, animated: false)
+                }
+                .onChange(of: foot) { before, foot in
+                    // The first page to land opens at the foot,
+                    // whatever the geometry of the empty screen
+                    // said a moment before; a later letter, ask or
+                    // line of work is followed only as the tracking
+                    // allows.
+                    guard let last = foot.target else { return }
+                    if before.row == nil {
+                        scrollToFoot(proxy, animated: false)
+                    } else if scrollTracking.follows(mine: foot.mine && foot.letter != before.letter) {
+                        // A letter just sent is scrolled to at once, so
+                        // that it is seen to grow; the scroll below, which
+                        // waits, then has nothing left to do.
+                        if let letter = foot.letter, letter != before.letter, !reduceMotion, model.sentLetters.contains(letter) {
+                            Task { @MainActor in
+                                withAnimation(.easeOut(duration: sentMotion)) { proxy.scrollTo(last, anchor: .bottom) }
+                            }
+                        }
+                        scrollToFoot(proxy, animated: true)
+                    }
+                }
+                .onScrollGeometryChange(for: ConversationScrollEdges.self) { geometry in
+                    let top = -geometry.contentInsets.top
+                    // The container's size leaves both insets out, so of
+                    // the two only the top one is taken off the content.
+                    let bottom = max(top, geometry.contentSize.height - geometry.containerSize.height - geometry.contentInsets.top)
+                    return ConversationScrollEdges(
+                        atTop: geometry.contentOffset.y <= top + 1,
+                        atFoot: geometry.contentOffset.y >= bottom - 64,
+                        hasOlder: state.more,
+                        container: geometry.containerSize,
+                        height: geometry.contentSize.height
+                    )
+                } action: { old, edges in
+                    // Written only where the edges changed, so a
+                    // geometry pass that changes nothing redraws
+                    // nothing (footplate-ios-g0jx).
+                    var tracked = scrollTracking
+                    // A turn, the keyboard or a composer that grew
+                    // changes the room: a reader at its foot stays
+                    // there (footplate-ios-w0sw).
+                    let stays = tracked.staysAtFoot(from: old.container, to: edges.container)
+                    let older = tracked.update(edges, staying: stays, grew: edges.height > old.height)
+                    if tracked != scrollTracking { scrollTracking = tracked }
+                    if stays { scrollToFoot(proxy, animated: false) }
+                    if older {
+                        Task { await model.older() }
+                    }
+                }
             }
-            // The picture opened full, over the conversation: a
-            // tap shuts it, as the back control does.
-            if let full = state.full {
-                FullPicture(image: full) { model.closePicture() }
-                    .id(full.hash)
-            }
+            ConversationComposer(
+                model: model, yard: yard, with: with, writable: state.writable,
+                field: $field, showGallery: $showGallery, showCamera: $showCamera, cameraVisit: $cameraVisit
+            )
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
         .foregroundStyle(ThemeColor.textPrimary.color)
@@ -389,6 +381,11 @@ struct ConversationScreen: View {
                 }
             }
             .ignoresSafeArea()
+        }
+        // The picture opened, over the screen, from which a swipe goes to the
+        // conversation's others.
+        .fullScreenCover(isPresented: Binding(get: { model.shownPicture != nil }, set: { if !$0 { model.closePicture() } })) {
+            ConversationPictures(model: model)
         }
         .sheet(item: sheetBinding, onDismiss: beadSheetDismissed) { route in
             BeadSheet(
@@ -567,7 +564,7 @@ struct ConversationScreen: View {
         FlowLayout(spacing: 6, rowSpacing: 6, hugs: true) {
             ForEach(placedImages(letter)) { placed in
                 PictureTile(bytes: placed.image.bytes, key: placed.image.hash, name: placed.image.name, side: letterTileSide, missed: placed.image.missed) {
-                    model.openPicture(placed.image.hash)
+                    model.openPicture(ViewedPicture.id(seq: letter.seq, place: placed.id))
                 }
             }
         }
@@ -664,6 +661,16 @@ private struct ThumbIcon: View {
         .buttonStyle(.plain)
         .accessibilityLabel(label)
         .accessibilityAddTraits(chosen ? .isSelected : [])
+    }
+}
+
+/// The conversation's pictures over the screen, read from the model as they
+/// stand, so that one a letter brings meanwhile joins them at the end.
+private struct ConversationPictures: View {
+    var model: ConversationModel
+
+    var body: some View {
+        PictureViewer(pictures: model.thread.pictures, shown: model.shownPicture ?? "") { model.closePicture() }
     }
 }
 
@@ -1165,13 +1172,21 @@ private struct SoundBars: View {
     }
 }
 
-/// One picture full screen, over the conversation or, as a note's
-/// opens it, over the screen: pinch to zoom, a tap shuts it. A pager
-/// around it, a bead's Media, has the swipe while the picture is at its
+/// The whole picture of `bytes`, decoded off the main actor for the zoom; nil
+/// where they are no picture.
+@MainActor
+func wholePicture(_ bytes: Data) async -> UIImage? {
+    await UIImage(data: bytes)?.byPreparingForDisplay()
+}
+
+/// One picture full screen, as `PictureViewer` pages through them: pinch to
+/// zoom, a tap shuts it. The pager has the swipe while the picture is at its
 /// own size and `zoomed` says when it is not.
 struct FullPicture: View {
     var image: ShownImage
     var zoomed: Binding<Bool> = .constant(false)
+    /// How the whole picture is decoded, which a test watches.
+    var decode: @MainActor (Data) async -> UIImage? = wholePicture
     var onClose: () -> Void
     @State private var scale: CGFloat = 1
     @State private var offset: CGSize = .zero
@@ -1227,8 +1242,7 @@ struct FullPicture: View {
         .task(id: image.bytes == nil ? nil : image.hash) {
             guard let bytes = image.bytes, whole?.hash != image.hash else { return }
             // Not sampled to the screen: the zoom goes to six times.
-            let picture = UIImage(data: bytes)
-            let ready = await picture?.byPreparingForDisplay()
+            let ready = await decode(bytes)
             if !Task.isCancelled { whole = Whole(hash: image.hash, image: ready) }
         }
     }

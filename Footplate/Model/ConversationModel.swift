@@ -98,6 +98,20 @@ struct ShownImage: Equatable, Sendable {
     var missed: Bool = false
 }
 
+/// One picture the viewer shows full size, wherever it was opened from.
+struct ViewedPicture: Equatable, Sendable, Identifiable {
+    var id: String
+    var image: ShownImage
+    /// Who sent or attached it and when, said under it; empty where there is
+    /// nothing to say.
+    var author: String = ""
+    var at: String = ""
+
+    /// The id a letter's picture is opened by: the letter and the picture's
+    /// place in it, as one file may stand twice.
+    static func id(seq: Int64, place: Int) -> String { "\(seq) \(place)" }
+}
+
 /// One image of a letter with its place in the letter, which keys the row
 /// it is drawn in. The hash is no key: a letter may carry one file twice
 /// (the same bytes picked twice), and two rows under one id draw a
@@ -362,8 +376,9 @@ struct ConversationState: Equatable, Sendable {
     var tiles: [ComposerTile] = []
     /// Why a page or a letter did not go, under the field.
     var error: String? = nil
-    /// The picture opened full, drawn over the conversation.
-    var full: ShownImage? = nil
+    /// The picture opened full over the conversation, by its
+    /// `ViewedPicture.id`: the swipes go on from it.
+    var shownPicture: String? = nil
     /// A chip's bead, drawn as a sheet over the conversation.
     var sheet: BeadRoute? = nil
     /// The microphone, its strip and its lines.
@@ -387,6 +402,21 @@ struct ConversationState: Equatable, Sendable {
 
     /// Every ask drawn, under a letter or by itself.
     var asks: [AskPreview] { letters.flatMap(\.asks) + put.map(\.ask) }
+
+    /// Every picture of the letters shown, in the order they stand on the
+    /// screen, oldest first: what a swipe in the viewer goes through.
+    var pictures: [ViewedPicture] {
+        letters.flatMap { letter in
+            placedImages(letter).map { placed in
+                // Every letter here that is not the person's own is from whom
+                // the conversation is with.
+                ViewedPicture(
+                    id: ViewedPicture.id(seq: letter.seq, place: placed.id), image: placed.image,
+                    author: letter.mine ? "" : title, at: letter.time
+                )
+            }
+        }
+    }
 }
 
 /// The composer's half of a conversation's state: what typing, a picked
@@ -600,7 +630,8 @@ final class ConversationModel {
     private var fileStates: [String: FileState] = [:]
     /// Where a file waiting for the Files dialog is written, under its hash.
     private let saves: URL
-    private var fullHash: String? = nil
+    /// The picture opened full, by its `ViewedPicture.id`.
+    private(set) var shownPicture: String? = nil
     private var sheetBead: BeadRoute? = nil
     /// The ask last opened from the open conversation (`AskPreview.id`), kept
     /// across a leave and a return and let go for another conversation; not
@@ -788,9 +819,6 @@ final class ConversationModel {
                 ownReaction: board.flatMap { board in letter.reactions.first { $0.from == board.me }?.emoji }
             )
         }
-        let fullImage: ShownImage? = fullHash.flatMap { hash in
-            letters.flatMap(\.images).first { $0.hash == hash }
-        }
         return ConversationState(
             title: with,
             state: stateWord,
@@ -805,7 +833,7 @@ final class ConversationModel {
             reading: reading,
             knownBeads: knownBeads(board: board, yard: yard, looked: looked),
             reactable: !noReact.contains(yard),
-            full: fullImage,
+            shownPicture: shownPicture,
             sheet: sheetShown
         )
     }
@@ -882,7 +910,7 @@ final class ConversationModel {
             if case .got = picture { return true }
             return false
         }
-        fullHash = nil
+        shownPicture = nil
         sheetBead = nil
         // A save that failed is told once: the rows come back at rest.
         fileStates = [:]
@@ -923,7 +951,7 @@ final class ConversationModel {
         dropPreparing()
         awaitedSends = []
         sentLetters = []
-        fullHash = nil
+        shownPicture = nil
         sheetBead = nil
         for task in fetching.values { task.cancel() }
         mailroom.show(nil)
@@ -1058,16 +1086,17 @@ final class ConversationModel {
         picks.remove(at: index)
     }
 
-    /// The picture `hash` is opened full, drawn over the
-    /// conversation until `closePicture`. One no letter shown
-    /// carries opens nothing.
-    func openPicture(_ hash: String) {
-        fullHash = hash
+    /// The picture `id` (`ViewedPicture.id`) is opened full over the
+    /// conversation, until `closePicture`. One no letter shown carries opens
+    /// nothing.
+    func openPicture(_ id: String) {
+        guard thread.pictures.contains(where: { $0.id == id }) else { return }
+        shownPicture = id
     }
 
     /// The full picture shuts.
     func closePicture() {
-        fullHash = nil
+        shownPicture = nil
     }
 
     /// A chip tapped: its bead opens as a sheet over the

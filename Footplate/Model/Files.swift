@@ -100,6 +100,19 @@ func hashFileName(_ file: BlobRef) -> String {
     return "\(file.hash).\(ext)"
 }
 
+/// What an opened picture is shared as: the bytes as they came, under the
+/// name it was sent by, ending in what they are, a PNG or a JPEG, so that the
+/// system's sheet knows it for a picture.
+func pictureFile(_ name: String, bytes: Data) -> BlobRef {
+    let png = bytes.starts(with: [0x89, 0x50, 0x4E, 0x47] as [UInt8])
+    let type: UTType = png ? .png : .jpeg
+    var name = name
+    if !name.isEmpty, UTType(filenameExtension: (name as NSString).pathExtension)?.conforms(to: type) != true {
+        name += png ? ".png" : ".jpg"
+    }
+    return BlobRef(hash: sha256Hex(bytes), kind: png ? "image/png" : "image/jpeg", name: name)
+}
+
 /// `bytes` of `file` written as `root/<hash>/<name>`, the directory and the
 /// file the app's alone, and the file's URL. What an earlier tap left of the
 /// same file is replaced. The hash names the directory, so it must be a

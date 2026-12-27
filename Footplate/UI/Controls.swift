@@ -380,7 +380,8 @@ struct NoteFiles: View {
             }
         }
         .fullScreenCover(item: $full) { image in
-            FullPicture(image: image) { full = nil }
+            let picture = ViewedPicture(id: image.hash, image: image, author: note.author, at: note.at)
+            PictureViewer(pictures: [picture], shown: picture.id) { full = nil }
         }
     }
 

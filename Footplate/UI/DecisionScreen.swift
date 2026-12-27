@@ -376,7 +376,7 @@ struct DecisionScreen: View {
             get: { model.state.sheet == nil ? model.state.fullPicture : nil },
             set: { if $0 == nil { model.closePicture() } }
         )) { image in
-            FullPicture(image: image) { model.closePicture() }
+            PictureViewer(pictures: [ViewedPicture(id: image.hash, image: image)], shown: image.hash) { model.closePicture() }
         }
         // A non-image or cut-text file of the ask, staged and handed to the
         // system's Files dialog; its staging folder goes when the dialog ends.

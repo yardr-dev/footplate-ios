@@ -123,10 +123,9 @@ final class Deck {
     }
 
     /// Writes the deck as a PDF named after the page, a slide and its notes
-    /// each on a page, and opens the share sheet on it. The file goes when the
-    /// sheet closes, and a launch empties its folder of one that did not.
+    /// each on a page, and opens the share sheet on it (`presentShareSheet`).
     func savePDF(title: String) {
-        guard let web, var top = web.window?.rootViewController, let pdf = deckPDF(web),
+        guard let web, web.window?.rootViewController != nil, let pdf = deckPDF(web),
               let file = try? writeSaved(
                   pdf, of: BlobRef(hash: sha256Hex(pdf), kind: "application/pdf", name: deckPDFName(title)), under: savesFolder
               )
@@ -134,16 +133,7 @@ final class Deck {
             pdfFailed = true
             return
         }
-        while let presented = top.presentedViewController { top = presented }
-        let sheet = UIActivityViewController(activityItems: [file], applicationActivities: nil)
-        sheet.completionWithItemsHandler = { _, _, _, _ in
-            try? FileManager.default.removeItem(at: file.deletingLastPathComponent())
-        }
-        // An iPad shows it as a popover, over the middle of the page.
-        sheet.popoverPresentationController?.sourceView = web
-        sheet.popoverPresentationController?.sourceRect = CGRect(x: web.bounds.midX, y: web.bounds.midY, width: 0, height: 0)
-        sheet.popoverPresentationController?.permittedArrowDirections = []
-        top.present(sheet, animated: true)
+        presentShareSheet(on: file, over: web)
     }
 
     private func go(to wanted: Int) {

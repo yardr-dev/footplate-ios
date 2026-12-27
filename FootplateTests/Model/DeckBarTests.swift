@@ -134,6 +134,24 @@ final class DeckBarTests: XCTestCase {
         XCTAssertFalse(FileManager.default.fileExists(atPath: saved.path))
         sheet.dismiss(animated: false)
 
+        // An opened picture uses the same presenter and leaves its exact bytes
+        // under a picture extension until that sheet closes too.
+        try await until("the PDF sheet dismissed", deck) { _ in
+            window.rootViewController?.presentedViewController == nil
+        }
+        let pictureBytes = Data([0x89, 0x50, 0x4E, 0x47, 0x0D, 0x0A, 0x1A, 0x0A, 1, 2, 3])
+        let pictureHash = sha256Hex(pictureBytes)
+        sharePicture(ShownImage(hash: pictureHash, name: "shed.png", bytes: pictureBytes), over: web)
+        let sharedPicture = savesFolder.appendingPathComponent(pictureHash).appendingPathComponent("shed.png")
+        XCTAssertEqual(try Data(contentsOf: sharedPicture), pictureBytes)
+        try await until("the picture share sheet up", deck) { _ in
+            window.rootViewController?.presentedViewController is UIActivityViewController
+        }
+        let pictureSheet = try XCTUnwrap(window.rootViewController?.presentedViewController as? UIActivityViewController)
+        pictureSheet.completionWithItemsHandler?(nil, false, nil, nil)
+        XCTAssertFalse(FileManager.default.fileExists(atPath: sharedPicture.path))
+        pictureSheet.dismiss(animated: false)
+
         // A comment's slide (footplate-ios-wcqx): a deck read at its id opens
         // on it, the frame's snapping and the bar's number with it.
         window.isHidden = true

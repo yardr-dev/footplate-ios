@@ -130,13 +130,16 @@ final class UnlockTests: XCTestCase {
         XCTAssertEqual(elsewhereCommand(bead: "yd-x", ask: tokenAsk, chosen: 0, refused: true, sealed: true), "yardr bead answer yd-x 18 --secret")
     }
 
-    /// Apple lets an app use Face ID only with a usage string, but the
-    /// simulator lets one without it through, so no walk there would show it
-    /// missing: the built app is read, for the string in the bead's words.
-    func testTheBuiltAppCarriesTheFaceIDString() {
+    /// Apple requires a usage string for Face ID and for adding to Photos;
+    /// the built app is read for the strings in the bead's words.
+    func testTheBuiltAppCarriesTheFaceIDAndPhotosStrings() {
         XCTAssertEqual(
             Bundle.main.object(forInfoDictionaryKey: "NSFaceIDUsageDescription") as? String,
             "Check that it is you before a weighty answer, a secret or a switch goes to your yard"
+        )
+        XCTAssertEqual(
+            Bundle.main.object(forInfoDictionaryKey: "NSPhotoLibraryAddUsageDescription") as? String,
+            "Save a picture you share to your photos"
         )
     }
 

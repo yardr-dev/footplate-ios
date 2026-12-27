@@ -43,6 +43,7 @@ final class FilesTests: XCTestCase {
     /// is the hash with the extension the kind names, `bin` where it names
     /// none: nothing of the yard's can name a place outside the file's own
     /// directory, hide behind an override or run past a file name's length.
+    /// A shared picture's extension follows its bytes.
     func testAFileKeepsAPlainNameAndOtherwiseGoesUnderItsHash() {
         let plain = ["figures.pdf", "signal.mp4", "my notes (2).txt", "räkenskaper.pdf", ".env", "a b", String(repeating: "x", count: 255)]
         for name in plain {
@@ -69,6 +70,26 @@ final class FilesTests: XCTestCase {
         ]
         for row in rows {
             XCTAssertEqual(savedFileName(file(row.name, kind: row.kind)), row.saved, "\(row.name.debugDescription) \(row.kind)")
+        }
+        let png = Data([0x89, 0x50, 0x4E, 0x47, 0x0D, 0x0A, 0x1A, 0x0A])
+        let jpeg = Data([0xFF, 0xD8, 0xFF, 0xE0])
+        let pictures: [(name: String, bytes: Data, saved: String)] = [
+            ("shed.png", png, "shed.png"),
+            ("Shed.PNG", png, "Shed.PNG"),
+            ("photo 1.jpg", jpeg, "photo 1.jpg"),
+            ("photo.jpeg", jpeg, "photo.jpeg"),
+            ("shot", png, "shot.png"),
+            ("notes.txt", png, "notes.txt.png"),
+            ("shed.jpg", png, "shed.jpg.png"),
+            ("shed.png", jpeg, "shed.png.jpg"),
+            ("", png, "\(sha256Hex(png)).png"),
+            ("", jpeg, "\(sha256Hex(jpeg)).jpeg"),
+            ("../../x.png", png, "\(sha256Hex(png)).png"),
+        ]
+        for row in pictures {
+            let picture = pictureFile(row.name, bytes: row.bytes)
+            XCTAssertEqual(picture.hash, sha256Hex(row.bytes))
+            XCTAssertEqual(savedFileName(picture), row.saved, row.name.debugDescription)
         }
     }
 
