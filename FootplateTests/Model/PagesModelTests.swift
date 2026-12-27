@@ -497,7 +497,9 @@ final class PagesModelTests: XCTestCase {
 
     /// A link is made once however often it is tapped, and its address is held
     /// by the model alone until the page is left, another is opened or another
-    /// link is made. An answer that comes after the page is left is dropped.
+    /// link is made, as are the addresses the list tells. An answer that comes
+    /// after the page is left is dropped. The sheet says an address is shown
+    /// once only where the list read after making holds none for it.
     func testALinkIsMadeOnceAndItsAddressGoesWithThePage() async throws {
         let home = FakeFollowed()
         let model = PagesModel(followers: { ["": home] })
@@ -506,7 +508,7 @@ final class PagesModelTests: XCTestCase {
         home.beads[route.bead] = publishedPage()
         home.beads[other.bead] = publishedPage()
         let address = "https://s-41.preview.example.net/Zk3vQ9x_7hTnP2mWc4aLr8dEs5jYg1oUqB6fNi0XkCe"
-        let link = OutsideLink(id: "3f9a1c02", page: route.bead, by: "jo")
+        let link = OutsideLink(id: "3f9a1c02", page: route.bead, by: "jo", address: address)
         home.madeAnswered = MadeOutsideLink(link: link, address: address)
         await model.open(route)
         model.linkVersion = 1
@@ -522,6 +524,7 @@ final class PagesModelTests: XCTestCase {
         XCTAssertFalse(model.making)
         XCTAssertEqual(model.made?.address, address)
         XCTAssertEqual(model.links, [link], "the list is read again")
+        XCTAssertFalse(model.madeShownOnce, "its row holds the address too")
         var dumped = ""
         dump(model, to: &dumped)
         XCTAssertTrue(dumped.contains("address=<address>"), dumped)
@@ -534,8 +537,19 @@ final class PagesModelTests: XCTestCase {
         XCTAssertEqual(model.made?.address, address)
         model.leave(route)
         XCTAssertNil(model.made)
+        XCTAssertNil(model.links, "the list holds addresses too")
         await model.open(route)
-        XCTAssertNil(model.made, "the address is told once")
+        XCTAssertNil(model.made, "the answer to the making is gone")
+        XCTAssertEqual(model.links, [link], "the list tells the address again")
+        // A list still being read brings none back after the page is left.
+        home.holdNextLinks = true
+        let listRead = Task { await model.open(route) }
+        try await waitFor("the held list") { home.linksHeld }
+        model.leave(route)
+        home.releaseLinks()
+        await listRead.value
+        XCTAssertNil(model.links)
+        await model.open(route)
         await model.makeLink()
         XCTAssertNotNil(model.made)
         await model.open(other)
@@ -592,7 +606,7 @@ final class PagesModelTests: XCTestCase {
         XCTAssertEqual(home.linksAsked.count, reads + 1)
         XCTAssertEqual(model.links?.map(\.id), ["lost"])
         XCTAssertEqual(model.makeError,
-                       "The yard did not answer. If a new link is in the list, nobody has its address: take it back.")
+                       "The yard did not answer. If a new link in the list has no Copy, nobody has its address: take it back.")
         XCTAssertNil(model.made)
         XCTAssertFalse(model.making)
         // Taking the link back, as the sentence says to, takes the sentence.
@@ -603,6 +617,46 @@ final class PagesModelTests: XCTestCase {
         home.makeRefuse = nil
         await model.makeLink()
         XCTAssertNil(model.makeError)
+
+        // A yard from before it kept addresses lists the link with none: then
+        // the address is said to be shown once, and only once the list is read.
+        home.madeAnswered = MadeOutsideLink(link: OutsideLink(id: "7d20c4a1", page: route.bead), address: address)
+        home.holdNextLinks = true
+        let listing = Task { await model.makeLink() }
+        try await waitFor("the held list") { home.linksHeld }
+        XCTAssertEqual(model.made?.address, address, "the address stands while the list is read")
+        XCTAssertFalse(model.madeShownOnce)
+        home.releaseLinks()
+        await listing.value
+        XCTAssertTrue(model.madeShownOnce)
+        // A list that could not be read says it too, until one holds the address.
+        let kept = OutsideLink(id: "9e31d5b2", page: route.bead, address: address)
+        home.madeAnswered = MadeOutsideLink(link: kept, address: address)
+        home.linksRefuse = .away
+        await model.makeLink()
+        XCTAssertTrue(model.madeShownOnce)
+        home.linksRefuse = nil
+        await model.open(route)
+        XCTAssertFalse(model.madeShownOnce)
+
+        // A newer list read can supersede the one after making. The stale
+        // answer must not say the address is shown once while the newer read
+        // is still out.
+        let next = OutsideLink(id: "a91c6f24", page: route.bead)
+        home.linksAnswer = []
+        home.madeAnswered = MadeOutsideLink(link: next, address: address + "3")
+        home.holdNextLinks = true
+        let making = Task { await model.makeLink() }
+        try await waitFor("the held post-make list") { home.linksHeldCount == 1 }
+        home.holdNextLinks = true
+        let refreshing = Task { await model.open(route) }
+        try await waitFor("the newer list") { home.linksHeldCount == 2 }
+        home.releaseNextLinks()
+        await making.value
+        XCTAssertFalse(model.madeShownOnce, "the newer list is still being read")
+        home.releaseLinks()
+        await refreshing.value
+        XCTAssertTrue(model.madeShownOnce, "the completed list has no address")
     }
 
     /// Take back ends the link of that id, one tap however often, and reads the

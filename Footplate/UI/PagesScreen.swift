@@ -321,7 +321,9 @@ struct PageOutsideLinks: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 16) {
             if let made = model.made {
-                ShownValue(line: "It is shown this once. Copy it now.", value: made.address, name: "link")
+                // Named apart from the rows' Copy, which is `link-copy`.
+                ShownValue(line: model.madeShownOnce ? "It is shown this once. Copy it now." : nil,
+                           value: made.address, name: "made-link")
                 Divider()
             }
             if let links = model.links {
@@ -335,7 +337,9 @@ struct PageOutsideLinks: View {
         }
     }
 
-    /// The button beside the words, and under them where the text is large.
+    /// The buttons beside the words, and under them where the text is large:
+    /// Copy where the yard tells the address, which the row does not draw, and
+    /// Take back.
     private func row(_ link: OutsideLink) -> some View {
         let large = dynamicTypeSize.isAccessibilitySize
         let layout = large
@@ -347,6 +351,7 @@ struct PageOutsideLinks: View {
                 Text(linkUntil(link)).themeType(.meta).foregroundStyle(ThemeColor.textSecondary.color)
             }
             .frame(maxWidth: .infinity, alignment: .leading)
+            if let address = link.address { LinkCopy(address: address, large: large) }
             Button("Take back") { Task { await model.takeBack(link) } }
                 .buttonStyle(FootplateButtonStyle(primary: false))
                 .fixedSize(horizontal: !large, vertical: false)
@@ -408,6 +413,28 @@ struct PageOutsideLinks: View {
         if let error {
             Text(error).themeType(.body).foregroundStyle(ThemeColor.textError.color)
         }
+    }
+}
+
+/// The Copy of a link's row. It reads Copied for as long as the page menu's
+/// Copy link does.
+private struct LinkCopy: View {
+    var address: String
+    var large: Bool
+    @State private var copied = false
+
+    var body: some View {
+        Button {
+            UIPasteboard.general.string = address
+            copied = true
+        } label: {
+            // As wide as the longer word, so the row does not move as it turns.
+            Text("Copied").hidden().overlay { Text(copied ? "Copied" : "Copy") }
+        }
+        .buttonStyle(FootplateButtonStyle(primary: false))
+        .fixedSize(horizontal: !large, vertical: false)
+        .clearsCopied($copied)
+        .accessibilityIdentifier("link-copy")
     }
 }
 

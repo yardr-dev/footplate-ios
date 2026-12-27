@@ -215,7 +215,8 @@ struct DemoYard: Sendable {
         pages = [PageRow(id: page.id, title: page.title, originator: Self.user, version: 1,
                          publishedAt: publication.at, author: publication.author, host: host)]
         links = [OutsideLink(id: "3f9a1c02", page: page.id, expires: stamped(start.addingTimeInterval(6 * 24 * hour)),
-                             by: Self.user, at: ago(hour))]
+                             by: Self.user, at: ago(hour),
+                             address: Self.linkAddress(sha256Hex(Data("demo link 0".utf8))))]
         beads = [
             page.id: page,
             "yd-4k2m": Bead(
@@ -827,19 +828,24 @@ struct DemoYard: Sendable {
         return links.filter { $0.page == id }
     }
 
+    /// A demo link's address: made up, on a host that answers nobody.
+    private static func linkAddress(_ token: String) -> String {
+        "https://s-41.preview.example.invalid/\(token.prefix(43))"
+    }
+
     /// Makes a link as the yard does, for `days` days (0 is 7), `version` 0
-    /// following the current one. Its address is made up, on a host that
-    /// answers nobody. Nil where `id` names no page.
+    /// following the current one. Nil where `id` names no page.
     mutating func makeLink(of id: String, version: Int64, days: Int64) -> MadeOutsideLink? {
         guard beads[id]?.stage == "page" else { return nil }
         linksMade += 1
         let token = sha256Hex(Data("demo link \(linksMade)".utf8))
         let now = clock()
+        let address = Self.linkAddress(token)
         let link = OutsideLink(id: String(token.prefix(8)), page: id, version: version,
                                expires: stamped(now.addingTimeInterval(Double(days == 0 ? 7 : days) * 24 * 3600)),
-                               by: Self.user, at: stamped(now))
+                               by: Self.user, at: stamped(now), address: address)
         links.append(link)
-        return MadeOutsideLink(link: link, address: "https://s-41.preview.example.invalid/\(token.prefix(43))")
+        return MadeOutsideLink(link: link, address: address)
     }
 
     /// Ends one link of a page, and answers it; nil where none of that id stands.

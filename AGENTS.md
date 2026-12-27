@@ -230,10 +230,13 @@ Under `Footplate/`:
   A page's outside links are `PagesModel`'s: `open` asks `LinksOfPage` after
   the page and the rows, and the menu's Outside links (`PageOutsideLinks`)
   stands where the yard answered (a later read takes it away on the yard's no
-  alone). A link's address (`MadeOutsideLink`, which prints none) is in the
-  model alone, dropped with the page (`leave`), by another link or by taking
-  that link back; `ShownValue` draws it with Copy and Share, as a code card's
-  value.
+  alone). A link's address (`OutsideLink.address`, where the yard tells it, and
+  `MadeOutsideLink`, neither of which prints it) is in the model alone, dropped
+  with the page (`leave`); the one just made goes with another link and with
+  taking it back too. A row's Copy takes its own without drawing it;
+  `ShownValue` draws the one just made with Copy and Share, as a code card's
+  value, under "It is shown this once" only where the list read after making
+  holds none (`PagesModel.madeShownOnce`).
   A session's Screen, the operator's alone (`Board.opensScreen` for a crew
   member's conversation, `BeadCard.session` for a bead's), is `ScreenModel`: one
   task that follows the pane's stream, or reads the pane every 2 seconds where

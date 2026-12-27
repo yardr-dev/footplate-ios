@@ -101,12 +101,13 @@ struct FlowLayout: Layout {
 }
 
 /// A value the person is shown to take away (a code card's, an outside link's
-/// address), under its line: whole in the code face at the question's size, to
-/// select, then Copy and Share side by side, one under the other where the text
-/// is too large. The value is plain text, never a link. `name` names the parts
-/// to a test: `<name>-value`, `<name>-copy` and `<name>-share`.
+/// address), under its line where it has one: whole in the code face at the
+/// question's size, to select, then Copy and Share side by side, one under the
+/// other where the text is too large. The value is plain text, never a link.
+/// `name` names the parts to a test: `<name>-value`, `<name>-copy` and
+/// `<name>-share`.
 struct ShownValue: View {
-    var line: String
+    var line: String?
     var value: String
     var name: String
     @Environment(\.dynamicTypeSize) private var dynamicTypeSize
@@ -114,10 +115,12 @@ struct ShownValue: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 8) {
-            Text(line)
-                .themeType(.body)
-                .foregroundStyle(ThemeColor.textSecondary.color)
-                .frame(maxWidth: .infinity, alignment: .leading)
+            if let line {
+                Text(line)
+                    .themeType(.body)
+                    .foregroundStyle(ThemeColor.textSecondary.color)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+            }
             Text(verbatim: value)
                 .font(.custom(ThemeType.code.face, size: ThemeType.title.size, relativeTo: ThemeType.title.textStyle))
                 .foregroundStyle(ThemeColor.textPrimary.color)

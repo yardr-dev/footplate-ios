@@ -24,11 +24,15 @@ final class PagesModel {
     var picked: String?
     /// The links that let someone outside read the open page, first made
     /// first; nil while the yard has told none for it, so the page's menu has
-    /// no Outside links.
+    /// no Outside links. Each holds its address where the yard tells it, and is
+    /// printed without it; leaving the page drops them all.
     private(set) var links: [OutsideLink]?
-    /// The link just made, with its address: held here alone, from the answer
-    /// until the page is left or another link is made, and printed by nothing.
+    /// The link just made, with its address: held here from the answer until
+    /// the page is left or another link is made, and printed by nothing.
     private(set) var made: MadeOutsideLink?
+    /// The link made whose list is being read after it, by id: whether its row
+    /// will hold the address is not yet known.
+    private var listing: String?
     /// What the next link shows, a version from 1 or 0 for the current one and
     /// later ones, and for how many days.
     var linkVersion: Int64 = 0
@@ -277,6 +281,15 @@ final class PagesModel {
             .map { Int64($0.offset + 1) }
     }
 
+    /// The list read after making holds no address for the link made, so the
+    /// one at the sheet's head is all there is of it: a yard from before it
+    /// kept addresses, or a list that could not be read. While the list is
+    /// read, it is not known.
+    var madeShownOnce: Bool {
+        guard let made, listing != made.link.id else { return false }
+        return links?.first { $0.id == made.link.id }?.address == nil
+    }
+
     /// Makes a link as the form says, and holds its address. A tap while one
     /// is made does nothing, and nothing is sent a second time by itself.
     func makeLink() async {
@@ -298,15 +311,17 @@ final class PagesModel {
         switch answer {
         case .success(let link):
             made = link
+            listing = link.link.id
+            await readLinks(route, from: followed)
         case .failure(let error):
             if case .refused(_, let message) = error as? ApiError {
                 makeError = message
                 return
             }
             // No answer that can be read: the yard may have made the link.
-            makeError = "The yard did not answer. If a new link is in the list, nobody has its address: take it back."
+            makeError = "The yard did not answer. If a new link in the list has no Copy, nobody has its address: take it back."
+            await readLinks(route, from: followed)
         }
-        await readLinks(route, from: followed)
     }
 
     /// Takes one link back by its id, and reads the list again. The address of
@@ -339,17 +354,22 @@ final class PagesModel {
         }
     }
 
-    /// The person left the page: the address of a link made goes with it, and
-    /// a link being made drops its answer. Only for the page still open, since
-    /// a screen replaced can say it went after its successor came.
+    /// The person left the page: every link's address goes with it, the one
+    /// made and those the list holds, and a link being made drops its answer.
+    /// Only for the page still open, since a screen replaced can say it went
+    /// after its successor came.
     func leave(_ route: PageRoute) {
         guard self.route == route else { return }
         dropLinkWork()
+        links = nil
+        // A read still out would bring them back.
+        linksRead = UUID()
     }
 
     private func dropLinkWork() {
         linkVisit = UUID()
         made = nil
+        listing = nil
         making = false
         ending = []
         makeError = nil
@@ -370,10 +390,12 @@ final class PagesModel {
             let answer = try await followed.linksOfPage(route.bead)
             guard linksRead == asked, self.route == route, followers()[route.yard] === followed else { return nil }
             links = answer
+            listing = nil
             return answer
         } catch {
             guard linksRead == asked, self.route == route, followers()[route.yard] === followed else { return nil }
             if case .refused = error as? ApiError { links = nil }
+            listing = nil
             return nil
         }
     }

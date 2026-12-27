@@ -131,27 +131,36 @@ final class PagesScreenshotTests: XCTestCase {
     }
 
     /// The Outside links sheet (footplate-ios-aad0) with no link, with two and
-    /// the form, and with an address of 85 characters just made, whole at the
-    /// largest text size too with every button under and over it. The sheet's
-    /// own content, in a bar as the sheet frames it; the menu that opens it is
-    /// the UI test's to see (`PageScreenTests`).
+    /// the form, one link with an address and one without, at the largest text
+    /// size too; and with an address of 85 characters just made, whole at that
+    /// size with every button under and over it, on a yard that lists it again
+    /// and on one that does not. The sheet's own content, in a bar as the sheet
+    /// frames it; the menu that opens it, and the rows' Copy pressed, are the UI
+    /// test's to see (`PageScreenTests`).
     private func renderOutsideLinks(scene: UIWindowScene, to dir: URL) async throws {
         let route = PageRoute(yard: "", bead: "yd-report")
         let address = "https://p-12.south-jo-k7qm2xpd.yardr.site/Qm7xK2vR9tL4-Nf8sW1yB6_cH3jD5gA0pE2uZ4oT8iC"
         XCTAssertEqual(address.count, 85)
         let day = 24 * 3600.0
         let later = ISO8601DateFormatter().string(from: Date().addingTimeInterval(7 * day))
-        let follows = OutsideLink(id: "3f9a1c02", page: route.bead, expires: later, by: "jo")
+        let follows = OutsideLink(id: "3f9a1c02", page: route.bead, expires: later, by: "jo", address: address)
+        // As a link made before the yard kept addresses is listed, and every
+        // link by an older yard.
         let alone = OutsideLink(id: "5d3a9f12", page: route.bead, version: 1, expires: later, by: "yardmaster")
+        var older = follows
+        older.address = nil
 
-        func opened(_ links: [OutsideLink]) async -> PagesModel {
+        func opened(_ links: [OutsideLink], made: OutsideLink? = nil) async -> PagesModel {
             let home = FakeFollowed()
             home.beads[route.bead] = publishedPage()
             home.linksAnswer = links
-            home.madeAnswered = MadeOutsideLink(link: follows, address: address)
+            home.madeAnswered = MadeOutsideLink(link: made ?? older, address: address)
             let model = PagesModel(followers: { ["": home] })
             await model.open(route)
             return model
+        }
+        func times(_ words: String, in read: String) -> Int {
+            read.components(separatedBy: words).count - 1
         }
         func shot(_ model: PagesModel, _ name: String, style: UIUserInterfaceStyle,
                   size: DynamicTypeSize = .large, height: CGFloat = 874) async throws -> String {
@@ -183,6 +192,26 @@ final class PagesScreenshotTests: XCTestCase {
                          "Anyone who has the address can read the page"] {
                 XCTAssertTrue(two.contains(said), "\(said): \(two)")
             }
+            // The link with an address has Copy beside Take back, the other
+            // Take back alone, and neither draws an address.
+            XCTAssertEqual(times("Copy", in: two), 1, two)
+            XCTAssertEqual(times("Take back", in: two), 2, two)
+            XCTAssertFalse(two.contains("yardr.site"), two)
+            // At the largest text the buttons stand under the words.
+            let large = try await shot(await opened([follows, alone]), "two-largest-\(look)", style: style,
+                                       size: .accessibility5, height: 2600)
+                .split(whereSeparator: \.isWhitespace).joined()
+            XCTAssertEqual(times("Copy", in: large), 1, large)
+            XCTAssertEqual(times("Takeback", in: large), 2, large)
+            // A yard that lists the address of the link just made says nothing
+            // over it at the sheet's head, and the link's row has Copy.
+            let kept = await opened([], made: follows)
+            await kept.makeLink()
+            let told = try await shot(kept, "made-kept-\(look)", style: style)
+                .split(whereSeparator: \.isWhitespace).joined()
+            XCTAssertFalse(told.contains("shownthisonce"), told)
+            XCTAssertEqual(times("Copy", in: told), 2, told)
+            XCTAssertTrue(told.contains("CopyShare"), told)
             // The largest text stands taller than the screen. A window over some
             // 2700 points, 8192 pixels on this screen, draws blank.
             for (size, name, height) in [(DynamicTypeSize.large, "made-\(look)", CGFloat(874)),

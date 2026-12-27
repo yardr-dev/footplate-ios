@@ -177,15 +177,18 @@ final class SecrecyTests: XCTestCase {
         }
     }
 
-    // An outside link's address is told once: nothing of ours prints it, and no
-    // error of the call holds it, the answer that is not what docs/api.md says
-    // among them.
+    // An outside link's address: nothing of ours prints it, of the link made or
+    // of a listed one, and no error of the two calls that answer it holds it,
+    // the answers that are not what docs/api.md says among them.
     func testAnOutsideLinksAddressIsInNoDescriptionDebugTextDumpOrErrorOfTheCall() async throws {
         let address = "https://s-41.preview.example.net/Zk3vQ9x_7hTnP2mWc4aLr8dEs5jYg1oUqB6fNi0XkCe"
-        let made = MadeOutsideLink(link: OutsideLink(id: "3f9a1c02", page: "yd-report", by: "jo"), address: address)
+        let link = OutsideLink(id: "3f9a1c02", page: "yd-report", by: "jo", address: address)
+        let made = MadeOutsideLink(link: link, address: address)
         var said = [String(describing: made), String(reflecting: made), "\(made)", "\(Optional(made) as Any)", String(reflecting: [made])]
+        said += [String(describing: link), String(reflecting: link), "\(link)", "\(Optional(link) as Any)", String(reflecting: [link])]
         var dumped = ""
         dump(made, to: &dumped)
+        dump([link], to: &dumped)
         said.append(dumped)
 
         let session = fake.session()
@@ -220,6 +223,35 @@ final class SecrecyTests: XCTestCase {
         let refused = await raisedApiError { _ = try await make() }
         XCTAssertEqual(refused, .refused(code: "error", message: "no"))
         said.append(String(describing: refused))
+
+        // The list tells the addresses too.
+        func list() async throws -> [OutsideLink] {
+            try await yard.linksOfPage(page: "yd-report", actor: "jo")
+        }
+        fake.next("/user/call/LinksOfPage", .json(200, #"{"result": [{"id": "3f9a1c02", "address": "\#(address)"}]}"#))
+        let listed = try await list()
+        XCTAssertEqual(listed.first?.address, address)
+        said.append(String(describing: listed))
+        // An answer that is no list of links is the protocol's failure, the
+        // address in it or not.
+        let noList = [
+            #"{"result": {"address": "\#(address)"}}"#,
+            #"{"result": ["\#(address)"]}"#,
+            #"{"result": "\#(address)"}"#,
+            "not json \(address)",
+        ]
+        for body in noList {
+            fake.next("/user/call/LinksOfPage", .json(200, body))
+            let error = await raisedApiError { _ = try await list() }
+            XCTAssertEqual(error.caseName, "Protocol", body)
+            said.append(String(describing: error))
+            said.append(error.message)
+        }
+        fake.next("/user/call/LinksOfPage",
+                  .json(200, #"{"error": {"code": "error", "message": "no"}, "result": [{"address": "\#(address)"}]}"#))
+        let unlisted = await raisedApiError { _ = try await list() }
+        XCTAssertEqual(unlisted, .refused(code: "error", message: "no"))
+        said.append(String(describing: unlisted))
 
         for text in said {
             XCTAssertFalse(text.contains("Zk3vQ9x"), "\(text) holds the address")

@@ -838,9 +838,9 @@ struct FoundLine: Equatable, Sendable {
 }
 
 /// A link that shows one published page to whoever holds its address, with no
-/// account, as `LinksOfPage` lists it (docs/api.md). The yard keeps only a
-/// hash of its token, so no link is told its address again. Not `PageLinks`,
-/// which opens a page's own address as it is tapped.
+/// account, as `LinksOfPage` lists it (docs/api.md). Whoever holds the address
+/// reads the page, so nothing prints it, as nothing prints a `LoginCode`. Not
+/// `PageLinks`, which opens a page's own address as it is tapped.
 struct OutsideLink: Equatable, Sendable, Identifiable {
     var id: String = ""
     /// The page's bead.
@@ -852,11 +852,36 @@ struct OutsideLink: Equatable, Sendable, Identifiable {
     /// Who made it, and when.
     var by: String = ""
     var at: String = ""
+    /// The whole address, where the yard tells it: not for a link made before it
+    /// kept addresses, nor while the edge gave the page's links no host, and
+    /// never from an older yard.
+    var address: String?
+}
+
+extension OutsideLink {
+    /// An `address` as a yard told it, but for white space around it, or nil
+    /// where it holds none.
+    static func address(_ told: String?) -> String? {
+        let address = told?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
+        return address.isEmpty ? nil : address
+    }
+}
+
+extension OutsideLink: CustomStringConvertible, CustomDebugStringConvertible, CustomReflectable {
+    var description: String {
+        "OutsideLink(\(id), page=\(page), version=\(version), expires=\(expires), by=\(by), at=\(at), "
+            + "address=\(address == nil ? "none" : "<address>"))"
+    }
+
+    var debugDescription: String { description }
+
+    var customMirror: Mirror {
+        Mirror(self, children: ["id": id, "page": page, "version": version, "expires": expires, "by": by, "at": at])
+    }
 }
 
 /// What `MakePageLink` answers: the link and its whole address, which the
-/// yard tells this once. Whoever holds the address reads the page, so nothing
-/// prints it, as nothing prints a `LoginCode`.
+/// answer always holds. Whoever holds it reads the page, so nothing prints it.
 struct MadeOutsideLink: Equatable, Sendable {
     var link: OutsideLink
     var address: String
@@ -867,8 +892,7 @@ extension MadeOutsideLink {
     /// space around it, or nil where it holds none: no `address`, one that is
     /// no string, or white space alone.
     static func address(in result: [String: Any]?) -> String? {
-        let address = (result?["address"] as? String)?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
-        return address.isEmpty ? nil : address
+        OutsideLink.address(result?["address"] as? String)
     }
 }
 
@@ -1727,7 +1751,7 @@ extension FoundLine: Codable {
 }
 
 extension OutsideLink: Codable {
-    enum CodingKeys: String, CodingKey { case id, page, version, expires, by, at }
+    enum CodingKeys: String, CodingKey { case id, page, version, expires, by, at, address }
     init(from decoder: Decoder) throws {
         let box = try decoder.container(keyedBy: CodingKeys.self)
         id = box.string(.id)
@@ -1736,6 +1760,7 @@ extension OutsideLink: Codable {
         expires = box.string(.expires)
         by = box.string(.by)
         at = box.string(.at)
+        address = OutsideLink.address(box.optional(.address, of: String.self))
     }
 }
 

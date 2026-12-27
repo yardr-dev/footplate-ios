@@ -2687,18 +2687,24 @@ final class FakeFollowed: Followed {
     }
 
     /// The links its yard holds, what the reads of them refuse with, and each
-    /// read's page. `holdNextLinks` holds the next read until `releaseLinks`,
-    /// which answers it with what stood when it was asked.
+    /// read's page. `holdNextLinks` holds the next read; the release methods
+    /// answer held reads with what stood when each was asked.
     var linksAnswer: [OutsideLink] = []
     var linksRefuse: ApiError?
     var linksAsked: [String] = []
     var holdNextLinks = false
-    private var pendingLinks: (CheckedContinuation<[OutsideLink], Never>, [OutsideLink])?
-    var linksHeld: Bool { pendingLinks != nil }
+    private var pendingLinks: [(CheckedContinuation<[OutsideLink], Never>, [OutsideLink])] = []
+    var linksHeld: Bool { !pendingLinks.isEmpty }
+    var linksHeldCount: Int { pendingLinks.count }
 
     func releaseLinks() {
-        guard let pending = pendingLinks else { return }
-        pendingLinks = nil
+        for pending in pendingLinks { pending.0.resume(returning: pending.1) }
+        pendingLinks = []
+    }
+
+    func releaseNextLinks() {
+        guard !pendingLinks.isEmpty else { return }
+        let pending = pendingLinks.removeFirst()
         pending.0.resume(returning: pending.1)
     }
 
@@ -2708,7 +2714,7 @@ final class FakeFollowed: Followed {
         let answer = linksAnswer
         guard holdNextLinks else { return answer }
         holdNextLinks = false
-        return await withCheckedContinuation { pendingLinks = ($0, answer) }
+        return await withCheckedContinuation { pendingLinks.append(($0, answer)) }
     }
 
     /// The links it was asked to make (page, version, days), what answers the

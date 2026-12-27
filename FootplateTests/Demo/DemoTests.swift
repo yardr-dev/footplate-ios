@@ -171,7 +171,7 @@ final class DemoTests: XCTestCase {
         await pages.comment()
         XCTAssertEqual(pages.comments.last?.text, "Keep both departures.")
         // The page has one outside link; another is made, at an address that
-        // answers nobody, and taken back.
+        // answers nobody, and taken back. The list tells each one's address.
         XCTAssertEqual(pages.links?.map(\.version), [0])
         pages.linkVersion = 1
         pages.linkDays = 30
@@ -179,6 +179,10 @@ final class DemoTests: XCTestCase {
         let made = try XCTUnwrap(pages.made)
         XCTAssertEqual(URL(string: made.address)?.host(), "s-41.preview.example.invalid")
         XCTAssertEqual(pages.links?.map(\.version), [0, 1])
+        XCTAssertEqual(pages.links?.compactMap(\.address).map { URL(string: $0)?.host() },
+                       Array(repeating: "s-41.preview.example.invalid", count: 2))
+        XCTAssertEqual(pages.links?.last?.address, made.address)
+        XCTAssertFalse(pages.madeShownOnce)
         await pages.takeBack(made.link)
         XCTAssertNil(pages.made)
         XCTAssertEqual(pages.links?.map(\.version), [0])

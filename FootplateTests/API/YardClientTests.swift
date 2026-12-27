@@ -497,22 +497,28 @@ final class YardClientTests: XCTestCase {
                 let code = try await laptop.loginCode(bead: "yd-code", ask: 41, actor: "jo")
                 XCTAssertEqual(code, LoginCode(value: "ABCD-1234"))
             }),
-            // A page's outside links, listed, made and ended. The address is in
-            // MakePageLink's answer alone, and a link that follows the current
-            // version has none named.
+            // A page's outside links, listed, made and ended, and a link that
+            // follows the current version has none named. A link is listed with
+            // its address where the yard tells it, but for white space around
+            // it: none where the yard tells none, a blank one or no string.
             ("LinksOfPage", #"{"page":"yd-report","actor":"jo"}"#, {
                 self.fake.nextFor(yard: "laptop", path: "/user/call/LinksOfPage", .json(200, #"""
                 {"result": [
-                  {"id": "5d3a9f12", "page": "yd-report", "version": 1, "expires": "2026-10-08T09:30:00Z", "by": "jo", "at": "2026-10-01T09:30:00Z"},
-                  {"id": "3f9a1c02", "page": "yd-report", "expires": "2026-10-08T09:30:00Z", "by": "jo", "at": "2026-10-01T09:30:00Z"}
+                  {"id": "5d3a9f12", "page": "yd-report", "version": 1, "expires": "2026-10-08T09:30:00Z", "by": "jo", "at": "2026-10-01T09:30:00Z",
+                   "address": " https://s-41.preview.example.net/Zk3vQ9x\n"},
+                  {"id": "3f9a1c02", "page": "yd-report", "expires": "2026-10-08T09:30:00Z", "by": "jo", "at": "2026-10-01T09:30:00Z"},
+                  {"id": "8be40d67", "page": "yd-report", "address": "  \n"},
+                  {"id": "17c6e0b4", "page": "yd-report", "address": 7}
                 ]}
                 """#))
                 let links = try await laptop.linksOfPage(page: "yd-report", actor: "jo")
                 XCTAssertEqual(links, [
                     OutsideLink(id: "5d3a9f12", page: "yd-report", version: 1, expires: "2026-10-08T09:30:00Z",
-                                by: "jo", at: "2026-10-01T09:30:00Z"),
+                                by: "jo", at: "2026-10-01T09:30:00Z", address: "https://s-41.preview.example.net/Zk3vQ9x"),
                     OutsideLink(id: "3f9a1c02", page: "yd-report", expires: "2026-10-08T09:30:00Z",
                                 by: "jo", at: "2026-10-01T09:30:00Z"),
+                    OutsideLink(id: "8be40d67", page: "yd-report"),
+                    OutsideLink(id: "17c6e0b4", page: "yd-report"),
                 ])
             }),
             ("MakePageLink", #"{"page":"yd-report","version":0,"days":7,"actor":"jo"}"#, {
@@ -523,7 +529,7 @@ final class YardClientTests: XCTestCase {
                 let made = try await laptop.makePageLink(page: "yd-report", version: 0, days: 7, actor: "jo")
                 XCTAssertEqual(made.address, "https://s-41.preview.example.net/Zk3vQ9x")
                 XCTAssertEqual(made.link, OutsideLink(id: "3f9a1c02", page: "yd-report", expires: "2026-10-08T09:30:00Z",
-                                                      by: "jo", at: "2026-10-01T09:30:00Z"))
+                                                      by: "jo", at: "2026-10-01T09:30:00Z", address: made.address))
             }),
             ("EndPageLink", #"{"page":"yd-report","link":"8be40d67","actor":"jo"}"#, {
                 self.fake.nextFor(yard: "laptop", path: "/user/call/EndPageLink",

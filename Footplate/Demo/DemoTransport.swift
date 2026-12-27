@@ -208,7 +208,7 @@ final class DemoTransport: HTTPTransport, @unchecked Sendable {
             }) else {
                 return refused("not-found", "This page is missing.")
             }
-            return result(MadeLinkAnswer(made))
+            return result(made.link)
         case "EndPageLink":
             guard let ended = withYard({ $0.endLink(of: args.text("page"), link: args.text("link")) }) else {
                 return refused("not-found", "No link of that id stands.")
@@ -376,18 +376,6 @@ final class DemoTransport: HTTPTransport, @unchecked Sendable {
 /// What `UserOpenAsks` answers: the open asks, and no `decided` key.
 private struct OpenAsksAnswer: Encodable {
     var open: [OpenAsk]
-}
-
-/// What `MakePageLink` answers: the link's own fields, its address beside them.
-private struct MadeLinkAnswer: Encodable {
-    var id, page: String
-    var version: Int64
-    var expires, by, at, address: String
-
-    init(_ made: MadeOutsideLink) {
-        (id, page, version) = (made.link.id, made.link.page, made.link.version)
-        (expires, by, at, address) = (made.link.expires, made.link.by, made.link.at, made.address)
-    }
 }
 
 private extension Dictionary where Key == String, Value == Any {

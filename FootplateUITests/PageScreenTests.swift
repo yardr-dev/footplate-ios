@@ -1,3 +1,4 @@
+import UIKit
 import XCTest
 
 // Run by hand, outside .yardr/test. The demo's unnamed page (Weekend
@@ -97,11 +98,12 @@ final class PageScreenTests: XCTestCase {
 
     /// The demo page's outside links (footplate-ios-aad0), which the gate's
     /// render draws without the menu and the system's sheet: the menu has the
-    /// item after Information, the sheet the standing link and, once it is taken
-    /// back, none; a link made shows its address, Share opens the system's
-    /// sheet and closing it leaves the address. It is there while the page is
-    /// and gone once the page is left. In light and dark, then once at the
-    /// largest text size, with shots in PAGE_SHOTS_DIR.
+    /// item after Information, the sheet the standing link with its Copy and,
+    /// once it is taken back, none; a link made shows its address, and its row's
+    /// Copy puts it on the pasteboard, as a paste into a comment shows; Share
+    /// opens the system's sheet and closing it leaves the address. It is there
+    /// while the page is and gone once the page is left. In light and dark,
+    /// then once at the largest text size, with shots in PAGE_SHOTS_DIR.
     @MainActor
     func testTheDemoPagesOutsideLinks() {
         continueAfterFailure = false
@@ -113,19 +115,43 @@ final class PageScreenTests: XCTestCase {
             openThePage(app)
             openTheLinks(app, shot: "links-menu-\(word)")
             XCTAssertTrue(app.staticTexts["Follows the current version"].waitForExistence(timeout: 5))
+            XCTAssertEqual(app.buttons["link-copy"].label, "Copy", "the demo's link tells its address")
             shoot(app, "links-standing-\(word)")
             app.buttons["Take back"].tap()
             XCTAssertTrue(app.staticTexts["No link stands."].waitForExistence(timeout: 5))
             shoot(app, "links-none-\(word)")
 
             tap(app.buttons["Make a link"], in: app)
-            let address = app.staticTexts["link-value"]
+            let address = app.staticTexts["made-link-value"]
             XCTAssertTrue(address.waitForExistence(timeout: 10))
             XCTAssertTrue(waitFor { address.isHittable }, "the sheet shows the address just made")
             let made = address.label
             XCTAssertTrue(made.hasPrefix("https://s-41.preview.example.invalid/"), made)
             shoot(app, "links-made-\(word)")
-            tap(app.buttons["link-share"], in: app)
+            XCTAssertFalse(app.staticTexts["It is shown this once. Copy it now."].exists, "the list tells it again")
+            // The new link's row copies its address, and says so for a moment.
+            UIPasteboard.general.string = "nothing copied"
+            let rowCopy = app.buttons["link-copy"]
+            tap(rowCopy, in: app)
+            XCTAssertTrue(waitFor { rowCopy.label == "Copied" })
+            shoot(app, "links-copied-\(word)")
+            XCTAssertTrue(waitFor { rowCopy.label == "Copy" })
+            app.buttons["sheet-done"].tap()
+            app.buttons["page-comments"].tap()
+            let hint = "Comment on this page…"
+            XCTAssertTrue(waitFor { app.textFields[hint].exists || app.textViews[hint].exists })
+            let comment = app.textFields[hint].exists ? app.textFields[hint] : app.textViews[hint]
+            comment.tap()
+            comment.press(forDuration: 1.2)
+            app.menuItems["Paste"].tap()
+            // Found by what it holds: a field of many lines can be told as a
+            // text view once it has words.
+            let pasted = app.descendants(matching: .any).matching(NSPredicate(format: "value == %@", made)).firstMatch
+            XCTAssertTrue(pasted.waitForExistence(timeout: 5), "the row's Copy took the address")
+            shoot(app, "links-pasted-\(word)")
+            app.buttons["sheet-done"].tap()
+            openTheLinks(app)
+            tap(app.buttons["made-link-share"], in: app)
             let shareSheet = app.otherElements["ActivityListView"]
             XCTAssertTrue(shareSheet.waitForExistence(timeout: 10), "the system's share sheet")
             shoot(app, "links-share-\(word)")
@@ -136,18 +162,18 @@ final class PageScreenTests: XCTestCase {
             XCTAssertTrue(waitFor { !shareSheet.exists }, "the share sheet closed")
             XCTAssertTrue(address.waitForExistence(timeout: 5))
             XCTAssertEqual(address.label, made, "closing the share sheet leaves the address")
-            tap(app.buttons["link-copy"], in: app)
+            tap(app.buttons["made-link-copy"], in: app)
 
             app.buttons["sheet-done"].tap()
             openTheLinks(app)
-            XCTAssertEqual(app.staticTexts["link-value"].label, made, "the page still stands")
+            XCTAssertEqual(app.staticTexts["made-link-value"].label, made, "the page still stands")
             app.buttons["sheet-done"].tap()
             app.navigationBars["Weekend timetable"].buttons.element(boundBy: 0).tap()
             app.staticTexts["Weekend timetable"].tap()
             XCTAssertTrue(app.navigationBars["Weekend timetable"].waitForExistence(timeout: 10))
             openTheLinks(app)
             XCTAssertTrue(app.staticTexts["Follows the current version"].waitForExistence(timeout: 5))
-            XCTAssertFalse(app.staticTexts["link-value"].exists, "the address left with the page")
+            XCTAssertFalse(app.staticTexts["made-link-value"].exists, "the address left with the page")
             shoot(app, "links-again-\(word)")
         }
 
@@ -156,10 +182,11 @@ final class PageScreenTests: XCTestCase {
         large.launchArguments = ["-UIPreferredContentSizeCategoryName", "UICTContentSizeCategoryAccessibilityXXXL"]
         openThePage(large)
         openTheLinks(large, shot: "links-menu-largest")
+        raise(large, under: "Outside links")
         tap(large.buttons["Make a link"], in: large)
-        XCTAssertTrue(large.staticTexts["link-value"].waitForExistence(timeout: 10))
+        XCTAssertTrue(large.staticTexts["made-link-value"].waitForExistence(timeout: 10))
         shoot(large, "links-made-largest-top")
-        for button in ["link-copy", "link-share", "link-take-back", "link-make"] {
+        for button in ["made-link-copy", "made-link-share", "link-copy", "link-take-back", "link-make"] {
             let found = large.buttons.matching(identifier: button).firstMatch
             reach(found, in: large)
             shoot(large, "links-made-largest-\(button)")
@@ -176,6 +203,15 @@ final class PageScreenTests: XCTestCase {
         if let shot { shoot(app, shot) }
         item.tap()
         XCTAssertTrue(app.navigationBars["Outside links"].waitForExistence(timeout: 5))
+    }
+
+    /// The sheet drawn up to its full height, by its bar. At the largest text
+    /// a tap on a half up sheet can grow it as it lands, and is lost.
+    @MainActor
+    private func raise(_ app: XCUIApplication, under title: String) {
+        let bar = app.navigationBars[title]
+        bar.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5))
+            .press(forDuration: 0.05, thenDragTo: app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.05)))
     }
 
     /// Brought into sight, then tapped.
