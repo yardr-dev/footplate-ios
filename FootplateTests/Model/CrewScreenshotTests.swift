@@ -578,8 +578,16 @@ final class CrewScreenshotTests: XCTestCase {
                 }.padding(.vertical, 12), at: size)
             }
             XCTAssertGreaterThan(stack(1), 76, "\(size): the text size took")
-            XCTAssertEqual(card(waiting[0], at: size), stack(3), accuracy: 1, "\(size): a long question")
-            XCTAssertEqual(card(longer, at: size), stack(3), accuracy: 1, "\(size): cut at three lines")
+            // At the two largest sizes the second line of a wait shrinks to
+            // keep its words (footplate-ios-kptb), so a card that waits may be
+            // a little lower there than three lines over one, never higher.
+            func assertThreeLines(_ ask: AskPreview, _ what: String) {
+                let high = card(ask, at: size)
+                XCTAssertGreaterThan(high, size >= .accessibility4 ? stack(2) : stack(3) - 1, "\(size): \(what)")
+                XCTAssertLessThan(high, stack(3) + 1, "\(size): \(what)")
+            }
+            assertThreeLines(waiting[0], "a long question")
+            assertThreeLines(longer, "cut at three lines")
             XCTAssertEqual(card(closed[2], at: size), stack(1), accuracy: 1, "\(size): one line over one line")
         }
 
@@ -623,9 +631,11 @@ final class CrewScreenshotTests: XCTestCase {
         spaced.leave()
 
         // The states at the largest text size, by themselves so that all show.
+        // A card that waits on the person says so whole there
+        // (footplate-ios-kptb).
         let large = [waiting[0], waiting[1], waiting[4], closed[0], closed[2]]
         for style in [UIUserInterfaceStyle.dark, .light] {
-            try await renderScreenshot(
+            let picture = try await renderScreenshot(
                 VStack(spacing: 12) {
                     ForEach(large) { AskRow(ask: $0, opened: $0.id == waiting[1].id, openAsk: { _, _ in }) }
                 }
@@ -635,6 +645,11 @@ final class CrewScreenshotTests: XCTestCase {
                 .environment(\.dynamicTypeSize, .accessibility5),
                 scene: scene, size: CGSize(width: 402, height: 1400), style: style,
                 to: dir.appendingPathComponent("conversation-ask-cards-ax5-\(style == .dark ? "dark" : "light").png")
+            )
+            let read = try words(in: picture)
+            XCTAssertEqual(
+                read.components(separatedBy: AskPreview.waitingWords).count - 1, large.filter(\.isWait).count,
+                "a wait is cut: \(read)"
             )
         }
     }

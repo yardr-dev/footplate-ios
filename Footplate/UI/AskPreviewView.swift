@@ -51,9 +51,11 @@ struct AskPreviewView: View {
 /// a tick, or what became of it, over which ask it was and what it asked. Each
 /// line is one line, cut at its end, so that the cards are one height in every
 /// state; from the first text size of 1.3 times the default the lead wraps to
-/// three, for one line holds too few words of a question there. The whole card
-/// is the button, with a chevron to say so, and opens the ask in Decide:
-/// nothing is answered here (footplate-ios-x2y5).
+/// three, for one line holds too few words of a question there. At the two
+/// largest sizes the line of a wait shrinks before its words are cut, as their
+/// end says whom the ask waits on (footplate-ios-kptb). The whole card is the
+/// button, with a chevron to say so, and opens the ask in Decide: nothing is
+/// answered here (footplate-ios-x2y5).
 struct AskRow: View {
     var ask: AskPreview
     /// The row last opened from this conversation, drawn selected while its ask
@@ -87,6 +89,7 @@ struct AskRow: View {
                         .themeType(.meta)
                         .foregroundStyle(ThemeColor.textSecondary.color)
                         .lineLimit(1)
+                        .minimumScaleFactor(ask.isWait && textSize >= .accessibility4 ? 0.7 : 1)
                 }
                 .frame(maxWidth: .infinity, alignment: .leading)
                 Image(systemName: "chevron.right")

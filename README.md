@@ -364,7 +364,9 @@ answer behind a tick (`Land it today`; a default the yard took keeps its line,
 with the accent while its ask is open, until you open another card or another
 conversation. Both lines are one line each, cut at the end, so the cards are one
 height; with a text size of 1.3 times the default or more, the first line wraps
-to three.
+to three. At the two largest text sizes the second line of a card that waits on
+you shrinks before it is cut, to 0.7 of its size at the least, so that its
+`Waiting on you` stands whole.
 
 Tracked in the yard as the `footplate-ios` depot. `.yardr/` holds its flow,
 roles and merge gate. Every change is reviewed twice before it lands:
