@@ -62,8 +62,8 @@ final class TabsScreenshotTests: XCTestCase {
         let signIn = SignInModel(pairer: pairer, records: records, nav: nav)
         let notifier = Notifier(mailroom: mailroom, records: records, allowed: { true }, tell: { _ in })
         await notifier.refresh()
-        func tabs() -> TabsView {
-            TabsView(nav: nav, inbox: inbox, records: records, conversation: conversation, decisions: decisions, decision: decision, line: line, pair: pair, signIn: signIn, notifier: notifier)
+        func tabs(screens: ScreenModel? = nil) -> TabsView {
+            TabsView(nav: nav, inbox: inbox, records: records, conversation: conversation, decisions: decisions, decision: decision, line: line, pair: pair, signIn: signIn, notifier: notifier, screens: screens)
         }
 
         home.up(loaded())
@@ -134,6 +134,21 @@ final class TabsScreenshotTests: XCTestCase {
         )
         let largeWords = try words(in: chatLarge)
         XCTAssertTrue(largeWords.contains("waiting on you"), "the state word is lost at an accessibility size: \(largeWords)")
+        // At the largest one the word shrinks before it cuts, in the room
+        // that the operator's two buttons, Screen and crew, leave it.
+        var operators = loaded()
+        operators.settings = Settings(operator: "jo", shellCards: "false", generalCards: "true", autoUpgrade: "off")
+        home.up(operators)
+        XCTAssertEqual(inbox.state.chat?.screen, true)
+        for (style, shot) in [(UIUserInterfaceStyle.light, "chat-ax5-iphone"), (.dark, "chat-ax5-iphone-dark")] {
+            let largest = try await renderScreenshot(
+                tabs(screens: ScreenModel()).environment(\.dynamicTypeSize, .accessibility5),
+                scene: scene, size: phone, style: style, to: dir.appendingPathComponent("\(shot).png")
+            )
+            let largestWords = try words(in: largest)
+            XCTAssertTrue(largestWords.contains("waiting on you"), "the state word is cut in \(shot): \(largestWords)")
+        }
+        home.up(loaded())
 
         // The crew sheet, from the right (screen 10 of the design): headed
         // Crew, the groups under it, and the notes and the yard's row on its
@@ -266,8 +281,6 @@ final class TabsScreenshotTests: XCTestCase {
         // The yard drawer over Decide (the one-header design, 3.3): two yards,
         // the second away, and the foot of the selected one, whose device is
         // its operator's. The place stays under the scrim.
-        var operators = loaded()
-        operators.settings = Settings(operator: "jo", shellCards: "false", generalCards: "true", autoUpgrade: "off")
         home.up(operators)
         nav.place = .decide
         nav.yardListShown = true

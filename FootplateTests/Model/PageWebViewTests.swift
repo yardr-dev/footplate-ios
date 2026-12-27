@@ -4,6 +4,15 @@ import WebKit
 import XCTest
 
 private final class PageProbeStandIn {
+    /// A setup call of the stand-in that failed, and the errno it left: with
+    /// both, a port another program holds can be told from any other cause.
+    private struct SetupError: Error, CustomStringConvertible {
+        /// First, so that the errno is read before the call's name is built.
+        var code: Int32
+        var call: String
+        var description: String { "\(call) failed: errno \(code) (\(String(cString: strerror(code))))" }
+    }
+
     private let queue = DispatchQueue(label: "FootplateTests.PageProbeStandIn")
     private var tcpSocket: Int32 = -1
     private var udpSocket: Int32 = -1
@@ -19,50 +28,47 @@ private final class PageProbeStandIn {
     private var tcpPaths: [String: Int] = [:]
 
     private(set) var port = 0
+    private(set) var udpPort = 0
+
+    /// Binds `descriptor` to a port the kernel picks on 127.0.0.1 and says
+    /// which. TCP and UDP have a port space each, so a number free for one need
+    /// not be free for the other: each socket takes its own.
+    private static func bindLoopback(_ descriptor: Int32, _ name: String) throws -> Int {
+        var address = sockaddr_in()
+        address.sin_len = __uint8_t(MemoryLayout<sockaddr_in>.size)
+        address.sin_family = sa_family_t(AF_INET)
+        address.sin_port = 0
+        inet_pton(AF_INET, "127.0.0.1", &address.sin_addr)
+        let bound = withUnsafePointer(to: &address) { pointer in
+            pointer.withMemoryRebound(to: sockaddr.self, capacity: 1) {
+                bind(descriptor, $0, socklen_t(MemoryLayout<sockaddr_in>.size))
+            }
+        }
+        guard bound == 0 else { throw SetupError(code: errno, call: "bind \(name)") }
+        var length = socklen_t(MemoryLayout<sockaddr_in>.size)
+        let named = withUnsafeMutablePointer(to: &address) { pointer in
+            pointer.withMemoryRebound(to: sockaddr.self, capacity: 1) { getsockname(descriptor, $0, &length) }
+        }
+        guard named == 0 else { throw SetupError(code: errno, call: "getsockname \(name)") }
+        return Int(UInt16(bigEndian: address.sin_port))
+    }
 
     init() throws {
         tcpSocket = socket(AF_INET, SOCK_STREAM, IPPROTO_TCP)
-        guard tcpSocket >= 0 else { throw URLError(.cannotCreateFile) }
+        guard tcpSocket >= 0 else { throw SetupError(code: errno, call: "socket TCP") }
         var reuse = 1
         setsockopt(tcpSocket, SOL_SOCKET, SO_REUSEADDR, &reuse, socklen_t(MemoryLayout<Int>.size))
-
-        var tcpAddress = sockaddr_in()
-        tcpAddress.sin_len = __uint8_t(MemoryLayout<sockaddr_in>.size)
-        tcpAddress.sin_family = sa_family_t(AF_INET)
-        tcpAddress.sin_port = 0
-        inet_pton(AF_INET, "127.0.0.1", &tcpAddress.sin_addr)
-        try withUnsafePointer(to: &tcpAddress) { pointer in
-            guard pointer.withMemoryRebound(to: sockaddr.self, capacity: 1, { bind(tcpSocket, $0, socklen_t(MemoryLayout<sockaddr_in>.size)) }) == 0 else {
-                throw URLError(.cannotOpenFile)
-            }
-        }
-        var addressLength = socklen_t(MemoryLayout<sockaddr_in>.size)
-        var bound = sockaddr_in()
-        try withUnsafeMutablePointer(to: &bound) { pointer in
-            guard pointer.withMemoryRebound(to: sockaddr.self, capacity: 1, { getsockname(tcpSocket, $0, &addressLength) }) == 0 else {
-                throw URLError(.cannotOpenFile)
-            }
-        }
-        port = Int(UInt16(bigEndian: bound.sin_port))
-        guard listen(tcpSocket, 32) == 0 else { throw URLError(.badServerResponse) }
+        port = try Self.bindLoopback(tcpSocket, "TCP")
+        guard listen(tcpSocket, 32) == 0 else { throw SetupError(code: errno, call: "listen TCP") }
         let tcpFlags = fcntl(tcpSocket, F_GETFL)
         guard tcpFlags >= 0, fcntl(tcpSocket, F_SETFL, tcpFlags | O_NONBLOCK) == 0 else {
-            throw URLError(.cannotOpenFile)
+            throw SetupError(code: errno, call: "fcntl TCP")
         }
 
         udpSocket = socket(AF_INET, SOCK_DGRAM, IPPROTO_UDP)
-        guard udpSocket >= 0 else { throw URLError(.cannotCreateFile) }
+        guard udpSocket >= 0 else { throw SetupError(code: errno, call: "socket UDP") }
         _ = fcntl(udpSocket, F_SETFL, O_NONBLOCK)
-        var udpAddress = sockaddr_in()
-        udpAddress.sin_len = __uint8_t(MemoryLayout<sockaddr_in>.size)
-        udpAddress.sin_family = sa_family_t(AF_INET)
-        udpAddress.sin_port = UInt16(port).bigEndian
-        inet_pton(AF_INET, "127.0.0.1", &udpAddress.sin_addr)
-        try withUnsafePointer(to: &udpAddress) { pointer in
-            guard pointer.withMemoryRebound(to: sockaddr.self, capacity: 1, { bind(udpSocket, $0, socklen_t(MemoryLayout<sockaddr_in>.size)) }) == 0 else {
-                throw URLError(.cannotOpenFile)
-            }
-        }
+        udpPort = try Self.bindLoopback(udpSocket, "UDP")
 
         tcpSource = DispatchSource.makeReadSource(fileDescriptor: tcpSocket, queue: queue)
         tcpSource?.setEventHandler { [weak self] in
@@ -118,7 +124,7 @@ private final class PageProbeStandIn {
         tcpSource?.resume()
 
         dnsSocket = socket(AF_INET, SOCK_DGRAM, IPPROTO_UDP)
-        guard dnsSocket >= 0 else { throw URLError(.cannotCreateFile) }
+        guard dnsSocket >= 0 else { throw SetupError(code: errno, call: "socket mDNS") }
         var reuseDNS = 1
         setsockopt(dnsSocket, SOL_SOCKET, SO_REUSEADDR, &reuseDNS, socklen_t(MemoryLayout<Int>.size))
         setsockopt(dnsSocket, SOL_SOCKET, SO_REUSEPORT, &reuseDNS, socklen_t(MemoryLayout<Int>.size))
@@ -129,7 +135,7 @@ private final class PageProbeStandIn {
         inet_pton(AF_INET, "0.0.0.0", &dnsAddress.sin_addr)
         try withUnsafePointer(to: &dnsAddress) { pointer in
             guard pointer.withMemoryRebound(to: sockaddr.self, capacity: 1, { bind(dnsSocket, $0, socklen_t(MemoryLayout<sockaddr_in>.size)) }) == 0 else {
-                throw URLError(.cannotOpenFile)
+                throw SetupError(code: errno, call: "bind mDNS 5353")
             }
         }
         var membership = ip_mreq()
@@ -137,11 +143,11 @@ private final class PageProbeStandIn {
         membership.imr_interface.s_addr = INADDR_ANY
         guard setsockopt(dnsSocket, IPPROTO_IP, IP_ADD_MEMBERSHIP,
                          &membership, socklen_t(MemoryLayout<ip_mreq>.size)) == 0 else {
-            throw URLError(.cannotOpenFile)
+            throw SetupError(code: errno, call: "join 224.0.0.251")
         }
         let dnsFlags = fcntl(dnsSocket, F_GETFL)
         guard dnsFlags >= 0, fcntl(dnsSocket, F_SETFL, dnsFlags | O_NONBLOCK) == 0 else {
-            throw URLError(.cannotOpenFile)
+            throw SetupError(code: errno, call: "fcntl mDNS")
         }
         dnsSource = DispatchSource.makeReadSource(fileDescriptor: dnsSocket, queue: queue)
         dnsSource?.setEventHandler { [weak self] in
@@ -269,7 +275,7 @@ private final class PageProbeStandIn {
         var address = sockaddr_in()
         address.sin_len = __uint8_t(MemoryLayout<sockaddr_in>.size)
         address.sin_family = sa_family_t(AF_INET)
-        address.sin_port = UInt16(port).bigEndian
+        address.sin_port = UInt16(udpPort).bigEndian
         inet_pton(AF_INET, "127.0.0.1", &address.sin_addr)
         let bytes = Array("known-good".utf8)
         let count = withUnsafePointer(to: &address) { pointer in
@@ -405,7 +411,7 @@ final class PageWebViewTests: XCTestCase {
         let resource = try XCTUnwrap(bundle.url(forResource: "page-probe", withExtension: "html"))
         var html = try String(contentsOf: resource, encoding: .utf8)
         html = html.replacingOccurrences(of: "__TCP_PORT__", with: String(standIn.port))
-        html = html.replacingOccurrences(of: "__UDP_PORT__", with: String(standIn.port))
+        html = html.replacingOccurrences(of: "__UDP_PORT__", with: String(standIn.udpPort))
         html = html.replacingOccurrences(of: "__DNS_NAME__", with: dnsName)
 
         let store = try XCTUnwrap(WKContentRuleListStore.default())

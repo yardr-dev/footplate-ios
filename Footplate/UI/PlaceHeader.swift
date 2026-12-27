@@ -163,7 +163,8 @@ struct PlaceHeader<Trailing: View>: View {
     /// gives way to the end first, as the design page draws it; at an
     /// accessibility size the word stands under it, since the title never
     /// wraps, unless the height is compact: a phone held sideways is wide
-    /// enough for both and too low for a third line.
+    /// enough for both and too low for a third line. The word shrinks before
+    /// it cuts, since its end says whom the crew member waits on.
     private var titleRow: some View {
         let layout = dynamicTypeSize.isAccessibilitySize && verticalSizeClass != .compact
             ? AnyLayout(VStackLayout(alignment: .leading, spacing: 0))
@@ -181,6 +182,7 @@ struct PlaceHeader<Trailing: View>: View {
                     .themeType(.meta)
                     .foregroundStyle(waiting ? ThemeColor.textAccent.color : ThemeColor.textSecondary.color)
                     .lineLimit(1)
+                    .minimumScaleFactor(0.7)
                     .layoutPriority(1)
                     .accessibilityIdentifier("place-word")
             }
