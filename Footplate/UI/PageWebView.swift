@@ -115,6 +115,9 @@ struct PageHTML: View {
     var deck: Deck? = nil
     /// The id of the element the page opens at, where it is marked.
     var anchor: String? = nil
+    /// What a pull at the top of a page that fills the screen asks for, which
+    /// the spinner waits on; nil where there is nothing to pull for.
+    var pull: (@MainActor () async -> Void)? = nil
     let read: () async -> String?
 
     @State private var content: (html: String, rules: WKContentRuleList)?
@@ -127,7 +130,7 @@ struct PageHTML: View {
                     PageWebView(html: content.html, rules: content.rules,
                                 pageURL: pageURL(origin: origin, name: name, bead: bead),
                                 scriptedPolicy: scriptedPolicy, deck: deck,
-                                board: file.pageKind == "board", anchor: anchor)
+                                board: file.pageKind == "board", anchor: anchor, pull: pull)
                         .frame(maxWidth: .infinity, maxHeight: .infinity)
                         .clipped()
                 } else {
@@ -176,6 +179,7 @@ struct PageWebView: View {
     var deck: Deck? = nil
     var board = false
     var anchor: String? = nil
+    var pull: (@MainActor () async -> Void)? = nil
     @State private var terminated = false
     @State private var reloadID = UUID()
     @State private var link: URL?
@@ -185,7 +189,10 @@ struct PageWebView: View {
         ZStack {
             PageKitView(html: html, rules: rules, pageURL: pageURL,
                         reloadID: reloadID, scriptedPolicy: scriptedPolicy, deck: deck,
-                        board: board, anchor: anchor, terminated: $terminated, link: $link)
+                        board: board, anchor: anchor,
+                        // A presented deck is its slides alone.
+                        pull: deck?.presenting == true ? nil : pull,
+                        terminated: $terminated, link: $link)
             if terminated {
                 VStack(spacing: 12) {
                     Text("This page stopped.")
@@ -224,6 +231,7 @@ private struct PageKitView: UIViewRepresentable {
     let deck: Deck?
     let board: Bool
     let anchor: String?
+    let pull: (@MainActor () async -> Void)?
     @Binding var terminated: Bool
     @Binding var link: URL?
     @Environment(\.openURL) private var openURL
@@ -261,12 +269,14 @@ private struct PageKitView: UIViewRepresentable {
             context.coordinator.fit = BoardFit()
             context.coordinator.fit?.attach(view)
         }
+        context.coordinator.offer(pull, on: view)
         view.load(URLRequest(url: address))
         return view
     }
 
     func updateUIView(_ view: WKWebView, context: Context) {
         context.coordinator.openURL = openURL
+        context.coordinator.offer(pull, on: view)
         if context.coordinator.reloadID != reloadID {
             context.coordinator.reloadID = reloadID
             context.coordinator.first = true
@@ -285,6 +295,7 @@ private struct PageKitView: UIViewRepresentable {
         var openURL: OpenURLAction
         var handler: PageSchemeHandler?
         var fit: BoardFit?
+        private var pull: (@MainActor () async -> Void)?
         let pageURL: URL
         var reloadID: UUID
         var first = true
@@ -298,6 +309,29 @@ private struct PageKitView: UIViewRepresentable {
             self.reloadID = reloadID
             self._terminated = terminated
             self._link = link
+        }
+
+        /// Puts the pull at the top of `view`'s page, or takes it away where
+        /// there is nothing to pull for. The spinner stands until `pull`
+        /// returns.
+        func offer(_ pull: (@MainActor () async -> Void)?, on view: WKWebView) {
+            self.pull = pull
+            let scroll = view.scrollView
+            guard pull != nil else {
+                if scroll.refreshControl != nil { scroll.refreshControl = nil }
+                return
+            }
+            // A page shorter than the view is pulled too.
+            scroll.alwaysBounceVertical = true
+            guard scroll.refreshControl == nil else { return }
+            let control = UIRefreshControl()
+            control.addAction(UIAction { [weak self, weak control] _ in
+                Task { @MainActor in
+                    await self?.pull?()
+                    control?.endRefreshing()
+                }
+            }, for: .valueChanged)
+            scroll.refreshControl = control
         }
 
         func webView(_ webView: WKWebView, decidePolicyFor action: WKNavigationAction) async -> WKNavigationActionPolicy {

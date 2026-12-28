@@ -52,13 +52,17 @@ struct CrewScreen: View {
     @ViewBuilder
     private func content(_ state: InboxState) -> some View {
         if let nothing = state.nothing {
-            Text(nothing)
-                .themeType(.body)
-                .foregroundStyle(ThemeColor.textSecondary.color)
-                .frame(maxWidth: .infinity, alignment: .leading)
-                .padding(.horizontal, 20)
-                .padding(.vertical, 20)
-            Spacer()
+            if state.loading {
+                Loading(says: nothing)
+            } else {
+                Text(nothing)
+                    .themeType(.body)
+                    .foregroundStyle(ThemeColor.textSecondary.color)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .padding(.horizontal, 20)
+                    .padding(.vertical, 20)
+                Spacer()
+            }
         } else if state.rows.isEmpty {
             Text("No letters yet.")
                 .themeType(.body)
@@ -84,6 +88,7 @@ struct CrewScreen: View {
             }
             .listStyle(.plain)
             .scrollContentBackground(.hidden)
+            .refreshable { await model.refresh() }
             // The foot stands outside the list's scroll, as the desktop's
             // does, so that the notes and the yard's row stay in view
             // however long the list is.

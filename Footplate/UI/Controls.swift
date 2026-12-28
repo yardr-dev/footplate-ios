@@ -52,6 +52,19 @@ extension View {
     }
 }
 
+/// What stands while something is read: the system's indicator in the middle of
+/// the room it is given, and no words drawn. `says` is what a screen reader
+/// says in their place.
+struct Loading: View {
+    var says: String
+
+    var body: some View {
+        ProgressView()
+            .accessibilityLabel(says)
+            .frame(maxWidth: .infinity, maxHeight: .infinity)
+    }
+}
+
 /// Items left to right, wrapping onto rows. It takes the width it is offered,
 /// or, where it `hugs`, no more than its widest row, so that a bubble of them
 /// is as narrow as they are.

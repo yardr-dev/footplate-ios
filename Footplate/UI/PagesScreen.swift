@@ -115,11 +115,21 @@ struct PageView: View {
                            name: model.pageName(on: route), bead: route.bead,
                            scriptedPolicy: page.scriptedPolicy, fill: true,
                            deck: isDeck ? deck : nil,
-                           anchor: model.marked?.id) { await model.readHTML(html, on: route) }
+                           anchor: model.marked?.id,
+                           pull: { await model.open(route) }) { await model.readHTML(html, on: route) }
             // A tap on a comment's place reads the page again, marked there.
             .id([route.yard, route.bead, html.hash, model.marked?.tap.uuidString ?? ""])
             .accessibilityIdentifier("page-html")
-        return Group {
+        return VStack(spacing: 0) {
+            // Above the page, which moves down for it: a pull that failed is
+            // seen to fail, and the line hides none of the page.
+            if model.pageError != nil, !deck.presenting {
+                readFailure
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .padding(.horizontal, 20)
+                    .padding(.vertical, 12)
+                    .accessibilityIdentifier("page-read-failure")
+            }
             if isDeck {
                 // A deck stands above its bar, not under the bottom edge.
                 DeckPage(deck: deck, numbered: page.scriptedPolicy.isEmpty) { web }
@@ -192,9 +202,8 @@ struct PageView: View {
                     .frame(maxWidth: .infinity, alignment: .leading)
                     .id("sheet")
                 }
-                // The page fills the screen with a web view that scrolls itself,
-                // so it has no pull of its own: a sheet reads the page again
-                // when it opens, and on a pull.
+                // A sheet reads the page again when it opens, and on a pull, as
+                // the page under it does on a pull of its own.
                 .task { await model.open(route) }
                 .refreshable { await model.open(route) }
                 // An outside link just made stands at the sheet's head, and why

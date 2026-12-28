@@ -127,6 +127,28 @@ final class PagesScreenshotTests: XCTestCase {
                     ["Posted before.", "Posted after.", "Half written.", "the yard is away"],
                     in: try XCTUnwrap(root.window))
             }
+            // A pull of the page itself that fails says why above the page,
+            // which moves down for it: the line hides none of the page. A
+            // pull that succeeds takes the line away.
+            let pulledModel = PagesModel(followers: { ["": home] })
+            try await renderScreenshot(
+                NavigationStack {
+                    PageView(model: pulledModel, route: PageRoute(yard: "", bead: "yd-report"), openBead: { _ in })
+                }, scene: scene, size: CGSize(width: 402, height: 874), style: style,
+                to: dir.appendingPathComponent("page-pull-failed-\(word).png")
+            ) { root in
+                let web = try await self.loadedPage(in: root)
+                let top = web.convert(web.bounds, to: nil).minY
+                let pull = try XCTUnwrap(web.scrollView.refreshControl, "the page has no pull")
+                home.beadRefuse = .away
+                pull.sendActions(for: .valueChanged)
+                try await self.until("the line above the page") { web.convert(web.bounds, to: nil).minY > top }
+                try await self.seeWords(["the yard is away"], in: try XCTUnwrap(root.window))
+                XCTAssertTrue(self.webView(in: try XCTUnwrap(root.window)) === web, "the page is not made again")
+                home.beadRefuse = nil
+                pull.sendActions(for: .valueChanged)
+                try await self.until("the line gone") { web.convert(web.bounds, to: nil).minY == top }
+            }
         }
     }
 

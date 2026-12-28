@@ -261,6 +261,8 @@ struct ConversationScreen: View {
                         KeepingPlace(oldest: state.letters.first?.seq).frame(width: 0, height: 0)
                     }
                 }
+                // Over the empty thread, which takes no touch from it.
+                .overlay { if state.loading { Loading(says: "Reading the conversation…").allowsHitTesting(false) } }
                 // SwiftUI's default shuts no keyboard here: a drag from
                 // the thread down into it does, which is how the banner and
                 // the header come back on a phone held sideways (yd-896k).

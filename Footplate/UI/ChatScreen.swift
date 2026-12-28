@@ -10,7 +10,8 @@ import SwiftUI
 // notification, a decision's ask preview or a bead card's Ask is Chat on it
 // (`Nav.openConversation`), with no back arrow: the way back is another tab.
 // While the yard is not read and none was opened, the place says so, as the
-// Crew list did, and opens no conversation.
+// Crew list does (the indicator while nothing says why), and opens no
+// conversation.
 struct ChatScreen: View {
     @Bindable var inbox: InboxModel
     @Bindable var nav: Nav
@@ -75,13 +76,17 @@ struct ChatScreen: View {
             })
             .id(route)
         } else if let nothing = state.nothing {
-            Text(nothing)
-                .themeType(.body)
-                .foregroundStyle(ThemeColor.textSecondary.color)
-                .frame(maxWidth: .infinity, alignment: .leading)
-                .padding(.horizontal, 20)
-                .padding(.vertical, 20)
-            Spacer()
+            if state.loading {
+                Loading(says: nothing)
+            } else {
+                Text(nothing)
+                    .themeType(.body)
+                    .foregroundStyle(ThemeColor.textSecondary.color)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .padding(.horizontal, 20)
+                    .padding(.vertical, 20)
+                Spacer()
+            }
         }
     }
 }

@@ -199,7 +199,7 @@ the shown version's HTML on iOS 18.6 and later, with network loads blocked, and
 runs its scripts only where the yard sends the page a policy for them. A tap on
 an HTTP or HTTPS link opens it in the phone's browser. A page with HTML fills
 the screen, its comments, versions and information in sheets: each reads the
-page again as it opens, and on a pull down.
+page again as it opens, and on a pull down, as the page does at its top.
 
 The page's originator or an operator finds Outside links in that menu: the
 links that show the page to someone with no account, until each ends. Copy link
@@ -248,13 +248,23 @@ under Later and Decline, which opens the coordinator's conversation with the
 bead's id first in its draft. A run card shows the command, its description
 and each file it carries, each opened whole.
 
+While something is read for the first time, the system's loading indicator
+stands in its place, with no words: in Chat, Decide and the crew list until
+the selected yard is read (a yard that is away says why instead), in a
+conversation until its first page is in, on a decision's card until its bead
+is, and on a session's Screen until the pane is. A pull down reads again the
+Decide list (the decided history with it), a decision's card (what you chose
+and typed stays), the crew list (the yard is tried now too) and the Pages list,
+which keeps its rows meanwhile. A page is pulled at its top, a deck or a board
+like any other, except while a deck is presented.
+
 A code card is an ask with a value only you are to see: a page link's address,
 or the code of a harness's device sign-in. The card draws it under its context,
 after `Only you are shown this. Copy it now.`, whole and selectable, with Copy
 and Share, and is then answered with its own option, Done; sharing answers
 nothing. The phone asks the yard for the value each time the card is opened,
 keeps it nowhere else and drops it as you leave the card, and does not draw it
-while the app is not in front. `Asking the yard.` stands while it asks, the
+while the app is not in front. The loading indicator stands while it asks, the
 yard's own sentence where the yard refuses, and `The yard did not answer. Open
 this card again to ask again.` where no answer came.
 

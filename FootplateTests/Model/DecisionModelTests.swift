@@ -201,6 +201,50 @@ final class DecisionModelTests: XCTestCase {
         card.leave()
         await checkQuestionFollowOns()
         await checkAPickThatNeedsWords()
+        await checkAPullOnTheCard()
+    }
+
+    // A pull on the card (footplate-ios-s9hd) reads its bead again and leaves
+    // what the person chose and typed. Why a read failed is said until one
+    // comes, and a read that a later one replaced says nothing.
+    private func checkAPullOnTheCard() async {
+        func bead(_ question: String) -> FakeResponse {
+            FakeResponse.json(200, #"{"result": {"id": "yd-pull", "title": "Pull", "stage": "review", "labels": [], "notes": [], "asks": [{"ask": 82, "to": "jo", "asker": "yardmaster", "since": "2026-10-08T09:30:00Z", "question": "\#(question)", "options": [{"label": "Now"}, {"label": "Later on"}], "state": "open"}]}}"#)
+        }
+        fake.nextFor(yard: "laptop", path: "/user/call/Bead", bead("When?"))
+        let card = await opened("yd-pull", 82)
+        card.choose(2)
+        card.words("after the shed")
+
+        fake.nextFor(yard: "laptop", path: "/user/call/Bead", bead("When, then?"))
+        await card.refresh()
+        XCTAssertEqual(card.state.question, "When, then?")
+        XCTAssertEqual(card.state.chosen, 2)
+        XCTAssertEqual(card.state.words, "after the shed")
+
+        fake.nextFor(yard: "laptop", path: "/user/call/Bead", FakeResponse.away())
+        await card.refresh()
+        XCTAssertNotNil(card.state.error)
+        XCTAssertEqual(card.state.question, "When, then?", "the card read stays")
+        fake.nextFor(yard: "laptop", path: "/user/call/Bead", bead("When, then?"))
+        await card.refresh()
+        XCTAssertNil(card.state.error)
+        XCTAssertEqual(card.state.chosen, 2)
+
+        // Held reads: the first is replaced by the second, which is out still
+        // when the first ends.
+        let asked: @MainActor () -> Int = { self.calls("Bead").filter { $0["bead"] as? String == "yd-pull" }.count }
+        let before = asked()
+        fake.delay("/user/call/Bead", .seconds(30))
+        fake.delay("/user/call/Bead", .seconds(30))
+        let replaced = Task { @MainActor in await card.refresh() }
+        _ = await waitFor("the first pull's read", state: asked) { $0 == before + 1 }
+        let standing = Task { @MainActor in await card.refresh() }
+        _ = await waitFor("the second pull's read", state: asked) { $0 == before + 2 }
+        await replaced.value
+        XCTAssertNil(card.state.error, "a replaced read says nothing")
+        card.leave()
+        await standing.value
     }
 
     // An option the yard says needs words goes only with them: none, or only

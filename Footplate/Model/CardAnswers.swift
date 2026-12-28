@@ -47,6 +47,10 @@ final class AnswerCard {
     var refused: Bool = false
     var refusal: String? = nil
     var error: String? = nil
+    /// What the last read of the card's bead said, where it did not bring the
+    /// ask: a read that does takes it off the card again, and leaves what an
+    /// answer said.
+    var readFailed: String? = nil
     /// Change was tapped on a card the yard took by default: its options are
     /// open, the standing pick chosen.
     var changing: Bool = false

@@ -67,9 +67,16 @@ final class BoardFitTests: XCTestCase {
     }
 
     /// The same board through the page view: fitted, its frame marked by a
-    /// comment in view, and zoomable whatever its viewport line says.
+    /// comment in view, and zoomable whatever its viewport line says. A pull
+    /// (footplate-ios-s9hd) asks for the page again, its spinner standing until
+    /// that returns, and leaves the board fitted.
     func testAMarkedFrameIsInViewAsABoardOpens() async throws {
-        let (window, web) = try await shown(kind: "board", anchor: "f4-1")
+        var pulls = 0
+        var out: CheckedContinuation<Void, Never>?
+        let (window, web) = try await shown(kind: "board", anchor: "f4-1") {
+            pulls += 1
+            await withCheckedContinuation { out = $0 }
+        }
         defer { window.isHidden = true }
         // The fourth lane's frame stands 2708 points down the page, past the
         // view at the fit.
@@ -79,6 +86,17 @@ final class BoardFitTests: XCTestCase {
                 && top >= $0.contentOffset.y && top < $0.contentOffset.y + $0.bounds.height
         }
         XCTAssertGreaterThan(web.scrollView.maximumZoomScale, 1)
+
+        let control = try XCTUnwrap(web.scrollView.refreshControl)
+        control.beginRefreshing()
+        control.sendActions(for: .valueChanged)
+        try await until("asked for again", web) { _ in out != nil }
+        XCTAssertTrue(control.isRefreshing)
+        out?.resume()
+        try await until("the spinner gone, fitted still", web) {
+            !control.isRefreshing && abs($0.zoomScale - 390 / 1298) < 0.002
+        }
+        XCTAssertEqual(pulls, 1)
     }
 
     func testADocumentIsNotFitted() async throws {
@@ -86,17 +104,20 @@ final class BoardFitTests: XCTestCase {
         defer { window.isHidden = true }
         try await until("laid out", web) { abs($0.contentSize.width - 1298) < 1 }
         XCTAssertEqual(web.scrollView.zoomScale, 1)
+        XCTAssertNil(web.scrollView.refreshControl, "nothing to pull for")
     }
 
     /// The board in the page view's own web view, in a window of a phone's size.
-    private func shown(kind: String, anchor: String? = nil) async throws -> (UIWindow, WKWebView) {
+    private func shown(
+        kind: String, anchor: String? = nil, pull: (@MainActor () async -> Void)? = nil
+    ) async throws -> (UIWindow, WKWebView) {
         let html = Self.board
         let scene = try scene()
         let file = BlobRef(hash: sha256Hex(Data(html.utf8)), kind: "text/html", pageKind: kind)
         let window = UIWindow(windowScene: scene)
         window.frame = CGRect(x: 0, y: 0, width: 390, height: 700)
         window.rootViewController = UIHostingController(
-            rootView: PageHTML(file: file, fill: true, anchor: anchor) { html }.ignoresSafeArea())
+            rootView: PageHTML(file: file, fill: true, anchor: anchor, pull: pull) { html }.ignoresSafeArea())
         window.makeKeyAndVisible()
         func web(in view: UIView) -> WKWebView? {
             (view as? WKWebView) ?? view.subviews.lazy.compactMap(web(in:)).first

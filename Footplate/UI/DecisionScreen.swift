@@ -89,18 +89,24 @@ struct DecisionsScreen: View {
     }
 
     /// The list, or for a yard not read yet its sentence, as the other places
-    /// say it: the list's mark is for a yard that was read. One view in each
-    /// case, so the header and the path are put on it once.
+    /// say it (the indicator while nothing says why): the list's mark is for a
+    /// yard that was read. One view in each case, so the header and the path
+    /// are put on it once.
     @ViewBuilder
     private var content: some View {
-        if let nothing = inbox.state.nothing {
-            Text(nothing)
-                .themeType(.body)
-                .foregroundStyle(ThemeColor.textSecondary.color)
-                .frame(maxWidth: .infinity, alignment: .leading)
-                .padding(.horizontal, 20)
-                .padding(.vertical, 20)
-                .frame(maxHeight: .infinity, alignment: .top)
+        let state = inbox.state
+        if let nothing = state.nothing {
+            if state.loading {
+                Loading(says: nothing)
+            } else {
+                Text(nothing)
+                    .themeType(.body)
+                    .foregroundStyle(ThemeColor.textSecondary.color)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .padding(.horizontal, 20)
+                    .padding(.vertical, 20)
+                    .frame(maxHeight: .infinity, alignment: .top)
+            }
         } else {
             list(model.state)
         }
@@ -138,6 +144,7 @@ struct DecisionsScreen: View {
             .padding(.horizontal, 16)
             .padding(.vertical, 16)
         }
+        .refreshable { await model.read() }
     }
 
     /// The mark over its sentence, centred, with room round it: one thing to
@@ -340,6 +347,15 @@ struct DecisionScreen: View {
             .frame(maxWidth: .infinity, alignment: .leading)
             .padding(.horizontal, 20)
             .padding(.vertical, 16)
+        }
+        // On the scroll view and under the sheets below, which take no pull
+        // from it.
+        .refreshable { await model.refresh() }
+        // Until the card is read, or says why not.
+        .overlay {
+            if !state.read, state.error == nil, state.pairing == nil {
+                Loading(says: "Reading the decision…")
+            }
         }
         // The bead's About and Activity, one at a time over the card, shut by
         // Done or a swipe down. On the scroll view and not beside the file's

@@ -105,6 +105,10 @@ struct InboxState: Equatable, Sendable {
     /// In place of the rows, for a yard not read yet since the app
     /// came to the front: `Nothing from laptop yet: yard away`.
     var nothing: String? = nil
+    /// That yard has no word that says why: it is on its way, so the places
+    /// show the indicator where the sentence would stand, and say the
+    /// sentence to a screen reader.
+    var loading: Bool = false
     /// Why the last forgetting said something, under the drawer's rows.
     var error: String? = nil
     /// The one sentence of a yard that left on its own: its owner
@@ -219,6 +223,13 @@ final class InboxModel {
     func open(_ name: String) {
         guard let yard = records.kept.selected else { return }
         nav.openConversation(yard: yard, with: name)
+    }
+
+    /// A pull on the crew's list: the selected yard is read again
+    /// (`Mailroom.refresh`).
+    func refresh() async {
+        guard let yard = records.kept.selected else { return }
+        await mailroom.refresh(yard)
     }
 
     /// Pair another yard; in a demo, the way out of it to the Pair screen.
@@ -414,6 +425,7 @@ final class InboxModel {
             nothing: selected != nil && board == nil
                 ? "Nothing from \(selected!.title) yet" + (word.map { ": \($0)" } ?? "")
                 : nil,
+            loading: selected != nil && board == nil && word == nil,
             error: forgetError,
             notice: nav.notice,
             waiting: board?.waitingAsks.count ?? 0,

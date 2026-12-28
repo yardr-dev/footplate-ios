@@ -185,9 +185,27 @@ final class DeckBarTests: XCTestCase {
         try await until("the number follows the page", deck) { $0.slide == 1 }
     }
 
+    /// A pull reads a deck again (footplate-ios-s9hd), and a presented deck has
+    /// none. Presented before the web view is made, so that nothing turns.
+    func testAPresentedDeckHasNoPull() async throws {
+        let deck = Deck()
+        let (window, _) = try shown(deck, "section{height:100dvh}") {}
+        defer {
+            deck.leave()
+            window.isHidden = true
+        }
+        deck.present()
+        try await until("the deck's web view", deck) { $0.web != nil }
+        XCTAssertNil(deck.web?.scrollView.refreshControl)
+        deck.leave()
+        try await until("the pull back", deck) { $0.web?.scrollView.refreshControl != nil }
+    }
+
     /// Three sections styled by `rules`, a deck in the page view's own web view,
     /// in a window of a phone's size.
-    private func shown(_ deck: Deck, _ rules: String, anchor: String? = nil) throws -> (UIWindow, BlobRef) {
+    private func shown(
+        _ deck: Deck, _ rules: String, anchor: String? = nil, pull: (@MainActor () async -> Void)? = nil
+    ) throws -> (UIWindow, BlobRef) {
         let sections = (1...3).map { "<section id=\"s\($0)\">\($0)</section>" }.joined()
         let html = """
         <!doctype html><html><head><meta name="viewport" content="width=device-width, initial-scale=1">
@@ -200,7 +218,7 @@ final class DeckBarTests: XCTestCase {
         window.frame = CGRect(x: 0, y: 0, width: 390, height: 700)
         // Past the safe area, so that the page is the window's size.
         window.rootViewController = UIHostingController(
-            rootView: PageHTML(file: file, fill: true, deck: deck, anchor: anchor) { html }.ignoresSafeArea())
+            rootView: PageHTML(file: file, fill: true, deck: deck, anchor: anchor, pull: pull) { html }.ignoresSafeArea())
         window.makeKeyAndVisible()
         return (window, file)
     }

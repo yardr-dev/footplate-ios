@@ -8,6 +8,8 @@ final class PagesModel {
     var rows: [PageRow] = []
     var listed = false
     var listError: String?
+    /// The yard `rows`, `listed` and `listError` are of.
+    private var listedYard: String?
     var page: Bead?
     var originator: String?
     var read = false
@@ -90,18 +92,25 @@ final class PagesModel {
         page != nil && !sending && !draft.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
     }
 
+    /// Reads the yard's pages. A second read of the same yard, as a pull makes,
+    /// keeps what stands until the answer comes, and on a failure keeps the
+    /// rows under the reason.
     func list(yard: String) async {
         let asked = UUID()
         visit = asked
-        listed = false
-        rows = []
-        listError = nil
+        if listedYard != yard {
+            listedYard = yard
+            listed = false
+            rows = []
+            listError = nil
+        }
         do {
             guard let followed = followers()[yard] else { throw ApiError.down(why: "the yard is not followed") }
             let answer = try await followed.pages()
             guard visit == asked, !Task.isCancelled, followers()[yard] === followed else { return }
             rows = newestPages(answer)
             listed = true
+            listError = nil
         } catch {
             guard visit == asked, !Task.isCancelled else { return }
             if let api = error as? ApiError, api.isNoSuchMethod("Pages") {

@@ -810,6 +810,14 @@ final class ConversationModelTests: XCTestCase {
             bead: "yd-old", ask: 4, question: "Shall it go?", asker: "yardmaster",
             since: "2026-10-08T09:32:30Z", options: [AskOption(label: "Yes")]
         )
+        // The indicator stands where nothing is drawn yet and nothing says
+        // why (footplate-ios-s9hd): before the yard's first read, and not
+        // once the yard says why that did not come.
+        model.open(yard: "", with: "yardmaster")
+        XCTAssertTrue(model.state.loading)
+        home.state.status = .down(words: "The yard is away.", short: "yard away")
+        XCTAssertFalse(model.state.loading)
+        model.leave()
         home.up(loaded(open: [old]))
         home.pages["yardmaster|0"] = Page(letters: [mail(5, "Newest.")], more: true)
         home.pages["yardmaster|5"] = Page(letters: [mail(1, "Oldest."), mail(3, "Later.")], more: false)
@@ -818,8 +826,10 @@ final class ConversationModelTests: XCTestCase {
         model.open(yard: "", with: "yardmaster")
         try await waitFor("the page asked for") { [home] in home?.asked.count == 1 }
         XCTAssertTrue(model.state.rows.isEmpty)
+        XCTAssertTrue(model.state.loading, "the first page is on its way")
         home.releasePageCall(1)
         try await waitFor("the first page") { [model] in model?.state.letters.count == 1 }
+        XCTAssertFalse(model.state.loading)
         XCTAssertEqual(model.state.rows.map(\.id), [.letter(5)])
         await model.older()
         XCTAssertEqual(model.state.rows.map(\.id), [.letter(1), .ask("yd-old 4"), .letter(3), .letter(5)])

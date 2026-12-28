@@ -25,6 +25,31 @@ final class PagesModelTests: XCTestCase {
         home.pagesRefuse = .refused(code: "error", message: "no such method Other")
         await model.list(yard: "")
         XCTAssertEqual(model.listError, "no such method Other")
+
+        // A second read of the same yard, as a pull makes (footplate-ios-s9hd):
+        // the rows stand while it reads, and under the reason where it fails.
+        home.pagesRefuse = nil
+        home.publishedPages = [PageRow(id: "kept")]
+        await model.list(yard: "")
+        XCTAssertNil(model.listError)
+        home.publishedPages = [PageRow(id: "next")]
+        home.holdNextPages = true
+        let pull = Task { await model.list(yard: "") }
+        try await waitFor("the held read") { home.pagesHeld }
+        XCTAssertEqual(model.rows.map(\.id), ["kept"])
+        XCTAssertTrue(model.listed)
+        home.releasePages()
+        await pull.value
+        XCTAssertEqual(model.rows.map(\.id), ["next"])
+        home.pagesRefuse = .away
+        await model.list(yard: "")
+        XCTAssertEqual(model.rows.map(\.id), ["next"])
+        XCTAssertTrue(model.listed)
+        XCTAssertNotNil(model.listError)
+        // Another yard's list starts with nothing of the last one.
+        await model.list(yard: "south")
+        XCTAssertTrue(model.rows.isEmpty)
+        XCTAssertFalse(model.listed)
     }
 
     /// The Pages tab and its stack (footplate-ios-ghsa): selected at its

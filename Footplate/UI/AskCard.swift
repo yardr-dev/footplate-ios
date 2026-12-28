@@ -97,15 +97,15 @@ struct AskProposalView: View {
 }
 
 /// The value a code card shows, under its context: the desktop's line, then
-/// the value with Copy and Share (`ShownValue`). While the yard is asked, and
-/// where it gave no value, one quiet line with no buttons.
+/// the value with Copy and Share (`ShownValue`). While the yard is asked, the
+/// indicator, and where it gave no value, one quiet line with no buttons.
 struct AskCodeView: View {
     var shown: ShownCode
 
     var body: some View {
         switch shown {
         case .asking:
-            quiet("Asking the yard.")
+            Loading(says: "Asking the yard.")
         case .line(let line):
             quiet(line)
         case .value(let code):

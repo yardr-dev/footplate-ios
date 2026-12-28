@@ -132,6 +132,7 @@ final class CrewScreenshotTests: XCTestCase {
         // the foot's two rows (a touch target each at the least) are an inset
         // under what it scrolls.
         let list = try XCTUnwrap(verticalScroll(in: groups) as? UICollectionView, "the list's collection view")
+        XCTAssertNotNil(list.refreshControl, "the crew list can be pulled to refresh")
         XCTAssertEqual(list.visibleSupplementaryViews(ofKind: UICollectionView.elementKindSectionHeader).count, 3)
         XCTAssertGreaterThanOrEqual(list.adjustedContentInset.bottom, groups.safeAreaInsets.bottom + 2 * 48)
         groups.isHidden = true

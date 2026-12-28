@@ -18,6 +18,10 @@ protocol Followed: AnyObject {
     func observe(_ observer: @escaping @MainActor (YardState) -> Void) -> UUID
     func removeObserver(_ id: UUID)
 
+    /// Tries now a yard that stopped; on a live stream it only opens the
+    /// stream again (`Follower.retry`).
+    func retry()
+
     /// The newest `limit` letters with `with` older than the seq
     /// `before` (0: the newest of all), oldest first.
     func conversation(with: String, limit: Int64, before: Int64) async throws -> Page

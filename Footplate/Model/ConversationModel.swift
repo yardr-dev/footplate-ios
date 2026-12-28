@@ -356,6 +356,9 @@ struct ConversationState: Equatable, Sendable {
     var more: Bool = false
     /// A page is being read.
     var reading: Bool = false
+    /// Nothing is drawn yet because it is on its way: the first page, or the
+    /// yard's first read, which the first page waits for.
+    var loading: Bool = false
     /// The bead ids that chip in the letters: the open and decided asks'
     /// beads, the beads the stream named, and those the yard confirmed
     /// when mail named them.
@@ -789,6 +792,7 @@ final class ConversationModel {
                 letters: (board?.notices ?? []).sorted { $0.seq < $1.seq }.map {
                     Shown(seq: $0.seq, mine: false, text: $0.text, time: stamp(instant($0.at), now: now, zone: zone))
                 },
+                loading: board == nil && starting(yard),
                 knownBeads: knownBeads(board: board, yard: yard, looked: looked),
                 writable: false,
                 sheet: sheetShown
@@ -831,11 +835,20 @@ final class ConversationModel {
             openedAsk: openedAsk,
             more: pageMore,
             reading: reading,
+            // The yard is asked last, so that a thread that is drawn does not
+            // follow its state too.
+            loading: !pageRead && letters.isEmpty && put.isEmpty && (reading || starting(yard)),
             knownBeads: knownBeads(board: board, yard: yard, looked: looked),
             reactable: !noReact.contains(yard),
             shownPicture: shownPicture,
             sheet: sheetShown
         )
+    }
+
+    /// Nothing has answered for `yard` yet, neither with its state nor with a
+    /// word for why not: its first read is on its way.
+    private func starting(_ yard: String) -> Bool {
+        mailroom.followed(yard)?.state.status == .starting
     }
 
     /// The microphone's gate, its recording and its lines as the composer

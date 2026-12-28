@@ -187,6 +187,21 @@ final class Mailroom {
         scheduleRevisit(name)
     }
 
+    /// A pull on the crew's list: the yard `name` is tried now where it
+    /// stopped, and its crew, its notices and its open asks are read again,
+    /// returning when those reads end. The try alone loads nothing on a live
+    /// stream, which it only opens again.
+    func refresh(_ name: String) async {
+        guard let followed = watched[name]?.followed else { return }
+        followed.retry()
+        // A task each, as the stream's reads are: a view that lets go of the
+        // pull takes none of them back.
+        let reads = [Reread.crew, .notices, .asks].map { what in
+            Task { @MainActor in await self.reread(name, what) }
+        }
+        for read in reads { await read.value }
+    }
+
     private func reread(_ name: String, _ what: Reread) async {
         guard let followed = watched[name]?.followed else { return }
         do {

@@ -74,7 +74,7 @@ struct SessionScreenView: View {
     private var content: some View {
         switch model.shown {
         case .asked:
-            line("Reading the screen…", .textSecondary)
+            Loading(says: "Reading the screen…")
         case .not(let why):
             ScrollView { line(why, .textError) }
         case .here(let screen):

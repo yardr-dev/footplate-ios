@@ -262,10 +262,13 @@ final class InboxModelTests: XCTestCase {
         XCTAssertNil(model.state.chat)
         XCTAssertNil(model.chat)
         XCTAssertEqual(model.state.nothing, "Nothing from south yet")
+        // Nothing says why, so the places show the indicator there.
+        XCTAssertTrue(model.state.loading)
         XCTAssertFalse(model.state.otherUnread)
 
         home.up(loaded())
         let state = await waitFor("chat", state: { model.state }) { $0.chat != nil }
+        XCTAssertFalse(state.loading)
         XCTAssertEqual(state.chat?.route, ConversationRoute(yard: "", with: "yardmaster"))
         XCTAssertEqual(model.chat, ConversationRoute(yard: "", with: "yardmaster"))
         // Nothing is kept for a visit that chose nothing: the next launch
@@ -911,6 +914,7 @@ final class InboxModelTests: XCTestCase {
         let selected = await waitFor("laptop selected", state: { model.state }) { $0.head == "laptop · jo" }
         XCTAssertEqual(selected.word, "yard away")
         XCTAssertEqual(selected.nothing, "Nothing from laptop yet: yard away")
+        XCTAssertFalse(selected.loading, "the sentence says why, so it stands")
         XCTAssertEqual(selected.rows, [])
         XCTAssertEqual(selected.waiting, 0)
 
@@ -2489,6 +2493,10 @@ final class FakeFollowed: Followed {
         observers.removeValue(forKey: id)
     }
 
+    /// How many times it was told to try the yard now.
+    var retries = 0
+    func retry() { retries += 1 }
+
     func up(_ loaded: Loaded) {
         state = YardState(status: .up, loaded: loaded, lastSeq: loaded.head, lastEvent: nil, events: [])
     }
@@ -2622,8 +2630,10 @@ final class FakeFollowed: Followed {
         acks.append(through)
     }
 
+    var noticesAgain = Notifications()
+
     func notifications() async throws -> Notifications {
-        Notifications()
+        noticesAgain
     }
 
     func ackNotifications(through: Int64) async throws {

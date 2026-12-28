@@ -103,6 +103,28 @@ final class MailroomQueueTests: XCTestCase {
         home.releaseOpenAsksRead()
         await waitFor("the retried open read") { self.home.openAskReads == 5 }
         XCTAssertEqual(board?.open, [Self.map, Self.token])
+
+        // A pull on the crew's list (footplate-ios-s9hd) tries the yard now and
+        // reads its crew, its notices and its open asks, and returns when the
+        // last of the reads ends.
+        home.crewAgain = [CrewMember(name: "relief", enabled: true, state: "running", status: "idle", loginScreen: false)]
+        home.noticesAgain = Notifications(notifications: [Notification(seq: 9, kind: "noted", text: "yd-shed noted")], last: 9)
+        home.openAsksAgain = OpenQueue(open: [Self.token])
+        home.holdNextOpenAsksRead = true
+        var returned = false
+        let pull = Task {
+            await mailroom.refresh("")
+            returned = true
+        }
+        await waitFor("the other reads") {
+            self.home.openAsksReadHeld && self.board?.crew.map(\.name) == ["relief"] && self.board?.notices.map(\.seq) == [9]
+        }
+        XCTAssertEqual(home.retries, 1)
+        XCTAssertFalse(returned, "a read is out still")
+        home.releaseOpenAsksRead()
+        await pull.value
+        XCTAssertTrue(returned)
+        XCTAssertEqual(board?.open, [Self.token])
     }
 
     func testASlowWholeReadNeverPutsAnOlderOpenQueueBack() async {

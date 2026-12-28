@@ -1010,6 +1010,15 @@ final class DecisionModel {
         card.error = nil
     }
 
+    /// A pull on the card: its bead is read again, as a move of the yard's
+    /// queue reads it, and returns when that read ends. What the person chose
+    /// and typed on the card stays.
+    func refresh() async {
+        guard card?.active == true else { return }
+        startRead()
+        await readTask?.value
+    }
+
     /// Pick, Approve and Give on the card on the screen, and End of the
     /// pairing it shows: each is `CardAnswers`', which asks the confirm.
     func pick() async {
@@ -1195,23 +1204,34 @@ final class DecisionModel {
                 )
                 notePictures.fetch(bead.notes, from: followed)
                 fetchAskFiles(found, from: followed)
-                if card.error?.hasPrefix("The yard has no ask") == true { card.error = nil }
+                if card.readFailed != nil, card.error == card.readFailed { card.error = nil }
+                card.readFailed = nil
                 if found.isOpen, found.showsCode {
                     askForCode()
                 } else {
                     card.dropCode()
                 }
             } else {
-                card.error = "The yard has no ask \(target.ask) on \(target.bead)."
+                readSaid("The yard has no ask \(target.ask) on \(target.bead).", on: card)
                 card.dropCode()
             }
+        } catch is CancellationError {
+            // Replaced by a later read, or the card was left: that one says
+            // how the card stands.
         } catch let error as ApiError {
             guard showing(target, visit) else { return }
-            card.error = refusalWords(error)
+            readSaid(refusalWords(error), on: card)
         } catch {
             guard showing(target, visit) else { return }
-            card.error = refusalWords(ApiError.down(why: "an unexpected error"))
+            readSaid(refusalWords(ApiError.down(why: "an unexpected error")), on: card)
         }
+    }
+
+    /// Why a read of the card's bead brought no ask, on the card until one
+    /// does.
+    private func readSaid(_ words: String, on card: AnswerCard) {
+        card.error = words
+        card.readFailed = words
     }
 
     /// Asks the yard for the value of the code card on the screen, once for

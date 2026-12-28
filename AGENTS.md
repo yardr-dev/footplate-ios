@@ -72,14 +72,17 @@ Under `Footplate/`:
   linked yards' parties and this yard's people each under a head, newest
   letter first, and under the list, on a foot, the person's notes and the
   yard's row. A linked yard's party has a row only once a letter names it:
-  the phone reads no `Peers`.
+  the phone reads no `Peers`. A pull on the list is `Mailroom.refresh`: the
+  follower's `retry`, and the crew, the notices and the open asks read again.
   The first tab is Chat (`Place.chat`), whose root is one conversation, the
   last one opened in the selected yard (`Kept.lastWith`, kept per yard on the
   plain shelf by `Records.rememberConversation`, which publishes nothing, and
   dropped with the yard), else the yard's coordinator once its board is read
   (`InboxModel.chatRoute`, Android's `Kept.chat`; a first visit keeps nothing,
   so a launch asks the yard again), else none, when `InboxState.nothing` says
-  the yard is not read. `InboxState.chat` (`ChatHead`) is the route with the
+  the yard is not read. Where no word says why (`InboxState.loading`), Chat,
+  Decide and Crew draw `Loading` in that sentence's place.
+  `InboxState.chat` (`ChatHead`) is the route with the
   crew member's state word and whether it is `waiting on you` for the header,
   and `InboxState.otherUnread` is the crew button's dot (`hasOtherUnread`:
   unread in any row but Chat's). `Nav.openConversation(yard:with:)` is the one
@@ -130,7 +133,9 @@ Under `Footplate/`:
   again, so its card would not be opened). A replaced card's screen can go, or
   appear once more and go, after its successor's opened, so a screen leaves only
   its own card (`leave(yard:bead:ask:)`) and `open` refuses one the decide path
-  does not end on.
+  does not end on. A pull on a card is `refresh`, the bead read again with
+  what is chosen and typed left alone; a read that a later one cancels says
+  nothing on the card.
   A conversation's asks stand each once (`ConversationState.rows`), each as a
   card that opens the ask in Decide (`AskRow`: `AskPreview.lead` over `about`,
   drawn selected where it is the one last opened,
@@ -297,7 +302,9 @@ Under `Footplate/`:
   a foot with the Providers entry and the yard's switches, pinned under the
   list where that leaves the list room for two yards and its last row, and
   after the rows, in their scroll, elsewhere (a small phone, a large text
-  size). The shared controls (`NoteFiles` among them: a note's
+  size). `Loading` is the control for a read under way, the system's indicator
+  with its words said to a screen reader alone. The shared controls
+  (`NoteFiles` among them: a note's
   pictures and files under its words; a letter's file rows, with their Save,
   are `ConversationScreen`'s, and so is its foot, `LetterFoot` (what `letterRow`
   says: `CopyIcon` and, under another's letter, two thumbs, then the time and the
@@ -321,7 +328,9 @@ Under `Footplate/`:
   the yard drawer has no Pages button),
   `PageWebView` (the shown version's HTML, in WebKit with a data-only content
   rule, and scripts off unless the yard sends the page a scripted policy; a
-  tapped HTTP(S) link opens in the browser),
+  tapped HTTP(S) link opens in the browser; a pull at its top opens the page
+  again, `PageHTML.pull` on a `UIRefreshControl`, none while a deck is
+  presented),
   `BoardFit` (a page the yard names a board: it opens zoomed out to its width,
   and pans and zooms natively),
   `SessionScreenView` (a session's Screen, dark in both looks, hung by
