@@ -203,9 +203,11 @@ Under `Footplate/`:
   each a `ViewedPicture` keyed by its letter and place, since one file may stand
   twice, and `openPicture` takes that key), its other
   files (`Files`: a row's words and size, the name a saved file goes under, and
-  the file `ConversationModel.saveFile` writes as `<hash>/<name>` under
-  `tmp/saves`, which the app empties at launch, for the Files dialog to
-  move) and `Links` (the web
+  `stageFile`, which fetches a file, checks it and writes it as `<hash>/<name>`
+  under `tmp/saves`, which the app empties at launch: for the Files dialog to
+  move, as `ConversationModel.saveFile` has it, or for `Films`, one for every
+  Play of an MP4 on a letter or a note, handed down by the environment: it ends
+  a recording before the player opens and takes the file away after) and `Links` (the web
   addresses in a card's words, and the asks a letter names, of which
   `ConversationModel` puts each under the first letter that names it) stand beside them, and so does `Markdown`,
   which reads a letter's words into the blocks they are drawn as, as the
@@ -305,8 +307,10 @@ Under `Footplate/`:
   size). `Loading` is the control for a read under way, the system's indicator
   with its words said to a screen reader alone. The shared controls
   (`NoteFiles` among them: a note's
-  pictures and files under its words; a letter's file rows, with their Save,
-  are `ConversationScreen`'s, and so is its foot, `LetterFoot` (what `letterRow`
+  pictures, films and files under its words; `FileRow`, a letter's file or a
+  note's film with its Save and Play, whose player `presentFilm` in
+  `FilmPlayer.swift` presents by UIKit over whatever stands, for the system's own
+  Close; a letter's foot is `ConversationScreen`'s, `LetterFoot` (what `letterRow`
   says: `CopyIcon` and, under another's letter, two thumbs, then the time and the
   emoji), and its pictures, equal square tiles in a
   wrapping row (`FlowLayout`), the composer's picked pictures the same tiles
@@ -391,7 +395,9 @@ Under `Footplate/`:
   a mapping ask, and `DEMO_ASKS=many` fills the yardmaster's thread with asks,
   thirty its letters name and a hundred decided ones they do not, and
   `DEMO_PICTURES=large` puts a phone screenshot that `DemoPicture` draws on
-  each of six letters near its foot, both for `ConversationPerfTests`),
+  each of six letters near its foot, both for `ConversationPerfTests`, and
+  `DEMO_FILM`, an MP4 in base64, stands on a letter and a note for
+  `FilmScreenTests`),
   `DemoTransport` the `HTTPTransport` that
   serves it in memory (no `URLSession`, no request leaves the phone),
   `DemoScreen` the recorded screen its running sessions show,

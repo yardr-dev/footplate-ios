@@ -76,6 +76,8 @@ final class AppServices {
     let pageLinks: PageLinks
     /// The session's Screen open over the tabs, where one is.
     let screens = ScreenModel()
+    /// What plays the films of letters and notes.
+    let films: Films
     let notifier: Notifier
     /// The relay's registrations and the stores the wakes share
     /// with the extension: the checkpoints and the wake landings in
@@ -154,6 +156,8 @@ final class AppServices {
         let notePictures = NotePictures()
         let conversation = ConversationModel(mailroom: mailroom)
         self.conversationModel = conversation
+        let films = Films(endRecording: { [weak conversation] in conversation?.backgrounded() })
+        self.films = films
         self.decisionsModel = DecisionsModel(records: records, mailroom: mailroom, nav: nav)
         let decision = DecisionModel(
             mailroom: mailroom, records: records, nav: nav, conversation: conversation,
@@ -186,15 +190,17 @@ final class AppServices {
         )
         let wakeTargets = self.wakeTargets
         let delegate = NotifyDelegate(
-            onTap: { [weak records, weak nav, screens] yard, target in
+            onTap: { [weak records, weak nav, screens, films] yard, target in
                 guard let records, let nav else { return }
-                // What was tapped would open under the Screen.
+                // What was tapped would open under the Screen or the film.
                 screens.close()
+                films.close()
                 applyNotifyTap(yard: yard, target: target, records: records, nav: nav)
             },
-            onWakeTap: { [weak records, weak nav, screens] wakeId, kind in
+            onWakeTap: { [weak records, weak nav, screens, films] wakeId, kind in
                 guard let records, let nav else { return }
                 screens.close()
+                films.close()
                 let engine = wakeEngine(edge: edge, records: records, checkpoints: checkpoints, targets: wakeTargets, canSuppress: false)
                 await applyWakeTap(wakeId: wakeId, kind: kind, engine: engine, records: records, nav: nav)
             }
@@ -208,6 +214,7 @@ final class AppServices {
         self.lineModel.followers = { [weak self] in (self?.followers ?? [:]).mapValues { $0 as any Followed } }
         self.pageLinks.followers = { [weak self] in (self?.followers ?? [:]).mapValues { $0 as any Followed } }
         screens.followers = { [weak self] in (self?.followers ?? [:]).mapValues { $0 as any Followed } }
+        films.followers = { [weak self] in (self?.followers ?? [:]).mapValues { $0 as any Followed } }
         recordsObserver = records.observe { [weak self] kept in
             guard let self else { return }
             self.beginMigrationIfNeeded(session: kept.account?.session)
@@ -306,6 +313,7 @@ final class AppServices {
     func openWake(_ url: URL) {
         let engine = wakeEngine(edge: edge, records: records, checkpoints: checkpoints, targets: wakeTargets, canSuppress: false)
         screens.close()
+        films.close()
         Task {
             await applyWakeLink(url, engine: engine, records: records, nav: nav)
         }
@@ -318,13 +326,15 @@ final class AppServices {
         demo?.setForeground(foreground)
     }
 
-    /// The app is in the back: nothing is followed, a session's Screen no more
-    /// than a yard, so no count of a member working is carried over it.
+    /// The app is in the back: nothing is followed, a session's Screen and a
+    /// film are shut, and no count of a member working is carried over it.
     func wentToBack() {
         mailroom.forgetWork()
         screens.wentToBack()
+        films.close()
         demo?.mailroom.forgetWork()
         demo?.screens.wentToBack()
+        demo?.films.close()
     }
 
     /// What the screen shows, as far as a notification cares: what
@@ -419,7 +429,8 @@ private struct FootplateScene: View {
                     signIn: services.signInModel,
                     notifier: services.notifier,
                     links: services.pageLinks,
-                    screens: services.screens
+                    screens: services.screens,
+                    films: services.films
                 )
             }
         }

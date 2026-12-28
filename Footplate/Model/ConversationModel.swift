@@ -1221,9 +1221,9 @@ final class ConversationModel {
         concludeRecording(restoring: true)
     }
 
-    /// The app went to the background, or the phone's call or another app
-    /// took the microphone: the recording ends where it stands, the words
-    /// heard staying in the field.
+    /// The app went to the background, the phone's call or another app took
+    /// the microphone, or a film is about to play (`Films`): the recording
+    /// ends where it stands, the words heard staying in the field.
     func backgrounded() {
         concludeRecording()
     }
@@ -1513,40 +1513,15 @@ final class ConversationModel {
               isSHA256Hash(hash), let file = shownFile(hash),
               !fileStates.values.contains(.fetching) else { return nil }
         fileStates[hash] = .fetching
-        let bytes: Data?
         do {
-            bytes = try await followed.blob(hash: hash)
-        } catch let error as ApiError {
-            return saveFailed(hash, "not saved: \(words(error))")
+            let url = try await stageFile(file, from: followed, under: saves)
+            fileStates[hash] = nil
+            return url
         } catch {
-            return saveFailed(hash, "not saved: \(words(ApiError.down(why: "an unexpected error")))")
-        }
-        // A screen that left meanwhile wants neither the file nor its words.
-        guard !Task.isCancelled else {
-            fileStates[hash] = nil
+            // A screen that left meanwhile wants neither the file nor words.
+            fileStates[hash] = (error as? FileTrouble).map { .failed("not saved: \($0.why)") }
             return nil
         }
-        guard let bytes else { return saveFailed(hash, fileGone) }
-        // The yard's word for a hash is no proof of it: only the file its
-        // own digest names is written.
-        guard holds(hash, bytes) else { return saveFailed(hash, fileNotIt) }
-        let root = saves
-        let written = await Task.detached { try? writeSaved(bytes, of: file, under: root) }.value
-        guard let url = written else { return saveFailed(hash, fileNotKept) }
-        if Task.isCancelled {
-            discardSaved(hash: hash)
-            fileStates[hash] = nil
-            return nil
-        }
-        fileStates[hash] = nil
-        return url
-    }
-
-    /// A save that did not come to a file: the row says why, unless the task
-    /// was cancelled, which is no failure to tell.
-    private func saveFailed(_ hash: String, _ words: String) -> URL? {
-        fileStates[hash] = Task.isCancelled ? nil : .failed(words)
-        return nil
     }
 
     /// The Files dialog could not take the file: the row says why.

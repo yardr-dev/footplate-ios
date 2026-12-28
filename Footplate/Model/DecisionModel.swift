@@ -878,35 +878,14 @@ final class DecisionModel {
               !fileStates.values.contains(.fetching)
         else { return nil }
         fileStates[hash] = .fetching
-        let bytes: Data?
         do {
-            bytes = try await followed.blob(hash: hash)
-        } catch let error as ApiError {
-            return saveAskFailed(hash, "not saved: \(refusalWords(error))")
+            let url = try await stageFile(file, from: followed, under: saves)
+            fileStates[hash] = nil
+            return url
         } catch {
-            return saveAskFailed(hash, "not saved: \(refusalWords(ApiError.down(why: "an unexpected error")))")
-        }
-        guard !Task.isCancelled else {
-            fileStates[hash] = nil
+            fileStates[hash] = (error as? FileTrouble).map { .failed("not saved: \($0.why)") }
             return nil
         }
-        guard let bytes else { return saveAskFailed(hash, fileGone) }
-        guard holds(hash, bytes) else { return saveAskFailed(hash, fileNotIt) }
-        let root = saves
-        let written = await Task.detached { try? writeSaved(bytes, of: file, under: root) }.value
-        guard let url = written else { return saveAskFailed(hash, fileNotKept) }
-        if Task.isCancelled {
-            discardSavedAskFile(hash: hash)
-            fileStates[hash] = nil
-            return nil
-        }
-        fileStates[hash] = nil
-        return url
-    }
-
-    private func saveAskFailed(_ hash: String, _ words: String) -> URL? {
-        fileStates[hash] = Task.isCancelled ? nil : .failed(words)
-        return nil
     }
 
     func notSavedAskFile(hash: String, because error: Error) {

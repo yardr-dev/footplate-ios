@@ -364,9 +364,9 @@ struct DecisionScreen: View {
         .sheet(item: Binding(get: { model.state.sheet }, set: { if $0 == nil { model.closeSheet() } })) { sheet in
             switch sheet {
             case .about(let id):
-                AboutSheet(model: model, start: id)
+                AboutSheet(model: model, yard: yard, start: id)
             case .activity:
-                ActivitySheet(model: model)
+                ActivitySheet(model: model, yard: yard)
             }
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)

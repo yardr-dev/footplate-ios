@@ -244,7 +244,7 @@ struct PageView: View {
                 sheet = nil
             }
         case .information:
-            PageInfo(model: model, openBead: openBeadFromSheet)
+            PageInfo(model: model, yard: route.yard, openBead: openBeadFromSheet)
                 .environment(\.openURL, sheetLinks)
         case .links:
             PageOutsideLinks(model: model)
@@ -271,7 +271,7 @@ struct PageView: View {
                 readFailure
                 if let page = model.page {
                     Text(page.title).themeType(.title).accessibilityAddTraits(.isHeader)
-                    PageInfo(model: model, openBead: openBead)
+                    PageInfo(model: model, yard: route.yard, openBead: openBead)
                         .environment(\.openURL, scrollingLinks)
                     PageVersions(model: model, headed: true) { model.select($0) }
                     PageComments(model: model, headed: true) { model.show($0) }
@@ -450,6 +450,7 @@ private struct LinkCopy: View {
 /// For whom, the page it came from, and the shown version's files and note.
 private struct PageInfo: View {
     var model: PagesModel
+    var yard: String
     var openBead: (String) -> Void
 
     var body: some View {
@@ -465,7 +466,7 @@ private struct PageInfo: View {
                     }
                     .buttonStyle(.plain)
                 }
-                if let files = model.files { NoteFiles(note: files) }
+                if let files = model.files { NoteFiles(note: files, yard: yard) }
                 if let shown = model.shown, !shown.text.isEmpty {
                     MessageText(text: shown.text, beads: [])
                 }

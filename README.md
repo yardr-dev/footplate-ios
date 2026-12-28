@@ -223,8 +223,8 @@ page each.
 
 A note that carries pictures draws them under its words, on the
 bead's card and in a decision's Activity and About alike, and a tap opens one full
-screen, with who wrote the note and when; its pages and other files are told by
-name. A bead's card whose notes
+screen, with who wrote the note and when; its MP4 films are rows with a Play, and
+its pages and other files are told by name. A bead's card whose notes
 carry any picture has a Media row under its labels, Media · 3 for three, which
 opens all of them in one grid, the newest note's first; a tap opens one full
 size, to swipe to the next and the previous, with who attached it and when. A decision's card says over its
@@ -366,8 +366,17 @@ asks the yard for the file, checks it against the hash it is named by and
 offers it to the system's Files dialog, which asks where it goes; one save
 goes at a time, a row shows its progress, and a file the yard no longer holds,
 bytes that are not the file or a place that would not take it are said under
-the row (`not saved: …`). The phone opens, previews and plays nothing: a file
-is only saved.
+the row (`not saved: …`). The phone opens and previews none of them.
+
+A video that is an MP4 plays inside footplate: its row has a Play beside the
+Save, and so has its row on a note, on a bead's card or in a decision's Activity
+and About, where there is no Save. Play fetches the file and checks it as Save
+does, and opens the system's player over the screen, playing at once and
+sounding with the ring switch off; a recording in the composer ends first, and
+its words stay. Close comes back to where the row was, and the file is taken off
+the phone. The row says why a film did not come (`not played: …`), or `The film
+does not play on this phone.` There is no picture-in-picture, and nothing plays
+on in the back. Any other video is a file like the rest.
 
 An ask stands in the conversation of the agent that asked it, once, open or
 decided: under the first letter that names it, as `ask 3` or `ask 3 on

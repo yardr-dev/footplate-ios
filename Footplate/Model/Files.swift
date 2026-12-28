@@ -7,20 +7,22 @@ import UniformTypeIdentifiers
 // bytes, checks them against the hash the file is named by, and writes them
 // under `savesFolder` as `<hash>/<name>`, for the system's Files dialog to
 // move where the person says; the dialog's end takes the directory away, and
-// a launch empties the folder of what an end without the dialog's left. The
-// phone plays and previews nothing.
+// a launch empties the folder of what an end without the dialog's left. An MP4
+// has a Play too, on a note as on a letter (footplate-ios-8wtq, `Films`), whose
+// file goes when the player is shut. The phone opens and previews no other.
 
-/// What is being done to a file the person tapped Save on, by hash: none
-/// for a file at rest.
+/// What is being done to a file the person tapped Save or Play on, by hash:
+/// none for a file at rest.
 enum FileState: Equatable, Sendable {
-    /// Asked of the yard: the row shows its progress and every Save waits,
-    /// as one save goes at a time.
+    /// Asked of the yard: the row shows its progress and every other waits,
+    /// as one goes at a time.
     case fetching
     /// It did not come or could not be kept: the words stand under the row.
     case failed(String)
 }
 
-/// One file of a letter that is no image, as its row draws it.
+/// One file of a letter that is no image, or a film of a note, as its row
+/// draws it.
 struct ShownFile: Equatable, Sendable {
     var hash: String
     var name: String
@@ -43,13 +45,50 @@ struct ShownFile: Equatable, Sendable {
     /// A hash the yard's blob call takes: a row whose hash is no digest
     /// names no file and has no Save.
     var savable: Bool { isSHA256Hash(hash) }
+
+    /// A film with a hash the yard's blob call takes: its row has a Play.
+    var playable: Bool { savable && isFilm(kind) }
 }
 
-/// Why a save did not come to a file, said under the row in the desktop's
-/// words (`not saved: …`).
-let fileGone = "not saved: the yard no longer holds this file"
-let fileNotIt = "not saved: what the yard sent is not this file"
-let fileNotKept = "not saved: this phone could not keep the file"
+/// Whether `kind` is a film the app plays: an MP4, and no other video.
+func isFilm(_ kind: String) -> Bool {
+    mediaType(kind) == "video/mp4"
+}
+
+/// Why a file did not come to one on the phone, in the desktop's words: they
+/// are said under the row after what was not done (`not saved: …`).
+struct FileTrouble: Error, Equatable {
+    var why: String
+
+    static let gone = FileTrouble(why: "the yard no longer holds this file")
+    static let notIt = FileTrouble(why: "what the yard sent is not this file")
+    static let notKept = FileTrouble(why: "this phone could not keep the file")
+}
+
+/// Asks `followed` for `file`, checks what came against its hash, since the
+/// yard's word for a hash is no proof of it, and writes it with `writeSaved`:
+/// the file's URL. Throws a `FileTrouble` where there is none, and
+/// `CancellationError` where the task was cancelled, which is no failure to
+/// tell and leaves no file.
+@MainActor
+func stageFile(_ file: BlobRef, from followed: any Followed, under root: URL) async throws -> URL {
+    let answer: Result<Data?, FileTrouble>
+    do {
+        answer = .success(try await followed.blob(hash: file.hash))
+    } catch {
+        answer = .failure(FileTrouble(why: words(error as? ApiError ?? .down(why: "an unexpected error"))))
+    }
+    try Task.checkCancellation()
+    guard let bytes = try answer.get() else { throw FileTrouble.gone }
+    guard holds(file.hash, bytes) else { throw FileTrouble.notIt }
+    let written = await Task.detached { try? writeSaved(bytes, of: file, under: root) }.value
+    if Task.isCancelled {
+        written.map(discardStaged)
+        throw CancellationError()
+    }
+    guard let url = written else { throw FileTrouble.notKept }
+    return url
+}
 
 /// A number of bytes for a person, as the desktop says a file's size:
 /// `70 bytes`, `812 KiB`, `8.5 MiB`.
@@ -142,6 +181,11 @@ func writeSaved(_ bytes: Data, of file: BlobRef, under root: URL) throws -> URL 
     }
     try manager.setAttributes([.posixPermissions: 0o600], ofItemAtPath: url.path)
     return url
+}
+
+/// Takes the file `stageFile` wrote away, with its directory.
+func discardStaged(_ url: URL) {
+    try? FileManager.default.removeItem(at: url.deletingLastPathComponent())
 }
 
 /// The Files dialog's staging folder, where `saveFile` writes unless it is

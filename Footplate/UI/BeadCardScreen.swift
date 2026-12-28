@@ -200,7 +200,7 @@ struct BeadCardScreen: View {
                 .accessibilityAddTraits(.isHeader)
                 .padding(.top, 16)
             ForEach(Array(details.notes.enumerated()), id: \.offset) { _, note in
-                NoteRow(note: note, beads: beads, openBead: chipBead)
+                NoteRow(note: note, yard: route.yard, beads: beads, openBead: chipBead)
                     .padding(.top, 12)
             }
         }

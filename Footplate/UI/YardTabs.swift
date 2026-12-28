@@ -28,6 +28,8 @@ struct TabsView: View {
     /// The Screen a crew member's conversation or a bead card opens; without
     /// it neither offers one.
     var screens: ScreenModel? = nil
+    /// What plays a film of a letter or a note; without it no row has a Play.
+    var films: Films? = nil
     @State private var askingNotifications = false
     /// What the rename prompt's field holds: the name given so far, then
     /// whatever is typed.
@@ -53,6 +55,7 @@ struct TabsView: View {
         // web view call that one, and must reach the browser.
         .environment(\.pageLinks, links)
         .environment(screens)
+        .environment(films)
         // The Pages tab lists the selected yard's pages: one pushed for the
         // yard before is none of this one's, from whichever tab the switch
         // was made, and whether or not Pages was ever shown.
@@ -139,9 +142,11 @@ struct TabsView: View {
                 onCancel: { nav.searchShown = false }
             )
             // The sheet stands outside what the tabs set in the environment:
-            // a found bead's card opens its page links and its Screen too.
+            // a found bead's card opens its page links, its Screen and its
+            // films too.
             .environment(\.pageLinks, links)
             .environment(screens)
+            .environment(films)
         }
         .alert("Rename this yard", isPresented: $nav.renaming) {
             // The yard's own name stands in the field while none is

@@ -132,7 +132,7 @@ private struct KeepingPlace: UIViewRepresentable {
 // time (`LetterFoot`, footplate-ios-j9p8); its images under its
 // text, opened full on tap, and its other files as rows, each with its size
 // and a Save that offers the file to the system's Files dialog
-// (footplate-ios-6frj); the composer, one box, holding the field
+// (footplate-ios-6frj), an MP4's with a Play too (`FileRow`); the composer, one box, holding the field
 // with the pictures picked for the letter above it, a row of thumbnails
 // each with its own cross, and, under them, the plus (a menu: Camera,
 // Photos), the microphone where the phone hears on the device, and the
@@ -494,7 +494,7 @@ struct ConversationScreen: View {
                 }
                 // By place, not by hash: a letter may carry one file twice.
                 ForEach(Array(letter.files.enumerated()), id: \.offset) { _, file in
-                    fileRow(file, saving: saving)
+                    FileRow(file: file, yard: yard, saving: saving) { save(file.hash) }
                 }
             }
             .frame(maxWidth: letter.mine ? nil : .infinity, alignment: .leading)
@@ -517,46 +517,6 @@ struct ConversationScreen: View {
             .padding(.leading, room)
         }
         .frame(maxWidth: .infinity, alignment: letter.mine ? .trailing : .leading)
-    }
-
-    /// One file of a letter that is no image: what it is and its size, and a
-    /// Save, which fetches it from the yard and offers it to the Files
-    /// dialog. While it is fetched the Save gives way to its progress and no
-    /// other Save goes; where it failed, the reason stands under the row in
-    /// the error colour and a tap tries again. A row whose hash names no
-    /// file has no Save. The name is the sender's, so an invisible character
-    /// in it shows as its mark, as a card's file does.
-    private func fileRow(_ file: ShownFile, saving: Bool) -> some View {
-        VStack(alignment: .leading, spacing: 0) {
-            HStack(spacing: 12) {
-                markedText(markedSpans(of: file.words), base: .textPrimary)
-                    .themeType(.meta)
-                    .frame(maxWidth: .infinity, alignment: .leading)
-                    .accessibilityIdentifier("file-row-\(file.hash)")
-                if file.state == .fetching {
-                    HStack(spacing: 8) {
-                        ProgressView()
-                        Text("Fetching…")
-                            .themeType(.meta)
-                            .foregroundStyle(ThemeColor.textSecondary.color)
-                    }
-                    .frame(minHeight: 48)
-                } else if file.savable {
-                    Button("Save") { save(file.hash) }
-                        .buttonStyle(SaveButtonStyle())
-                        .disabled(saving)
-                        .accessibilityLabel("Save \(file.name.isEmpty ? "file" : file.name)")
-                        .accessibilityIdentifier("file-save-\(file.hash)")
-                }
-            }
-            if case .failed(let why) = file.state {
-                Text(why)
-                    .themeType(.meta)
-                    .foregroundStyle(ThemeColor.textError.color)
-                    .frame(maxWidth: .infinity, alignment: .leading)
-                    .accessibilityIdentifier("file-error-\(file.hash)")
-            }
-        }
     }
 
     /// A letter's pictures under its text, as square tiles of one size in

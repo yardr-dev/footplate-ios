@@ -335,6 +335,8 @@ struct FieldRow: View {
 /// them as written, then the pictures and files it carries.
 struct NoteRow: View {
     var note: CardNote
+    /// The yard the note is of, which a film of it is asked of.
+    var yard: String
     var beads: Set<String> = []
     var openBead: (String) -> Void = { _ in }
     /// The bead card says when each note was written; a decision's
@@ -365,7 +367,7 @@ struct NoteRow: View {
                     }
                 }
             if note.carriesFiles {
-                NoteFiles(note: note)
+                NoteFiles(note: note, yard: yard)
                     .padding(.top, 6)
             }
         }
@@ -375,12 +377,14 @@ struct NoteRow: View {
 
 /// What a note carries, under its words on the bead card and in a
 /// decision's details: each picture a thumbnail no higher than 240
-/// points, as the desktop's, a tap opening it full screen; each page or
-/// file one line by its name, nothing fetched for it. A box stands where
+/// points, as the desktop's, a tap opening it full screen; each film a row
+/// with its Play (`FileRow`); each page or file one line by its name, nothing
+/// fetched for it. A box stands where
 /// a picture is asked for, and the picture's name where the yard held
 /// none.
 struct NoteFiles: View {
     var note: CardNote
+    var yard: String
     @State private var full: ShownImage?
 
     var body: some View {
@@ -388,6 +392,9 @@ struct NoteFiles: View {
             // By place, not by hash: a note may carry one file twice.
             ForEach(Array(note.images.enumerated()), id: \.offset) { _, image in
                 thumbnail(image)
+            }
+            ForEach(Array(note.films.enumerated()), id: \.offset) { _, film in
+                FileRow(file: film, yard: yard)
             }
             ForEach(Array(note.files.enumerated()), id: \.offset) { _, name in
                 Text(name)
@@ -442,14 +449,14 @@ extension ShownImage: Identifiable {
 }
 
 extension CardNote {
-    /// It carries a picture, a page or a file: `NoteFiles` has something
-    /// to draw under its words.
-    var carriesFiles: Bool { !images.isEmpty || !files.isEmpty }
+    /// It carries a picture, a film, a page or a file: `NoteFiles` has
+    /// something to draw under its words.
+    var carriesFiles: Bool { !images.isEmpty || !films.isEmpty || !files.isEmpty }
 }
 
-/// The Save of a file's row: a bordered button of 32 points in a target of
+/// The Save and the Play of a file's row: a bordered button of 32 points in a target of
 /// 48, as the preview's Open card is, drawn from tokens and not from opacity,
-/// as `FootplateButtonStyle` is, dimmed while another save goes.
+/// as `FootplateButtonStyle` is, dimmed while another file is fetched.
 struct SaveButtonStyle: ButtonStyle {
     @Environment(\.isEnabled) private var isEnabled
 

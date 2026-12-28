@@ -31,6 +31,7 @@ final class Demo {
     /// gave one (`DEMO_PAGE_HOST`).
     let links: PageLinks
     let screens = ScreenModel()
+    let films: Films
     // The tabs take these for the covers that pair another yard and sign
     // in, which a demo never shows: leaving it is what pairs a real yard.
     let pair: PairModel
@@ -75,6 +76,7 @@ final class Demo {
         let notePictures = NotePictures(pictures: pictures)
         let conversation = ConversationModel(mailroom: mailroom, pictures: pictures)
         self.conversation = conversation
+        films = Films(endRecording: { [weak conversation] in conversation?.backgrounded() })
         decisions = DecisionsModel(records: records, mailroom: mailroom, nav: nav)
         let decision = DecisionModel(
             mailroom: mailroom, records: records, nav: nav, conversation: conversation,
@@ -113,6 +115,7 @@ final class Demo {
         line.followers = { followed }
         links.followers = { followed }
         screens.followers = { followed }
+        films.followers = { followed }
         Task { await notifier.refresh() }
     }
 
@@ -125,6 +128,7 @@ final class Demo {
     /// pictures sent in it are taken away.
     func close() {
         screens.close()
+        films.close()
         yards.close()
         mailroom.setFollowers([:])
         try? FileManager.default.removeItem(at: folder)

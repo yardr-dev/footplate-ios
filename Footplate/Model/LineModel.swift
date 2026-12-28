@@ -187,8 +187,11 @@ struct CardNote: Equatable, Sendable {
     /// The note's pictures (a PNG or a JPEG), drawn under its words. The
     /// bytes come after the note does: `NotePictures` fills them in.
     var images: [ShownImage] = []
-    /// What it carries that is no picture, a page or a file, one line
-    /// each by its name; the phone never asks the yard for them.
+    /// The note's films, a row each with its Play; nothing is asked for
+    /// before the tap.
+    var films: [ShownFile] = []
+    /// What it carries that is neither, a page or a file, one line each
+    /// by its name; the phone never asks the yard for them.
     var files: [String] = []
 }
 
@@ -935,8 +938,9 @@ private struct LineRead {
 /// labels, its body and its notes, the newest last. The yard serves the
 /// notes oldest first; the order by seq stands where it serves them
 /// otherwise, and notes of one seq keep the order served. A note's files
-/// are told apart as a letter's are: the images to draw, the rest by name.
-/// The open asks to `me` stand by number; an ask is no note.
+/// are told apart as a letter's are: the images to draw, the films to play,
+/// the rest by name. The open asks to `me` stand by number; an ask is no
+/// note.
 /// With no bead read yet there is nothing to show but why.
 func cardDetails(_ bead: Bead?, me: String, error: String?, now: Date, zone: TimeZone) -> CardDetails {
     guard let bead else { return CardDetails(error: error) }
@@ -969,12 +973,13 @@ func activityNotes(_ bead: Bead, now: Date, zone: TimeZone) -> [CardNote] {
 }
 
 /// One note as a card draws it: who wrote it and when, its words, the
-/// pictures to draw and the rest of its files by name.
+/// pictures to draw, the films to play and the rest of its files by name.
 private func cardNote(_ note: BeadNote, now: Date, zone: TimeZone) -> CardNote {
     CardNote(
         author: note.author, at: stamp(note.at, now: now, zone: zone), text: note.text,
         images: note.files.filter(isImage).map { ShownImage(hash: $0.hash, name: $0.name) },
-        files: note.files.filter { !isImage($0) }.map(fileLine)
+        films: note.files.filter { isFilm($0.kind) }.map { ShownFile($0) },
+        files: note.files.filter { !isImage($0) && !isFilm($0.kind) }.map(fileLine)
     )
 }
 

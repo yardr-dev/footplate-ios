@@ -113,6 +113,22 @@ final class DemoYardTests: XCTestCase {
         XCTAssertEqual(hashes.count, 6)
     }
 
+    /// `DEMO_FILM` puts the film it holds on the letter just above today's and
+    /// on a note, served by its hash; what is no base64 changes nothing.
+    func testTheFilmATestBringsStandsOnALetterAndANote() throws {
+        let now = fixed
+        let bytes = Data("a film".utf8)
+        let yard = DemoYard(now: { now }, demoFilm: bytes.base64EncodedString())
+        let letters = yard.conversation(a: DemoYard.user, b: DemoYard.coordinator, limit: 0, before: 0).letters
+        let ref = try XCTUnwrap(letters.first { $0.seq == 290 }?.files.last)
+        XCTAssertEqual(ref.kind, "video/mp4")
+        XCTAssertEqual(yard.bead("yd-4k2m")?.notes.first?.files, [ref])
+        XCTAssertEqual(yard.blob(hash: ref.hash), bytes)
+        for none in ["", "no film!"] {
+            XCTAssertEqual(DemoYard(now: { now }, demoFilm: none).bead("yd-4k2m")?.notes.first?.files, [])
+        }
+    }
+
     /// `Search` over the demo's own beads, depots, flows and crew: every word
     /// in an id, a title or a name, the closed after the open.
     func testTheYardFindsItsOwnBeadsDepotsLinesAndCrew() {

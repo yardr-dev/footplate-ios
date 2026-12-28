@@ -54,11 +54,13 @@ struct DemoYard: Sendable {
     /// mail, notices and cards run back from `now`. `demoAsks` is the extra
     /// cards a test or a measure has (`DEMO_ASKS`): `1` or `many`; a
     /// person's demo has none. `demoPictures` is the pictures a measure has
-    /// (`DEMO_PICTURES`): `large`, or none.
+    /// (`DEMO_PICTURES`): `large`, or none. `demoFilm` is the MP4 a UI test
+    /// plays (`DEMO_FILM`), in base64, or none.
     init(
         now: @escaping @Sendable () -> Date = { Date() },
         demoAsks: String = ProcessInfo.processInfo.environment["DEMO_ASKS"] ?? "",
-        demoPictures: String = ProcessInfo.processInfo.environment["DEMO_PICTURES"] ?? ""
+        demoPictures: String = ProcessInfo.processInfo.environment["DEMO_PICTURES"] ?? "",
+        demoFilm: String = ProcessInfo.processInfo.environment["DEMO_FILM"] ?? ""
     ) {
         clock = now
         let start = now()
@@ -340,6 +342,9 @@ struct DemoYard: Sendable {
         if demoPictures == "large" {
             addLargePictures(history: history.count)
         }
+        if let film = Data(base64Encoded: demoFilm), !film.isEmpty {
+            addFilm(film, history: history.count)
+        }
     }
 
     /// The thread with the yardmaster with large pictures near its foot
@@ -359,6 +364,18 @@ struct DemoYard: Sendable {
             // A letter's place in `letters` is its seq less one.
             letters[history - 6 + number].files = [ref]
         }
+    }
+
+    /// The film a UI test brings (`DEMO_FILM`, footplate-ios-8wtq), on the
+    /// yardmaster's letter just above today's and on the first note of the
+    /// bead whose ask waits.
+    private mutating func addFilm(_ film: Data, history: Int) {
+        let ref = BlobRef(hash: sha256Hex(film), kind: "video/mp4", bytes: Int64(film.count), name: "departures.mp4")
+        blobs[ref.hash] = film
+        refs[ref.hash] = ref
+        // A letter's place in `letters` is its seq less one.
+        letters[history - 1].files.append(ref)
+        beads["yd-4k2m"]?.notes[0].files.append(ref)
     }
 
     /// The thread with the yardmaster full of asks (`DEMO_ASKS=many`), for

@@ -770,6 +770,8 @@ final class LineModelTests: XCTestCase {
         let newer = BeadNote(seq: 6, author: "builder", text: "Two shots and a page.", at: "2026-10-08T09:46:00Z", files: [
             BlobRef(hash: shotHash, kind: "image/png", bytes: Int64(shotBytes.count), name: "shot.png"),
             page,
+            BlobRef(hash: String(repeating: "ab", count: 32), kind: "video/mp4", bytes: 2_990_000, name: "signal.mp4"),
+            BlobRef(hash: String(repeating: "ac", count: 32), kind: "video/quicktime", bytes: 70, name: "signal.mov"),
             BlobRef(hash: goneHash, kind: "image/jpeg", bytes: 70, name: "gone.jpg"),
         ])
         let ordered = media([newer, older])
@@ -804,15 +806,17 @@ final class LineModelTests: XCTestCase {
         XCTAssertEqual(feed([timeless, older, newer]), ["Two shots and a page.", "A shot.", "Timeless."], "no readable time stands last")
         XCTAssertEqual(feed([BeadNote(seq: 2, text: "One", at: ""), BeadNote(seq: 1, text: "Two", at: "")]), ["One", "Two"])
         XCTAssertEqual(feed([]), [])
-        // The notes keep what the bead card draws of them: the pictures and
-        // the rest of the files by name, and the time as the card says it.
+        // The notes keep what the bead card draws of them: the pictures, the
+        // films to play and the rest of the files by name, and the time as the card says it.
         let drawn = activityNotes(
             Bead(id: "yd-train", notes: [older, newer]),
             now: parseInstant("2026-10-08T10:11:00Z")!, zone: TimeZone(secondsFromGMT: 0)!
         )
         XCTAssertEqual(drawn.map(\.at), ["09:46", "7 Oct"])
         XCTAssertEqual(drawn[0].images.map(\.name), ["shot.png", "gone.jpg"])
-        XCTAssertEqual(drawn[0].files, ["report.html"])
+        XCTAssertEqual(drawn[0].films.map(\.words), ["signal.mp4, 2.9 MiB"])
+        XCTAssertEqual(drawn[0].films.map(\.playable), [true])
+        XCTAssertEqual(drawn[0].files, ["report.html", "signal.mov"])
         XCTAssertEqual(media([BeadNote(seq: 1, author: "mckean", text: "Words.")]), [])
         XCTAssertEqual(media([BeadNote(seq: 1, author: "mckean", text: "A page.", files: [page])]), [])
         XCTAssertEqual(

@@ -18,13 +18,16 @@ import UIKit
 /// about, whose page is already pushed on the card's own.
 struct AboutSheet: View {
     @Bindable var model: DecisionModel
+    /// The yard the card is of.
+    var yard: String
     var start: String
     /// The pages pushed on the card's own: the ids of the beads the ask is
     /// about. View state alone; the model knows which bead the sheet opened at.
     @State private var path: [String]
 
-    init(model: DecisionModel, start: String) {
+    init(model: DecisionModel, yard: String, start: String) {
         self.model = model
+        self.yard = yard
         self.start = start
         let own = model.state.details.first?.id
         _path = State(initialValue: start == own ? [] : [start])
@@ -32,9 +35,9 @@ struct AboutSheet: View {
 
     var body: some View {
         NavigationStack(path: $path) {
-            AboutPage(model: model, id: model.state.details.first?.id ?? start, open: open)
+            AboutPage(model: model, yard: yard, id: model.state.details.first?.id ?? start, open: open)
                 .navigationDestination(for: String.self) { id in
-                    AboutPage(model: model, id: id, open: open)
+                    AboutPage(model: model, yard: yard, id: id, open: open)
                 }
         }
         .presentationDetents([.medium, .large])
@@ -58,6 +61,7 @@ struct AboutSheet: View {
 /// ends in its notes, which its page reads when it opens.
 private struct AboutPage: View {
     @Bindable var model: DecisionModel
+    var yard: String
     var id: String
     var open: (String) -> Void
     @Environment(\.pageLinks) private var pageLinks
@@ -184,7 +188,7 @@ private struct AboutPage: View {
                 .accessibilityAddTraits(.isHeader)
                 .padding(.top, 8)
             ForEach(Array(detail.notes.enumerated()), id: \.offset) { _, note in
-                NoteRow(note: note, beads: beads, openBead: open, showTime: true)
+                NoteRow(note: note, yard: yard, beads: beads, openBead: open, showTime: true)
                     .padding(.top, 8)
             }
         }
@@ -196,6 +200,8 @@ private struct AboutPage: View {
 /// the pictures and files it carries.
 struct ActivitySheet: View {
     @Bindable var model: DecisionModel
+    /// The yard the card is of.
+    var yard: String
 
     var body: some View {
         let state = model.state
@@ -210,7 +216,7 @@ struct ActivitySheet: View {
                     ForEach(Array(notes.enumerated()), id: \.offset) { _, note in
                         // A chip in a note opens About at that bead, in place
                         // of this sheet.
-                        NoteRow(note: note, beads: state.knownBeads, openBead: { model.show(.about($0)) }, showTime: true)
+                        NoteRow(note: note, yard: yard, beads: state.knownBeads, openBead: { model.show(.about($0)) }, showTime: true)
                     }
                 }
                 .frame(maxWidth: .infinity, alignment: .leading)

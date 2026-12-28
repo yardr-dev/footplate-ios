@@ -657,8 +657,8 @@ final class CrewScreenshotTests: XCTestCase {
 
     /// A letter's files are rows (footplate-ios-6frj): the crew's letter that
     /// carries `signal.mp4` and `figures.pdf` has a row each, of its name and
-    /// size with a Save, and the person's own that carries `notes.txt` has
-    /// its row inside the bubble. A Save under way says Fetching… on its row
+    /// size with a Save, the film's with a Play before it, and the person's own
+    /// that carries `notes.txt` has its row inside the bubble. A Save under way says Fetching… on its row
     /// and the Save of every other waits; one the yard cannot answer says why
     /// under its row, and the others stand at rest.
     func testALetterCarryingFilesDrawsARowEachWithSave() async throws {
@@ -680,7 +680,7 @@ final class CrewScreenshotTests: XCTestCase {
         ])
         let dir = try shotsDirectory()
         let window = try await renderWindow(
-            ConversationScreen(model: conversation, line: line, yard: "", with: "yardmaster"),
+            ConversationScreen(model: conversation, line: line, yard: "", with: "yardmaster").environment(Films()),
             scene: scene, to: dir.appendingPathComponent("conversation-files.png")
         )
         defer { window.isHidden = true }
@@ -707,6 +707,7 @@ final class CrewScreenshotTests: XCTestCase {
         // line as they can, and the reason under the row wraps.
         let large = try await renderWindow(
             ConversationScreen(model: conversation, line: line, yard: "", with: "yardmaster")
+                .environment(Films())
                 .environment(\.dynamicTypeSize, .accessibility2),
             scene: scene, to: dir.appendingPathComponent("conversation-files-ax.png")
         )
