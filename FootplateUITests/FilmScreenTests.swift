@@ -5,24 +5,13 @@ import XCTest
 // (FootplateTests/Model/film.mp4, twelve seconds with sound) on a letter and a
 // note (DEMO_FILM). Play opens the system's player over the screen, playing;
 // it turns with the phone, and its Close comes back to where the row was: the
-// letter up the thread, and the note in its sheet over the card.
+// letter up the thread, and the note in its sheet over the card. An ask that
+// carries the film has it in a box over its question, over its three pictures,
+// one of which opens the viewer on them all (footplate-ios-taak).
 final class FilmScreenTests: XCTestCase {
     @MainActor
     func testAFilmPlaysFromALetterAndFromANoteAndComesBack() throws {
-        continueAfterFailure = false
-        // A simulator's test reads the Mac's files.
-        let film = URL(fileURLWithPath: #filePath).deletingLastPathComponent()
-            .appendingPathComponent("../FootplateTests/Model/film.mp4").standardizedFileURL
-        let app = XCUIApplication()
-        app.terminate()
-        app.launchEnvironment["DEMO_FILM"] = try Data(contentsOf: film).base64EncodedString()
-        app.launch()
-        // Not a defer, which a failing test never runs: the simulator is shared.
-        addTeardownBlock { @MainActor in XCUIDevice.shared.orientation = .portrait }
-        let demo = app.buttons["Try a demo"]
-        try XCTSkipUnless(demo.waitForExistence(timeout: 10), "a yard is paired: run this test by itself")
-        demo.tap()
-        XCTAssertTrue(app.placeTitle("yardmaster").waitForExistence(timeout: 10))
+        let app = try enterTheDemo()
 
         // The letter stands above today's: scrolled to, and off the foot.
         let play = app.buttons["Play departures.mp4"].firstMatch
@@ -50,6 +39,63 @@ final class FilmScreenTests: XCTestCase {
         shoot("film-note-row")
         watch(app, from: play, named: "film-note")
         XCTAssertTrue(app.staticTexts.matching(NSPredicate(format: "label BEGINSWITH %@", "Activity ·")).firstMatch.exists, "the sheet still stands")
+    }
+
+    @MainActor
+    func testAnAsksFilmAndPicturesStandOverItsQuestionAndOpen() throws {
+        let app = try enterTheDemo()
+        app.tabBars.buttons["Decide"].tap()
+        let row = app.buttons.matching(NSPredicate(format: "label CONTAINS %@", "Show this film at the gate?")).firstMatch
+        XCTAssertTrue(row.waitForExistence(timeout: 10))
+        row.tap()
+
+        // From the top: the film, the pictures, the question, the context, the text.
+        let play = app.buttons["Play departures.mp4"].firstMatch
+        XCTAssertTrue(play.waitForExistence(timeout: 10))
+        let second = app.buttons["scene-2.png"]
+        XCTAssertTrue(second.waitForExistence(timeout: 10))
+        let question = app.staticTexts["Show this film at the gate?"]
+        let context = app.staticTexts["It runs twelve seconds."]
+        let text = app.staticTexts["The night train leaves platform two."]
+        XCTAssertTrue(text.waitForExistence(timeout: 10))
+        let tops = [play, app.buttons["scene-1.png"], question, context, text].map(\.frame.minY)
+        XCTAssertEqual(tops, tops.sorted(), "film, picture, question, context, text")
+        XCTAssertEqual(play.frame.width / play.frame.height, 16 / 9, accuracy: 0.02)
+        shoot("film-ask")
+        watch(app, from: play, named: "film-ask")
+        XCTAssertTrue(question.exists, "back on the card")
+
+        // The second of the three shows at the row's edge, and opens as such.
+        XCTAssertTrue(second.isHittable)
+        second.tap()
+        let place = app.staticTexts["media-place"]
+        XCTAssertTrue(place.waitForExistence(timeout: 5))
+        XCTAssertEqual(place.label, "2 of 3")
+        shoot("film-ask-picture")
+        app.swipeLeft()
+        XCTAssertTrue(app.eventually { place.label == "3 of 3" }, place.label)
+        app.buttons["media-close"].tap()
+        XCTAssertTrue(app.eventually { !place.exists && play.isHittable }, "back on the card")
+    }
+
+    /// The demo with the film, on Chat.
+    @MainActor
+    private func enterTheDemo() throws -> XCUIApplication {
+        continueAfterFailure = false
+        // A simulator's test reads the Mac's files.
+        let film = URL(fileURLWithPath: #filePath).deletingLastPathComponent()
+            .appendingPathComponent("../FootplateTests/Model/film.mp4").standardizedFileURL
+        let app = XCUIApplication()
+        app.terminate()
+        app.launchEnvironment["DEMO_FILM"] = try Data(contentsOf: film).base64EncodedString()
+        app.launch()
+        // Not a defer, which a failing test never runs: the simulator is shared.
+        addTeardownBlock { @MainActor in XCUIDevice.shared.orientation = .portrait }
+        let demo = app.buttons["Try a demo"]
+        try XCTSkipUnless(demo.waitForExistence(timeout: 10), "a yard is paired: run this test by itself")
+        demo.tap()
+        XCTAssertTrue(app.placeTitle("yardmaster").waitForExistence(timeout: 10))
+        return app
     }
 
     /// A tap on `play`, the player seen to play on, upright and turned, and its

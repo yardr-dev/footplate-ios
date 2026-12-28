@@ -7,13 +7,16 @@ import SwiftUI
 /// no other row's go; where it failed, the reason stands under the row in the
 /// error colour and a tap tries again. A row whose hash names no file has no
 /// button. The name is the sender's, so an invisible character in it shows as
-/// its mark, as a card's file does.
+/// its mark, as a card's file does. A film a card carries is `boxed`: its Play
+/// is a box over the row, 16 to 9, and not a button in it.
 struct FileRow: View {
     var file: ShownFile
     /// The yard that holds the file.
     var yard: String
     /// A Save goes, of this row or another: every button waits.
     var saving = false
+    /// The film's Play is a box over the row.
+    var boxed = false
     var save: (() -> Void)? = nil
     @Environment(Films.self) private var films: Films?
     @Environment(\.dynamicTypeSize) private var dynamicTypeSize
@@ -24,34 +27,30 @@ struct FileRow: View {
         let film = films?.states[file.hash]
         let play = file.playable && films != nil
         // Two buttons leave the words no room beside them at a large size.
-        let stacked = dynamicTypeSize.isAccessibilitySize && play && save != nil
+        let stacked = dynamicTypeSize.isAccessibilitySize && play && !boxed && save != nil
         let layout = stacked
             ? AnyLayout(VStackLayout(alignment: .leading, spacing: 0))
             : AnyLayout(HStackLayout(spacing: 12))
         VStack(alignment: .leading, spacing: 0) {
+            if boxed { box(film, play: play) }
             layout {
                 markedText(markedSpans(of: file.words), base: .textPrimary)
                     .themeType(.meta)
                     .frame(maxWidth: .infinity, alignment: .leading)
                     .accessibilityIdentifier("file-row-\(file.hash)")
-                if file.state == .fetching || film == .fetching {
-                    HStack(spacing: 8) {
-                        ProgressView()
-                        Text("Fetching…")
-                            .themeType(.meta)
-                            .foregroundStyle(ThemeColor.textSecondary.color)
-                    }
-                    .frame(minHeight: 48)
+                if file.state == .fetching || (film == .fetching && !boxed) {
+                    fetching
+                        .frame(minHeight: 48)
                 } else if file.savable {
                     HStack(spacing: 8) {
-                        if play {
+                        if play, !boxed {
                             Button(action: startFilm) {
                                 HStack(spacing: 6) {
                                     Image(systemName: "play.fill").imageScale(.small)
                                     Text("Play")
                                 }
                             }
-                            .accessibilityLabel("Play \(file.name.isEmpty ? "film" : file.name)")
+                            .accessibilityLabel(playLabel)
                             .accessibilityIdentifier("file-play-\(file.hash)")
                         }
                         if let save {
@@ -73,6 +72,48 @@ struct FileRow: View {
         .onDisappear {
             playing?.cancel()
             films?.rest(file.hash)
+        }
+    }
+
+    private var playLabel: String { "Play \(file.name.isEmpty ? "film" : file.name)" }
+
+    private var fetching: some View {
+        HStack(spacing: 8) {
+            ProgressView()
+            Text("Fetching…")
+                .themeType(.meta)
+                .foregroundStyle(ThemeColor.textSecondary.color)
+        }
+    }
+
+    /// The film's box, all of it one Play, which gives way to the film's
+    /// progress as the row's does.
+    @ViewBuilder
+    private func box(_ film: FileState?, play: Bool) -> some View {
+        let shape = RoundedRectangle(cornerRadius: 6)
+        let ground = shape
+            .fill(ThemeColor.surfaceRaised.color)
+            .strokeBorder(ThemeColor.borderSubtle.color, lineWidth: 1)
+            .aspectRatio(16 / 9, contentMode: .fit)
+            .frame(maxWidth: .infinity)
+        if film == .fetching {
+            ground.overlay { fetching }
+        } else {
+            Button(action: startFilm) {
+                ground
+                    .overlay {
+                        Image(systemName: "play.fill")
+                            .font(.system(size: 28))
+                            .foregroundStyle(ThemeColor.textAccent.color)
+                            .frame(width: 72, height: 72)
+                            .overlay { Circle().strokeBorder(ThemeColor.borderStrong.color, lineWidth: 1) }
+                    }
+                    .contentShape(shape)
+            }
+            .buttonStyle(.plain)
+            .disabled(!play || saving || films?.fetching == true)
+            .accessibilityLabel(playLabel)
+            .accessibilityIdentifier("file-play-\(file.hash)")
         }
     }
 

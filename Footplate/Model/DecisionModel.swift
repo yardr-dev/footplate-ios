@@ -95,10 +95,12 @@ struct Choice: Equatable, Sendable {
 /// "open the whole".
 let askTextMax = 64 * 1024
 
-/// How one file of an ask is drawn on the card: a picture, plain UTF-8 text,
-/// or a file row that opens/saves it (and opens nothing for a bad hash).
+/// How one file of an ask is drawn on the card: a picture, a film in a box
+/// that plays it, plain UTF-8 text, or a file row that opens/saves it (and
+/// opens nothing for a bad hash).
 enum AskFileKind: Equatable, Sendable {
     case picture
+    case film
     case text
     case link
 }
@@ -112,8 +114,8 @@ enum AskOptionsLayout: Equatable, Sendable {
     case texts
 }
 
-/// One file of an ask as the card draws it: a context file above the options,
-/// or an option's own file inside its row.
+/// One file of an ask as the card draws it: a context file, over the question
+/// or under the context, or an option's own file inside its row.
 struct AskFile: Equatable, Sendable {
     var ref: BlobRef
     var kind: AskFileKind
@@ -137,11 +139,13 @@ struct AskTextResult: Equatable, Sendable {
 }
 
 /// The kind an ask file ref takes before its bytes are read: a picture for
-/// PNG/JPEG, a text for `text/plain; charset=utf-8`, and a link for anything
-/// else or for any hash that is not 64 lowercase hex characters.
+/// PNG/JPEG, a film for an MP4, a text for `text/plain; charset=utf-8`, and a
+/// link for anything else or for any hash that is not 64 lowercase hex
+/// characters.
 func askFileKind(_ ref: BlobRef) -> AskFileKind {
     guard isLowerSHA256Hash(ref.hash) else { return .link }
     if isImage(ref) { return .picture }
+    if isFilm(ref.kind) { return .film }
     if ref.kind == "text/plain; charset=utf-8" { return .text }
     return .link
 }
@@ -192,7 +196,7 @@ func askOptionsLayout(_ options: [Choice]) -> AskOptionsLayout {
         switch option.file?.kind {
         case .picture: images += 1
         case .text: texts += 1
-        case .link, nil: break
+        case .film, .link, nil: break
         }
     }
     if writers > 0 && images == writers { return .tiles }
@@ -472,8 +476,8 @@ struct DecisionState: Equatable, Sendable {
     /// Nil on every other card.
     var taken: TakenDefault? = nil
     var context: [String] = []
-    /// Context files shown above the options: pictures, plain texts, or file
-    /// rows. Empty on an ask with none.
+    /// The ask's own files, in its order: `filesOverQuestion` and
+    /// `filesUnderContext` say where each stands. Empty on an ask with none.
     var contextFiles: [AskFile] = []
     /// The card's own bead, first, then one for each bead the ask is about
     /// but for the card's own: what the About and Activity sheets draw.
@@ -486,6 +490,9 @@ struct DecisionState: Equatable, Sendable {
     /// A picture of the ask's context or options opened full screen; nil while
     /// none is or while a sheet stands over the card.
     var fullPicture: ShownImage? = nil
+    /// Whether that picture came from the ask's own files, so an option that
+    /// shares its hash still opens alone.
+    var pictureFromContext: Bool = false
     var options: [Choice] = []
     /// How the options are laid out by their files: tiles, texts, or rows.
     var optionsLayout: AskOptionsLayout = .rows
@@ -570,6 +577,27 @@ struct DecisionState: Equatable, Sendable {
 }
 
 extension DecisionState {
+    /// The ask's films, then its pictures, each in the ask's order: they stand
+    /// over the question, since a card that carries any is about them.
+    var filesOverQuestion: [AskFile] {
+        contextFiles.filter { $0.kind == .film } + contextFiles.filter { $0.kind == .picture }
+    }
+
+    /// The ask's texts and other files, in its order, under the context.
+    var filesUnderContext: [AskFile] {
+        contextFiles.filter { $0.kind != .film && $0.kind != .picture }
+    }
+
+    /// What the viewer opened at `image` swipes through: the pictures over the
+    /// question where it is one of them, each file once, since it is opened by
+    /// its hash; and an option's picture alone.
+    func pictures(openedAt image: ShownImage) -> [ViewedPicture] {
+        guard pictureFromContext else { return [ViewedPicture(id: image.hash, image: image)] }
+        var seen: Set<String> = []
+        let own = contextFiles.compactMap(\.picture).filter { seen.insert($0.hash).inserted }
+        return (seen.contains(image.hash) ? own : [image]).map { ViewedPicture(id: $0.hash, image: $0) }
+    }
+
     /// The About button stands: the card's own bead has a description, or the
     /// ask is about other beads. Left out where its sheet would be empty, as
     /// the desktop leaves its About section out.
@@ -635,6 +663,9 @@ final class DecisionModel {
     private var shownText: Int? = nil
     /// The hash of an ask file's picture open full screen over the card.
     private var shownPicture: String? = nil
+    /// Whether that picture was opened from the ask's own files. An option
+    /// can hold the same hash but still opens alone.
+    private var shownPictureFromContext = false
     /// Plain texts fetched for ask files, by lowercase SHA-256 hash. Valid
     /// results are content-addressed and kept across reopens; invalid or
     /// missed fetches are cleared on `open` so a transient miss retries.
@@ -735,6 +766,7 @@ final class DecisionModel {
             sheet: shownSheet,
             shownText: shownText,
             shownPicture: shownPicture,
+            shownPictureFromContext: shownPictureFromContext,
             pairing: answers.pairingScreen(card),
             shownCode: card.shownCode,
             ran: card.ran,
@@ -761,6 +793,7 @@ final class DecisionModel {
         // that left, and a card that opens has none up.
         shownSheet = nil
         shownPicture = nil
+        shownPictureFromContext = false
         askTexts = askTexts.filter { $0.value.valid }
         if !same {
             card?.leave()
@@ -809,6 +842,7 @@ final class DecisionModel {
         shownSheet = nil
         shownText = nil
         shownPicture = nil
+        shownPictureFromContext = false
         // A read finishing off-screen is discarded: the page that wanted it
         // asks again where it opens again.
         detailReads = [:]
@@ -857,16 +891,18 @@ final class DecisionModel {
 
     /// Opens a picture of the ask's context or options full screen without
     /// changing what is chosen or ticked.
-    func openPicture(_ hash: String) {
+    func openPicture(_ hash: String, fromContext: Bool = false) {
         guard isLowerSHA256Hash(hash), let ask = card?.read else { return }
-        let refs = ask.files + ask.options.compactMap(\.file)
+        let refs = fromContext ? ask.files : ask.options.compactMap(\.file)
         guard refs.contains(where: { $0.hash == hash && isImage($0) }) else { return }
         shownPicture = hash
+        shownPictureFromContext = fromContext
     }
 
     /// Shuts the full-screen picture of an ask file.
     func closePicture() {
         shownPicture = nil
+        shownPictureFromContext = false
     }
 
     /// Fetches a non-image or cut-text file of the open ask, checks its digest,
@@ -1335,6 +1371,7 @@ struct DecisionStateInput {
     var sheet: DecisionSheet? = nil
     var shownText: Int? = nil
     var shownPicture: String? = nil
+    var shownPictureFromContext: Bool = false
     var pairing: PairingScreen? = nil
     var shownCode: ShownCode? = nil
     var ran: String? = nil
@@ -1397,10 +1434,9 @@ func buildDecisionState(_ input: DecisionStateInput) -> DecisionState {
             file: option.file.map(input.askFile)
         )
     }
+    let pictureFiles = input.shownPictureFromContext ? contextFiles : choices.compactMap(\.file)
     let fullPicture: ShownImage? = input.sheet == nil ? input.shownPicture.flatMap { hash in
-        (contextFiles + choices.compactMap(\.file))
-            .compactMap(\.picture)
-            .first { $0.hash == hash }
+        pictureFiles.compactMap(\.picture).first { $0.hash == hash }
     } : nil
     let taken: TakenDefault?
     if takenByDefault {
@@ -1433,6 +1469,7 @@ func buildDecisionState(_ input: DecisionStateInput) -> DecisionState {
         knownBeads: Set(input.details.map(\.id)),
         sheet: input.sheet,
         fullPicture: fullPicture,
+        pictureFromContext: input.shownPictureFromContext,
         options: choices,
         optionsLayout: askOptionsLayout(choices),
         recommendedLine: recommendsUnlisted ? recommendedLine(why: ask.why) : nil,
@@ -1484,8 +1521,8 @@ func resolvedTicks(of ask: BeadAsk, ticked: Set<Int64>?, changing: Bool = false)
     return base.filter { $0 >= 1 && $0 <= limit }
 }
 
-/// `ref` as an ask card draws it: picture, plain text (falling back to a file
-/// row when unreadable or invalid UTF-8), or a file row. A hash that is
+/// `ref` as an ask card draws it: picture, film, plain text (falling back to a
+/// file row when unreadable or invalid UTF-8), or a file row. A hash that is
 /// not 64 lowercase hex characters is always a non-openable file row.
 @MainActor
 func makeAskFile(
@@ -1499,7 +1536,8 @@ func makeAskFile(
     guard openable else {
         return AskFile(ref: ref, kind: .link, shown: shown, openable: false)
     }
-    switch askFileKind(ref) {
+    let kind = askFileKind(ref)
+    switch kind {
     case .picture:
         return AskFile(ref: ref, kind: .picture, picture: pictures.shownImage(ref), shown: shown, openable: true)
     case .text:
@@ -1510,8 +1548,8 @@ func makeAskFile(
             return AskFile(ref: ref, kind: .link, shown: shown, openable: true)
         }
         return AskFile(ref: ref, kind: .text, shown: shown, openable: true)
-    case .link:
-        return AskFile(ref: ref, kind: .link, shown: shown, openable: true)
+    case .film, .link:
+        return AskFile(ref: ref, kind: kind, shown: shown, openable: true)
     }
 }
 

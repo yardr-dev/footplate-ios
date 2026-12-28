@@ -367,8 +367,9 @@ struct DemoYard: Sendable {
     }
 
     /// The film a UI test brings (`DEMO_FILM`, footplate-ios-8wtq), on the
-    /// yardmaster's letter just above today's and on the first note of the
-    /// bead whose ask waits.
+    /// yardmaster's letter just above today's, on the first note of the bead
+    /// whose ask waits, and on an ask of its own among three pictures and a
+    /// text (footplate-ios-taak).
     private mutating func addFilm(_ film: Data, history: Int) {
         let ref = BlobRef(hash: sha256Hex(film), kind: "video/mp4", bytes: Int64(film.count), name: "departures.mp4")
         blobs[ref.hash] = film
@@ -376,6 +377,26 @@ struct DemoYard: Sendable {
         // A letter's place in `letters` is its seq less one.
         letters[history - 1].files.append(ref)
         beads["yd-4k2m"]?.notes[0].files.append(ref)
+
+        func kept(_ bytes: Data, _ kind: String, _ name: String) -> BlobRef {
+            let ref = BlobRef(hash: sha256Hex(bytes), kind: kind, bytes: Int64(bytes.count), name: name)
+            blobs[ref.hash] = bytes
+            refs[ref.hash] = ref
+            return ref
+        }
+        let pictures = (1...3).map { kept(demoScreenshot($0), "image/png", "scene-\($0).png") }
+        let script = kept(Data("The night train leaves platform two.".utf8), "text/plain; charset=utf-8", "script.txt")
+        let ask = BeadAsk(
+            ask: 31, to: Self.user, asker: Self.coordinator, since: stamped(clock().addingTimeInterval(-600)),
+            question: "Show this film at the gate?", context: ["It runs twelve seconds."],
+            options: [AskOption(label: "Show it"), AskOption(label: "Change it")],
+            state: "open", files: [script, pictures[0], ref, pictures[1], pictures[2]]
+        )
+        beads["yd-film"] = Bead(id: "yd-film", title: "A film for the gate", stage: "decide", asks: [ask])
+        open.append(OpenAsk(
+            bead: "yd-film", beadTitle: "A film for the gate", ask: ask.ask, question: ask.question,
+            asker: ask.asker, since: ask.since, options: ask.options, files: ask.files
+        ))
     }
 
     /// The thread with the yardmaster full of asks (`DEMO_ASKS=many`), for

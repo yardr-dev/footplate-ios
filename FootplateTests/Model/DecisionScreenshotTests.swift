@@ -1125,8 +1125,9 @@ final class DecisionScreenshotTests: XCTestCase {
     }
 
     // An ask's files in the dark and the light looks (footplate-ios-87qs):
-    // three cards — picture tiles (with You decide full width beneath), two
-    // texts, and a context picture above plain options. Hand-run for the bead
+    // picture tiles (with You decide full width beneath), two texts, a picture
+    // over the question of a card with plain options, and there a film, six
+    // pictures, and both (footplate-ios-taak). Hand-run for the bead
     // note; the gate runs it too, and asserts each card's state and renders
     // non-empty PNGs into `TEST_RUNNER_DECISION_SHOTS_DIR`.
     private func renderAskFileScreens() async throws {
@@ -1242,6 +1243,35 @@ final class DecisionScreenshotTests: XCTestCase {
                 ),
             ]),
         ]
+        let film = BlobRef(hash: String(repeating: "f", count: 64), kind: "video/mp4", bytes: 5_557_452, name: "night-service.mp4")
+        let script = BlobRef(
+            hash: draftOneHash, kind: "text/plain; charset=utf-8", bytes: Int64(draftOne.count), name: "script.txt"
+        )
+        // The seventh is a phone's, taller than a row may be.
+        let scenes = (1...7).map { number in
+            let png = labelledPNG("Scene \(number)", size: number == 7 ? CGSize(width: 450, height: 900) : CGSize(width: 720, height: 405))
+            let ref = BlobRef(hash: sha256Hex(png), kind: "image/png", bytes: Int64(png.count), name: "scene-\(number).png")
+            home.blobs[ref.hash] = png
+            return ref
+        }
+        func filmed(_ id: String, _ files: [BlobRef], question: String = "Does this film go on the front page?") {
+            home.beads[id] = Bead(id: id, title: "A film of the night service", stage: "decide", asks: [
+                BeadAsk(
+                    ask: 75, asker: "yardmaster", since: "2026-10-08T10:30:00Z", question: question,
+                    context: ["Round two, with the changes you asked for."],
+                    options: [
+                        AskOption(label: "Hold it", consequence: "it goes out as it is"),
+                        AskOption(label: "Change it", consequence: "say what in a line"),
+                    ],
+                    state: "open", files: files
+                ),
+            ])
+        }
+        filmed("yd-film", [script, film])
+        filmed("yd-scenes", Array(scenes.prefix(6)))
+        let both = [script, scenes[0], scenes[6], film]
+        filmed("yd-both", both)
+        filmed("yd-both-long", both, question: String(repeating: "Does this film go on the front page? ", count: 6))
         home.up(Loaded(
             me: Me(user: "jo", saidBy: "phone", yard: "south"), head: 151, settings: Settings(), user: User(name: "jo"),
             crew: [], users: [User(name: "jo")], inbox: Inbox(), notifications: Notifications(), asks: OpenQueue()
@@ -1305,8 +1335,54 @@ final class DecisionScreenshotTests: XCTestCase {
             XCTAssertEqual(decision.state.optionsLayout, .rows)
             decision.choose(1)
             try await shot(DecisionScreen(model: decision, yard: "", bead: "yd-ctxpic", ask: 73), "context", height: 960)
+
+            var tops: [CGFloat] = []
+            for (id, name) in [("yd-film", "film"), ("yd-scenes", "pictures"), ("yd-both", "both"), ("yd-both-long", "both-long")] {
+                try await openAndWait(bead: id, ask: 75) {
+                    $0.contextFiles.allSatisfy { $0.kind != .picture || $0.picture?.bytes != nil }
+                }
+                let screen = DecisionScreen(model: decision, yard: "", bead: id, ask: 75).environment(Films())
+                try await renderScreenshot(
+                    screen, scene: scene, size: CGSize(width: 402, height: 874), style: style,
+                    to: dir.appendingPathComponent("files-\(name)-\(look).png")
+                ) { view in
+                    guard id != "yd-film" else { return }
+                    let deadline = ContinuousClock.now + .seconds(10)
+                    var scrollRow: UIScrollView?
+                    repeat {
+                        view.setNeedsLayout()
+                        view.layoutIfNeeded()
+                        scrollRow = self.sidewaysRow(in: view)
+                        if let scrollRow, scrollRow.contentSize.width > scrollRow.bounds.width + 1 { break }
+                        try await Task.sleep(for: .milliseconds(10))
+                    } while ContinuousClock.now <= deadline
+                    let row = try XCTUnwrap(scrollRow, "\(id) has a row of pictures that scrolls sideways")
+                    XCTAssertGreaterThan(row.contentSize.width, row.bounds.width + 1, "\(id)'s picture row is laid out")
+                    // Six wide ones as high as they are, and a tall one
+                    // no higher than a picture alone.
+                    let (count, height): (CGFloat, CGFloat) = id == "yd-scenes" ? (6, 135) : (2, 240)
+                    XCTAssertEqual(row.contentSize.width, count * 240 + (count - 1) * 8, accuracy: 1)
+                    XCTAssertEqual(row.bounds.height, height, accuracy: 1)
+                    tops.append(row.convert(row.bounds, to: view).minY)
+                }
+            }
+            // The film's box, 362 wide and 16 to 9, stands over the pictures;
+            // and a question three times as long moves them nowhere, so it is
+            // under them.
+            XCTAssertEqual(tops.count, 3)
+            XCTAssertGreaterThan(tops[1] - tops[0], 362 * 9 / 16)
+            XCTAssertEqual(tops[2], tops[1], accuracy: 1)
         }
         decision.leave()
+    }
+
+    /// The first scroll view under `view` that is wider inside than out.
+    private func sidewaysRow(in view: UIView) -> UIScrollView? {
+        if let scroll = view as? UIScrollView, scroll.contentSize.width > scroll.bounds.width + 1 { return scroll }
+        for child in view.subviews {
+            if let found = sidewaysRow(in: child) { return found }
+        }
+        return nil
     }
 
     // The pairing card before its approval, with the door its approval

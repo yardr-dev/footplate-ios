@@ -165,6 +165,10 @@ Under `Footplate/`:
   no letter of the person's own from before it was read. A yard that answers
   `React` as no such method is remembered while the app runs, and its letters
   show no thumbs.
+  An ask's films and then its pictures stand over its question
+  (`DecisionState.filesOverQuestion`), its texts and other files under the
+  context (`filesUnderContext`), whatever its bead; `pictures(openedAt:)` is what
+  the viewer swipes through.
   A card's `follows` are commands that run with it: `DecisionModel` draws
   each, numbered, below the card's command or under the option whose pick
   runs it, and an approval or a pick says how many it drew as `shown`, which
@@ -206,7 +210,7 @@ Under `Footplate/`:
   `stageFile`, which fetches a file, checks it and writes it as `<hash>/<name>`
   under `tmp/saves`, which the app empties at launch: for the Files dialog to
   move, as `ConversationModel.saveFile` has it, or for `Films`, one for every
-  Play of an MP4 on a letter or a note, handed down by the environment: it ends
+  Play of an MP4 on a letter, a note or a card, handed down by the environment: it ends
   a recording before the player opens and takes the file away after) and `Links` (the web
   addresses in a card's words, and the asks a letter names, of which
   `ConversationModel` puts each under the first letter that names it) stand beside them, and so does `Markdown`,
@@ -308,7 +312,8 @@ Under `Footplate/`:
   with its words said to a screen reader alone. The shared controls
   (`NoteFiles` among them: a note's
   pictures, films and files under its words; `FileRow`, a letter's file or a
-  note's film with its Save and Play, whose player `presentFilm` in
+  note's film with its Save and Play, or a card's film with its Play as a box
+  over the row (`boxed`), whose player `presentFilm` in
   `FilmPlayer.swift` presents by UIKit over whatever stands, for the system's own
   Close; a letter's foot is `ConversationScreen`'s, `LetterFoot` (what `letterRow`
   says: `CopyIcon` and, under another's letter, two thumbs, then the time and the
@@ -396,7 +401,7 @@ Under `Footplate/`:
   thirty its letters name and a hundred decided ones they do not, and
   `DEMO_PICTURES=large` puts a phone screenshot that `DemoPicture` draws on
   each of six letters near its foot, both for `ConversationPerfTests`, and
-  `DEMO_FILM`, an MP4 in base64, stands on a letter and a note for
+  `DEMO_FILM`, an MP4 in base64, stands on a letter, a note and an ask for
   `FilmScreenTests`),
   `DemoTransport` the `HTTPTransport` that
   serves it in memory (no `URLSession`, no request leaves the phone),

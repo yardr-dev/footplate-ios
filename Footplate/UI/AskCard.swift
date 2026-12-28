@@ -170,26 +170,54 @@ struct AskField: View {
     }
 }
 
-/// Context files above the options: pictures drawn, texts shown as plain
-/// letters, anything else a file row that opens/saves it.
+/// The ask's own files over its question (films, then pictures) or under its
+/// context (texts as plain letters, anything else a file row that opens/saves
+/// it). A picture alone has the card's width; two or more stand in one row that
+/// scrolls sideways, so that they push the answer down by one picture at most.
 struct AskContextFilesView: View {
     var files: [AskFile]
+    /// The yard that holds the files.
+    var yard: String
     var saving: Bool
     var openPicture: (String) -> Void
     var saveFile: (String) -> Void
 
     var body: some View {
+        let pictures = files.filter { $0.kind == .picture }
         VStack(alignment: .leading, spacing: 8) {
-            ForEach(Array(files.enumerated()), id: \.offset) { _, file in
-                AskFileView(
-                    file: file,
-                    saving: saving,
-                    openPicture: openPicture,
-                    saveFile: saveFile
-                )
+            ForEach(Array(files.filter { $0.kind != .picture }.enumerated()), id: \.offset) { _, file in
+                view(file)
+            }
+            if pictures.count > 1 {
+                ScrollView(.horizontal) {
+                    HStack(spacing: 8) {
+                        ForEach(Array(pictures.enumerated()), id: \.offset) { _, file in
+                            view(file, rowWidth: 240)
+                        }
+                    }
+                    // As high as its highest, which the others fill.
+                    .fixedSize(horizontal: false, vertical: true)
+                }
+                .scrollIndicators(.hidden)
+                // The next picture runs on to the screen's edge, past the
+                // card's own margin.
+                .scrollClipDisabled()
+            } else if let picture = pictures.first {
+                view(picture)
             }
         }
         .padding(.top, 4)
+    }
+
+    private func view(_ file: AskFile, rowWidth: CGFloat? = nil) -> some View {
+        AskFileView(
+            file: file,
+            yard: yard,
+            saving: saving,
+            rowWidth: rowWidth,
+            openPicture: openPicture,
+            saveFile: saveFile
+        )
     }
 }
 
@@ -199,6 +227,8 @@ struct AskContextFilesView: View {
 /// what stands, with nothing to press.
 struct AskOptionsView: View {
     var state: DecisionState
+    /// The yard the card is of.
+    var yard: String
     var enabled: Bool
     var saving: Bool
     var choose: (Int64) -> Void
@@ -328,6 +358,7 @@ struct AskOptionsView: View {
                 header
                 AskFileView(
                     file: file,
+                    yard: yard,
                     saving: saving,
                     openPicture: openPicture,
                     saveFile: saveFile
@@ -410,6 +441,7 @@ struct AskOptionsView: View {
             if let file = option.file {
                 AskFileView(
                     file: file,
+                    yard: yard,
                     saving: saving,
                     inTile: true,
                     openPicture: openPicture,
@@ -460,13 +492,18 @@ struct AskOptionsView: View {
 }
 
 /// One file attached to an ask's context or to an option: a picture
-/// thumbnail (tapping opens it full screen), plain UTF-8 text (with "open
-/// the whole" where cut at 64 KiB), or a file row with Save (and no action
-/// for a bad hash).
+/// thumbnail (tapping opens it full screen), a film in its box (`FileRow`),
+/// plain UTF-8 text (with "open the whole" where cut at 64 KiB), or a file row
+/// with Save (and no action for a bad hash).
 struct AskFileView: View {
     var file: AskFile
+    /// The yard that holds the file.
+    var yard: String
     var saving: Bool
     var inTile: Bool = false
+    /// The width of a picture that stands in a row with others; nil for one
+    /// that has the width it is given.
+    var rowWidth: CGFloat? = nil
     var openPicture: (String) -> Void
     var saveFile: (String) -> Void
 
@@ -480,15 +517,27 @@ struct AskFileView: View {
                     openPicture(image.hash)
                 } label: {
                     let radius: CGFloat = inTile ? 6 : 8
-                    Image(uiImage: decoded)
+                    let picture = Image(uiImage: decoded)
                         .resizable()
                         .scaledToFit()
-                        .clipShape(RoundedRectangle(cornerRadius: radius))
-                        .overlay {
-                            RoundedRectangle(cornerRadius: radius)
-                                .strokeBorder(ThemeColor.borderSubtle.color, lineWidth: 1)
-                        }
-                        .frame(maxWidth: .infinity, maxHeight: inTile ? 180 : 240, alignment: inTile ? .bottom : .leading)
+                    let edge = RoundedRectangle(cornerRadius: radius)
+                        .strokeBorder(ThemeColor.borderSubtle.color, lineWidth: 1)
+                    if let rowWidth {
+                        // As high as the picture is at the row's width, and no
+                        // higher than one alone, or as the row is: the ground
+                        // is what the picture, fitted whole, leaves.
+                        picture
+                            .frame(width: rowWidth, height: min(rowWidth * decoded.size.height / decoded.size.width, 240))
+                            .frame(maxHeight: .infinity)
+                            .background(ThemeColor.surfaceSunken.color)
+                            .clipShape(RoundedRectangle(cornerRadius: radius))
+                            .overlay { edge }
+                    } else {
+                        picture
+                            .clipShape(RoundedRectangle(cornerRadius: radius))
+                            .overlay { edge }
+                            .frame(maxWidth: .infinity, maxHeight: inTile ? 180 : 240, alignment: inTile ? .bottom : .leading)
+                    }
                 }
                 .buttonStyle(.plain)
                 .accessibilityLabel(name)
@@ -497,8 +546,8 @@ struct AskFileView: View {
             } else {
                 RoundedRectangle(cornerRadius: inTile ? 6 : 8)
                     .fill(ThemeColor.surfaceSunken.color)
-                    .frame(maxWidth: .infinity)
-                    .frame(height: inTile ? 120 : 160)
+                    .frame(maxWidth: rowWidth ?? .infinity)
+                    .frame(width: rowWidth, height: inTile ? 120 : 160)
                     .overlay {
                         if image.missed || image.bytes != nil {
                             Text(name)
@@ -507,6 +556,10 @@ struct AskFileView: View {
                                 .padding(.horizontal, 12)
                         }
                     }
+            }
+        case .film:
+            if let shown = file.shown {
+                FileRow(file: shown, yard: yard, saving: saving, boxed: true) { saveFile(file.ref.hash) }
             }
         case .text:
             VStack(alignment: .leading, spacing: 6) {
@@ -597,6 +650,8 @@ struct AskFileView: View {
 /// closed bead the sentence that says the default stands.
 struct AskTakenView<ChangeControls: View>: View {
     var state: DecisionState
+    /// The yard the card is of.
+    var yard: String
     var taken: TakenDefault
     var canChoose: Bool
     var saving: Bool
@@ -628,6 +683,7 @@ struct AskTakenView<ChangeControls: View>: View {
             if taken.changing {
                 AskOptionsView(
                     state: state,
+                    yard: yard,
                     enabled: canChoose,
                     saving: saving,
                     choose: choose,

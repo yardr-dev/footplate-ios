@@ -113,9 +113,10 @@ final class DemoYardTests: XCTestCase {
         XCTAssertEqual(hashes.count, 6)
     }
 
-    /// `DEMO_FILM` puts the film it holds on the letter just above today's and
-    /// on a note, served by its hash; what is no base64 changes nothing.
-    func testTheFilmATestBringsStandsOnALetterAndANote() throws {
+    /// `DEMO_FILM` puts the film it holds on the letter just above today's, on
+    /// a note and on an ask that waits, served by its hash; what is no base64
+    /// changes nothing.
+    func testTheFilmATestBringsStandsOnALetterANoteAndAnAsk() throws {
         let now = fixed
         let bytes = Data("a film".utf8)
         let yard = DemoYard(now: { now }, demoFilm: bytes.base64EncodedString())
@@ -124,8 +125,15 @@ final class DemoYardTests: XCTestCase {
         XCTAssertEqual(ref.kind, "video/mp4")
         XCTAssertEqual(yard.bead("yd-4k2m")?.notes.first?.files, [ref])
         XCTAssertEqual(yard.blob(hash: ref.hash), bytes)
+        let files = try XCTUnwrap(yard.bead("yd-film")?.asks.first?.files)
+        XCTAssertEqual(files.count, 5)
+        XCTAssertTrue(files.contains(ref))
+        XCTAssertTrue(files.allSatisfy { yard.blob(hash: $0.hash) != nil })
+        XCTAssertEqual(yard.asks.open.last?.bead, "yd-film")
         for none in ["", "no film!"] {
-            XCTAssertEqual(DemoYard(now: { now }, demoFilm: none).bead("yd-4k2m")?.notes.first?.files, [])
+            let plain = DemoYard(now: { now }, demoFilm: none)
+            XCTAssertEqual(plain.bead("yd-4k2m")?.notes.first?.files, [])
+            XCTAssertNil(plain.bead("yd-film"))
         }
     }
 

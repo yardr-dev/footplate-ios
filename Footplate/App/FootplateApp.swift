@@ -76,7 +76,7 @@ final class AppServices {
     let pageLinks: PageLinks
     /// The session's Screen open over the tabs, where one is.
     let screens = ScreenModel()
-    /// What plays the films of letters and notes.
+    /// What plays the films of letters, notes and cards.
     let films: Films
     let notifier: Notifier
     /// The relay's registrations and the stores the wakes share

@@ -1,7 +1,7 @@
 import AVFoundation
 import Foundation
 
-// The films of letters and notes (footplate-ios-8wtq, the twin of
+// The films of letters, notes and cards (footplate-ios-8wtq, the twin of
 // footplate-android-a2ps): an MP4 plays inside the app, full screen, in one
 // tap on its row's Play. The file comes whole from the yard, is checked
 // against its hash and is written for the player alone, and goes when the

@@ -403,7 +403,7 @@ struct DecisionScreen: View {
             get: { model.state.sheet == nil ? model.state.fullPicture : nil },
             set: { if $0 == nil { model.closePicture() } }
         )) { image in
-            PictureViewer(pictures: [ViewedPicture(id: image.hash, image: image)], shown: image.hash) { model.closePicture() }
+            PictureViewer(pictures: model.state.pictures(openedAt: image), shown: image.hash) { model.closePicture() }
         }
         // A non-image or cut-text file of the ask, staged and handed to the
         // system's Files dialog; its staging folder goes when the dialog ends.
@@ -439,7 +439,8 @@ struct DecisionScreen: View {
         // by; at its end, the Copy of the whole card. The line and the question
         // stand with no card spacing between them, as the icon's 48 points
         // leave room enough under the line; the line keeps 8 of its own above
-        // and below for when it wraps and is the taller of the two.
+        // and below for when it wraps and is the taller of the two. The ask's
+        // films and pictures stand between them.
         VStack(alignment: .leading, spacing: 0) {
             if !state.askLine.isEmpty {
                 HStack(spacing: 8) {
@@ -455,6 +456,10 @@ struct DecisionScreen: View {
                         .padding(.trailing, -CopyIcon.glyphInset)
                 }
             }
+            if !state.filesOverQuestion.isEmpty {
+                contextFiles(state, state.filesOverQuestion)
+                    .padding(.bottom, 12)
+            }
             linkedText(state.question)
                 .themeType(.title)
                 .foregroundStyle(ThemeColor.textPrimary.color)
@@ -464,13 +469,8 @@ struct DecisionScreen: View {
         if !state.context.isEmpty {
             contextLines(state)
         }
-        if !state.contextFiles.isEmpty {
-            AskContextFilesView(
-                files: state.contextFiles,
-                saving: isSaving(state),
-                openPicture: { model.openPicture($0) },
-                saveFile: { save($0) }
-            )
+        if !state.filesUnderContext.isEmpty {
+            contextFiles(state, state.filesUnderContext)
         }
         // A code card's value, which `Done` below then answers as any option.
         if let shownCode = state.shownCode {
@@ -488,6 +488,7 @@ struct DecisionScreen: View {
         if !state.approvable, taken == nil {
             AskOptionsView(
                 state: state,
+                yard: yard,
                 enabled: picking && canChoose,
                 saving: isSaving(state),
                 choose: { model.choose($0) },
@@ -586,6 +587,7 @@ struct DecisionScreen: View {
     private func takenBlock(_ state: DecisionState, taken: TakenDefault, canChoose: Bool) -> some View {
         AskTakenView(
             state: state,
+            yard: yard,
             taken: taken,
             canChoose: canChoose,
             saving: isSaving(state),
@@ -642,6 +644,17 @@ struct DecisionScreen: View {
     private func contextLines(_ state: DecisionState) -> some View {
         AskContextView(lines: state.context, beads: state.knownBeads)
             .environment(\.openURL, detailLinks)
+    }
+
+    /// The ask's own `files`, of those over the question or under the context.
+    private func contextFiles(_ state: DecisionState, _ files: [AskFile]) -> some View {
+        AskContextFilesView(
+            files: files,
+            yard: yard,
+            saving: isSaving(state),
+            openPicture: { model.openPicture($0, fromContext: true) },
+            saveFile: { save($0) }
+        )
     }
 
     /// Links in the question and the context: a chip opens About at its bead,

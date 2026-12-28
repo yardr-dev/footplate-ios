@@ -3042,6 +3042,12 @@ final class DecisionModelTests: XCTestCase {
         XCTAssertEqual(askFileKind(BlobRef(hash: lowerHash, kind: "text/plain; charset=utf-8")), .text)
         XCTAssertEqual(askFileKind(BlobRef(hash: lowerHash, kind: "application/pdf")), .link)
         XCTAssertEqual(askFileKind(BlobRef(hash: lowerHash, kind: "text/html; charset=utf-8")), .link)
+        // An MP4 is a film, by its type and never its name, and no other video.
+        XCTAssertEqual(askFileKind(BlobRef(hash: lowerHash, kind: "video/mp4")), .film)
+        XCTAssertEqual(askFileKind(BlobRef(hash: lowerHash, kind: "video/quicktime", name: "scene.mp4")), .link)
+        XCTAssertEqual(askFileKind(BlobRef(hash: lowerHash, kind: "audio/mp4")), .link)
+        XCTAssertEqual(askFileKind(BlobRef(hash: upperHash, kind: "video/mp4")), .link)
+        XCTAssertEqual(askFileKind(BlobRef(hash: "..", kind: "video/mp4")), .link)
         XCTAssertEqual(askFileKind(BlobRef(hash: lowerHash, kind: "text/plain; charset=latin1")), .link)
         XCTAssertEqual(askFileKind(BlobRef(hash: upperHash, kind: "image/png")), .link, "uppercase hex is no ask blob hash")
         XCTAssertEqual(askFileKind(BlobRef(hash: "abc", kind: "text/plain; charset=utf-8")), .link)
@@ -3075,6 +3081,11 @@ final class DecisionModelTests: XCTestCase {
         let picItem = AskFile(ref: BlobRef(hash: lowerHash, kind: "image/png"), kind: .picture, openable: true)
         let txtItem = AskFile(ref: BlobRef(hash: lowerHash, kind: "text/plain; charset=utf-8"), kind: .text, openable: true)
         let pdfItem = AskFile(ref: BlobRef(hash: lowerHash, kind: "application/pdf"), kind: .link, openable: true)
+        let filmItem = AskFile(ref: BlobRef(hash: lowerHash, kind: "video/mp4"), kind: .film, openable: true)
+        XCTAssertEqual(askOptionsLayout([
+            Choice(number: 1, label: "A", consequence: "", file: picItem),
+            Choice(number: 2, label: "B", consequence: "", file: filmItem),
+        ]), .rows, "a film is laid out as a link is")
         XCTAssertEqual(askOptionsLayout([
             Choice(number: 1, label: "A", consequence: "", file: picItem),
             Choice(number: 2, label: "B", consequence: "", file: picItem),
@@ -3205,6 +3216,49 @@ final class DecisionModelTests: XCTestCase {
         let wholeURL = try XCTUnwrap(wholeResult)
         XCTAssertEqual(try Data(contentsOf: wholeURL), bigText)
         card.discardSavedAskFile(hash: bigHash)
+        card.leave()
+    }
+
+    // The films and then the pictures of an ask stand over its question, each
+    // in the ask's order, and its texts and other files under the context, as
+    // `DecisionScreen` draws the two lists (`renderAskFileScreens` measures the
+    // drawn card). The viewer opened at a picture of the question swipes through
+    // all of them, a file that stands twice once; an option's opens alone.
+    // Nothing of a film is fetched.
+    func testAFilmAndPicturesStandOverTheQuestionAndTheRestUnderTheContext() async throws {
+        func hash(_ letter: Character) -> String { String(repeating: letter, count: 64) }
+        let own: [(hash: String, type: String)] = [
+            (hash("1"), "text/plain; charset=utf-8"), (hash("a"), "image/png"), (hash("f"), "video/mp4"),
+            (hash("2"), "application/pdf"), (hash("b"), "image/jpeg"), (hash("e"), "video/mp4"),
+            (hash("a"), "image/png"), (hash("C"), "image/png"),
+        ]
+        let files = own.map { #"{"hash": "\#($0.hash)", "type": "\#($0.type)", "bytes": 9, "name": "x"}"# }.joined(separator: ",")
+        fake.nextFor(yard: "laptop", path: "/user/call/Bead", .json(200, #"""
+        {"result": {"id": "yd-film", "title": "A film", "stage": "decide", "asks": [
+          {"ask": 63, "to": "jo", "question": "Show it?", "context": ["Twelve seconds."], "files": [\#(files)],
+           "options": [{"label": "One", "file": {"hash": "\#(hash("a"))", "type": "image/png", "bytes": 9, "name": "a"}}]}]}}
+        """#))
+        let card = DecisionModel(
+            mailroom: mailroom, records: records, nav: nav, conversation: conversation, unlock: unlock,
+            notePictures: NotePictures(pictures: Pictures(directory: picturesDir))
+        )
+        let state = await opened("yd-film", 63, as: card).state
+        XCTAssertEqual(state.filesOverQuestion.map(\.ref.hash), ["f", "e", "a", "b", "a"].map(hash))
+        XCTAssertEqual(state.filesOverQuestion.map(\.kind), [.film, .film, .picture, .picture, .picture])
+        // An image whose hash names no blob is a file row like any other.
+        XCTAssertEqual(state.filesUnderContext.map(\.ref.hash), ["1", "2", "C"].map(hash))
+
+        card.openPicture(hash("b"), fromContext: true)
+        let opened = try XCTUnwrap(card.state.fullPicture)
+        XCTAssertEqual(card.state.pictures(openedAt: opened).map(\.id), ["a", "b"].map(hash))
+        // The option reuses a context picture's content hash, but its tap
+        // still opens just that option's picture.
+        card.openPicture(hash("a"))
+        let options = try XCTUnwrap(card.state.fullPicture)
+        XCTAssertEqual(card.state.pictures(openedAt: options).map(\.id), [hash("a")])
+        card.openPicture(hash("f"))
+        XCTAssertEqual(card.state.fullPicture?.hash, hash("a"), "a film is no picture to open")
+        XCTAssertFalse(fake.allRequests.contains { $0.path.hasSuffix(hash("f")) || $0.path.hasSuffix(hash("e")) })
         card.leave()
     }
 

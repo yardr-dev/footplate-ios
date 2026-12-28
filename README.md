@@ -235,7 +235,12 @@ bead's description whole, then one row for each bead the ask is about, whose tap
 opens that bead's description and notes; and Activity · 3, the bead's notes,
 the newest first, each with the time it was written. A button is left out where
 its sheet would be empty, and a bead named in the context opens About at that
-bead. The question and the context can be selected by the system's own hold,
+bead. An ask's own films and pictures stand over its question, the films first:
+a film as a box the card's width with a large Play, its name, size and Save under
+it, which opens the player as a letter's Play does; one picture as wide as the
+card, two or more in one row that scrolls sideways, where a tap opens the one
+tapped and a swipe goes on to the others. Its texts and other files stand under
+the context. The question and the context can be selected by the system's own hold,
 and the icon at the right of the line over the question copies the whole card:
 the question, each context line as written, and each option with what it costs,
 or what the card proposes where it is approved and not picked. A code card's
