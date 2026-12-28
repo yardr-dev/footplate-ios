@@ -1,0 +1,38 @@
+#!/bin/sh
+# Whether .yardr/test has to run on the simulator: exit 0 where it does. Exit 1,
+# with the short merge base on stdout, where it may be left out, which takes all
+# of these: not a landing (YARDR_LANDING), a merge base with origin/main, and at
+# least one file changed since it, in a commit, in the worktree or untracked,
+# each of them one no Swift test can see. What cannot be told, a git that fails
+# among it, runs the simulator.
+#
+#   scripts/simulator-needed
+#
+# Only these paths may be left out: docs/, a *.md at the root, and the yard's own
+# .yardr/ but for .yardr/test and .yardr/ui-test, which say how the tests run. No
+# Swift test, and no file reference in Footplate.xcodeproj, reads any of them.
+# Any other path runs the simulator, so that a new kind of file does too.
+[ -z "${YARDR_LANDING:-}" ] || exit 0
+cd "$(dirname "$0")/.." || exit 0
+base=$(git merge-base HEAD origin/main 2>/dev/null) || exit 0
+# Without --no-renames a file moved out of Footplate/ shows only where it went.
+changed=$(git diff --no-renames --name-only "$base" 2>/dev/null) || exit 0
+untracked=$(git ls-files --others --exclude-standard 2>/dev/null) || exit 0
+[ -n "$changed$untracked" ] || exit 0
+# One path a line: split on newlines alone, and expand no globs.
+set -f
+IFS='
+'
+for path in $changed $untracked; do
+  case $path in
+    .yardr/test|.yardr/ui-test) exit 0 ;;
+    docs/*|.yardr/*) ;;
+    # Any other path below a directory, so that *.md after this is the root's.
+    */*) exit 0 ;;
+    *.md) ;;
+    *) exit 0 ;;
+  esac
+done
+short=$(git rev-parse --short "$base" 2>/dev/null) || exit 0
+echo "$short"
+exit 1

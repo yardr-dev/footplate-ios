@@ -1,6 +1,10 @@
 #!/bin/sh
 # The iPhone simulator gate; UI/instrumentation and iPad runs are by hand. The
 # repository's script tests (scripts/test-*.py) run ahead of it, on every run.
+# Where only documents changed since the merge base with origin/main
+# (scripts/simulator-needed says which paths those are), a run with no suite
+# name ends after the script tests and passes, with no ticket, lock or
+# simulator. A named suite always runs, and so does a landing (YARDR_LANDING).
 # A suite name (sh .yardr/test PushRegisterTests) runs that FootplateTests suite
 # alone on the simulator, under the same lock: an xcodebuild typed by hand on
 # the simulator takes no lock and can kill a gate run's test host. A named run
@@ -67,6 +71,20 @@ for script in scripts/test-*.py; do
     exit "$rc"
   }
 done
+# Where only documents changed, a bare run has nothing to ask of the simulator,
+# so it ends here, ahead of the ticket and the lock, and holds nobody up. A named
+# suite always runs. So does a landing, whatever the script says: there this file
+# is the base's copy and the script is the tree's. Any other answer, a script
+# that fails among them, runs the simulator.
+if [ "$#" -eq 0 ] && [ -z "${YARDR_LANDING:-}" ]; then
+  needed=0
+  since=$(sh scripts/simulator-needed) || needed=$?
+  if [ "$needed" = 1 ] && [ -n "$since" ]; then
+    echo "test: simulator left out: only documents changed since $since; the landing runs it"
+    echo "test: .yardr/test: pass"
+    exit 0
+  fi
+fi
 # Take a machine compute ticket for xcodebuild so this depot shares the Mac
 # with other builds instead of running beside them. It is asked for before the
 # simulator lock is taken, never under it: the other order deadlocks with a

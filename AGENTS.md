@@ -26,9 +26,12 @@ for the theme test. The iPad layout is a readable single column; its
 simulator run is by hand. `.yardr/test` first runs the hermetic
 `scripts/test-*.py`, named-suite runs too: `scripts/fake-edge` parses
 `FootplateTests/FakeYard/Canned.swift`'s answer table line by line, and
-`scripts/test-fake-edge.py` fails a reshaping it cannot read. A builder who
-must kill a simulator process scopes the match to their own run's UDID or
-container, never a bare name match: the gate simulator is shared.
+`scripts/test-fake-edge.py` fails a reshaping it cannot read. A run with no
+suite name then leaves the simulator out where only documents changed since
+the merge base with `origin/main` (`scripts/simulator-needed` names the
+paths); a landing always runs it. A builder who must kill a simulator process
+scopes the match to their own run's UDID or container, never a bare name
+match: the gate simulator is shared.
 
 Under `Footplate/`:
 

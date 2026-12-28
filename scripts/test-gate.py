@@ -1,8 +1,8 @@
 #!/usr/bin/env python3
 """Exercise .yardr/test with fake xcodebuild, xcrun, flock and yardr: its failure
-diagnosis, the script tests it runs ahead of xcodebuild, the appearance it sets
-on the simulator, its compute ticket wrapping, its refusal of a bare
-<X>_SHOTS_DIR, and its quiet-timeout fuse."""
+diagnosis, the script tests it runs ahead of xcodebuild, when it leaves the
+simulator out, the appearance it sets on the simulator, its compute ticket
+wrapping, its refusal of a bare <X>_SHOTS_DIR, and its quiet-timeout fuse."""
 
 import os
 import shutil
@@ -210,6 +210,8 @@ class GateDiagnosisTests(unittest.TestCase):
         self.scripts.mkdir()
         for name in SCRIPT_TESTS:
             (self.scripts / name).write_text(STUB_SCRIPT_TEST)
+        # The real one: in a tree that is no repository it says to run.
+        shutil.copy2(SCRIPT.parent.parent / "scripts" / "simulator-needed", self.scripts)
         self.argv_log = self.root / "xcodebuild-argv"
         self.pid_log = self.root / "xcodebuild-pid"
         self.xcrun_log = self.root / "xcrun-calls"
@@ -219,16 +221,33 @@ class GateDiagnosisTests(unittest.TestCase):
         # The lock, the tickets and xcodebuild, in the order they came.
         self.order_log = self.root / "order"
 
-    def run_gate(self, *args, **extra_env):
+    def environment(self):
         # The caller's own screenshot directories, landing flag and quiet fuse
         # stay out: a bare shots dir is refused, and tests that set the others
-        # say so.
+        # say so. So does the caller's git: a yard session's points at the
+        # yard's hooks, and a hook's at its own repository.
         env = {
             key: value
             for key, value in os.environ.items()
             if not key.endswith("_SHOTS_DIR")
+            and not key.startswith("GIT_")
             and key not in ("YARDR_LANDING", "FOOTPLATE_GATE_QUIET")
         }
+        env.update(GIT_CONFIG_GLOBAL=os.devnull, GIT_CONFIG_NOSYSTEM="1")
+        return env
+
+    def git(self, *args):
+        return subprocess.run(
+            ["git", "-c", "user.name=t", "-c", "user.email=t@t", *args],
+            cwd=self.repo,
+            env=self.environment(),
+            check=True,
+            text=True,
+            capture_output=True,
+        ).stdout.strip()
+
+    def run_gate(self, *args, **extra_env):
+        env = self.environment()
         env.update(
             {
                 "PATH": str(self.bin) + os.pathsep + env["PATH"],
@@ -363,6 +382,40 @@ class GateDiagnosisTests(unittest.TestCase):
         self.assertIn("SCRIPT TEST FAILED", result.stderr)
         self.assertIn("scripts/test-*.py", result.stderr)
         self.assertFalse(self.argv_log.exists(), "xcodebuild should not run")
+
+    def test_a_document_alone_leaves_the_simulator_out_of_a_bare_run(self):
+        # A repository whose one change since origin/main is a document. A bare
+        # run passes with no ticket, lock, simulator or xcodebuild; a landing
+        # and a named suite run them as ever.
+        self.git("init", "-q")
+        self.git("add", "-A")
+        self.git("commit", "-qm", "base")
+        self.git("update-ref", "refs/remotes/origin/main", "HEAD")
+        base = self.git("rev-parse", "--short", "HEAD")
+        (self.repo / "docs").mkdir()
+        (self.repo / "docs" / "note.md").write_text("a note\n")
+        for args, env, runs in [
+            ((), {}, False),
+            ((), {"YARDR_LANDING": "1"}, True),
+            (("PushRegisterTests",), {}, True),
+        ]:
+            with self.subTest(args=args, env=env):
+                logs = (self.argv_log, self.yardr_log, self.order_log, self.sim_log)
+                for log in (*logs, self.script_log):
+                    log.unlink(missing_ok=True)
+
+                result = self.run_gate(*args, TEST_GATE_MODE="pass", **env)
+
+                self.assertEqual(result.returncode, 0, result.stderr)
+                self.assertEqual(self.script_tests_run(), SCRIPT_TESTS)
+                for log in logs:
+                    self.assertEqual(log.exists(), runs, log.name)
+                if not runs:
+                    self.assertIn(
+                        f"test: simulator left out: only documents changed since {base}; the landing runs it\n"
+                        "test: .yardr/test: pass\n",
+                        result.stdout,
+                    )
 
     def test_a_bare_shots_dir_stops_the_gate_before_anything_runs(self):
         # xcodebuild drops a variable that lacks the TEST_RUNNER_ prefix, so a

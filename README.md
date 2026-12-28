@@ -393,6 +393,10 @@ sh .yardr/test
 It first runs the script tests (below), then builds the app and runs
 `FootplateTests` on iPhone 17 Pro simulator
 `7EC91353-EDF5-4E93-B644-46A44BA6CFCB`. A missing simulator fails the gate.
+Where only documents changed since the merge base with `origin/main`
+(`docs/`, `.yardr/` but for its `test` and `ui-test`, and a `*.md` file at
+the root), a run with no suite name stops after the script tests and passes;
+a landing always runs the simulator.
 xcodebuild passes environment to the test process only with the
 `TEST_RUNNER_` prefix, so the screenshot suites take their output
 directory that way:
@@ -408,7 +412,9 @@ exercises the TestFlight snapshot and cleanup with a throwaway repository and
 a fake `xcodebuild`; it does not sign or upload a build.
 `scripts/test-gate.py` exercises the gate's failure diagnosis (a mute failure
 prints the result bundle's summary and path) and this script step, with fake
-`xcodebuild` and `xcrun`. `scripts/test-ui-test.py` does the same for
+`xcodebuild` and `xcrun`. `scripts/test-simulator-needed.py` covers which
+changes leave the simulator out, in a throwaway repository.
+`scripts/test-ui-test.py` does the same for
 `.yardr/ui-test` and the helper that names its attachments,
 `scripts/ui-test-report`. `scripts/test-fake-edge.py` is the stand-in edge's,
 below. For a focused run, run one alone: `python3 scripts/test-gate.py`.
