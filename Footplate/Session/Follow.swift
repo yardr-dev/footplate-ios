@@ -46,6 +46,10 @@ enum FollowStatus: Equatable, Sendable {
 struct YardState: Equatable, Sendable {
     var status: FollowStatus = .starting
     var loaded: Loaded? = nil
+    /// Every successful load by this follower, even if it read the same board.
+    /// A caller may need to forget a refusal after a read, not only after the
+    /// board's contents changed.
+    var loadGeneration: Int64 = 0
     var lastSeq: Int64 = 0
     var lastEvent: Event? = nil
     /// Oldest first, the newest `keptEvents` of them; emptied by a load.
@@ -322,6 +326,7 @@ final class Follower {
             update {
                 $0.status = .up
                 $0.loaded = loaded
+                $0.loadGeneration += 1
                 $0.lastSeq = loaded.head
                 $0.events = []
             }
@@ -655,6 +660,10 @@ extension Follower: Followed {
 
     func sessionScreen(session: String) async throws -> SessionScreen {
         try await client.sessionScreen(session: session)
+    }
+
+    func sessionAction(session: String) async throws -> SessionAction {
+        try await client.sessionAction(session: session)
     }
 
     func answer(bead: String, ask: Int64, option: Int64, words: String, weighed: Bool, shown: Int, picks: [Int64]) async throws {

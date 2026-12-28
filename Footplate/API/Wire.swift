@@ -1030,6 +1030,14 @@ struct SessionScreen: Equatable, Sendable {
     var screen: String = ""
 }
 
+/// What the agent of a session did last, as `SessionAction` answers: a line in
+/// the agent's own words, and when, by the yard's clock. Both are empty where
+/// the yard has nothing to say.
+struct SessionAction: Equatable, Sendable {
+    var text: String = ""
+    var at: String = ""
+}
+
 /// One depot's line, whole, as `Line` answers it: its flows with
 /// their stages, who serves each stage, the stage files and the
 /// prompts (after Android's `Line`, field for field).
@@ -1239,6 +1247,16 @@ extension SessionScreen: Decodable {
 
     init(from decoder: any Decoder) throws {
         screen = try decoder.container(keyedBy: CodingKeys.self).string(.screen)
+    }
+}
+
+extension SessionAction: Decodable {
+    enum CodingKeys: String, CodingKey { case text, at }
+
+    init(from decoder: any Decoder) throws {
+        let box = try decoder.container(keyedBy: CodingKeys.self)
+        text = box.string(.text)
+        at = box.string(.at)
     }
 }
 

@@ -112,6 +112,10 @@ protocol Followed: AnyObject {
     /// What a session shows now, read once.
     func sessionScreen(session: String) async throws -> SessionScreen
 
+    /// What the agent of a session did last, in its own words. The
+    /// operator's to read.
+    func sessionAction(session: String) async throws -> SessionAction
+
     /// Picks `option`, or every option in `picks` on an ask that takes several
     /// (`picks` sent only when two or more are picked, and `option` alone for
     /// one), with `words` beside it; `weighed` only after a passed gate on a

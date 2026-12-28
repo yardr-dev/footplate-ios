@@ -149,7 +149,16 @@ Under `Footplate/`:
   `Mailroom.work` holds which crew member works (and since when the app first
   saw it) or is blocked, none for a yard not up or after the app was in the
   back (`forgetWork`), and the conversation says it on a line under its last
-  letter, a view of its own that ticks by itself.
+  letter, a view of its own that ticks by itself. On the operator's device the
+  working line of a crew member of the yard ends with what their session did
+  last (`SessionAction`): `ConversationModel.followAct`, a task that lives as
+  long as the line is visible, asks at once and 10 seconds after each answer,
+  and stops when it is scrolled away or covered by a panel, sheet or the
+  session's Screen. It writes `crewAct`, which `thread` does not read. An act
+  done more than 30 seconds before the spell of work began is not said
+  (`actWords`; `Board.workingFrom`, the `at` of the event that began the spell,
+  which a yard read anew keeps), and a yard that says no is not asked again
+  until it is read anew.
   `ConversationScreen` draws letters and rows from `ConversationModel.thread`,
   and the composer, a view of its own, from `composing`. Neither `thread` nor
   the screen's `body` reads anything a keystroke writes, else each keystroke

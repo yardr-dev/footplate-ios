@@ -2344,6 +2344,30 @@ final class FakeFollowed: Followed {
         return SessionScreen(screen: try answer.get())
     }
 
+    /// The acts asked for, by session, and what each is answered with in
+    /// turn: the last goes on being the answer, and none is the yard's `{}`.
+    var actAsked: [String] = []
+    var actAnswers: [Result<SessionAction, ApiError>] = []
+    /// Holds the next act until `releaseAct`, which answers it.
+    var holdNextAct = false
+    private var pendingAct: CheckedContinuation<Void, Never>?
+
+    func sessionAction(session: String) async throws -> SessionAction {
+        actAsked.append(session)
+        let answer = actAnswers.first ?? .success(SessionAction())
+        if actAnswers.count > 1 { actAnswers.removeFirst() }
+        if holdNextAct {
+            holdNextAct = false
+            await withCheckedContinuation { pendingAct = $0 }
+        }
+        return try answer.get()
+    }
+
+    func releaseAct() {
+        pendingAct?.resume()
+        pendingAct = nil
+    }
+
     private var observers: [UUID: @MainActor (YardState) -> Void] = [:]
     var observerCount: Int { observers.count }
     var pages: [String: Page] = [:]
@@ -2498,7 +2522,10 @@ final class FakeFollowed: Followed {
     func retry() { retries += 1 }
 
     func up(_ loaded: Loaded) {
-        state = YardState(status: .up, loaded: loaded, lastSeq: loaded.head, lastEvent: nil, events: [])
+        state = YardState(
+            status: .up, loaded: loaded, loadGeneration: state.loadGeneration + 1,
+            lastSeq: loaded.head, lastEvent: nil, events: []
+        )
     }
 
     func event(_ event: Event) {

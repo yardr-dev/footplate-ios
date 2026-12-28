@@ -195,6 +195,10 @@ final class DemoTransport: HTTPTransport, @unchecked Sendable {
             let session = args.text("session")
             return withYard { $0.runs(session) }
                 ? result(["screen": DemoScreen.text]) : refused("error", noSession(session))
+        case "SessionAction":
+            let session = args.text("session")
+            return withYard { $0.runs(session) }
+                ? result(withYard { $0.action(of: session) }) : refused("not-found", noSession(session))
         case "Pages":
             return result(withYard { $0.pages })
         case "LinksOfPage":

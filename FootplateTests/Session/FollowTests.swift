@@ -458,7 +458,7 @@ final class FollowTests: XCTestCase {
             _ = fake.taken() // the rest of the new load
         }
         takenCount += 9
-        _ = try await home.waitFor("up after loading again") { $0.status == .up }
+        let firstLoad = try await home.waitFor("up after loading again") { $0.loadGeneration == 1 }
         try await waitForRequests(fake, takenCount + 1)
         XCTAssertEqual(fake.taken().path, "/user/events?after=151")
         takenCount += 1
@@ -491,6 +491,10 @@ final class FollowTests: XCTestCase {
                 "/user/events?after=151",
             ]
         )
+        let secondLoad = try await home.waitFor("same board loaded again") {
+            $0.loadGeneration == firstLoad.loadGeneration + 1
+        }
+        XCTAssertEqual(secondLoad.loaded, firstLoad.loaded, "a successful load can read the same board")
     }
 
     func testANetworkChangeClosesTheStreamsAndOpensThemAgain() async throws {

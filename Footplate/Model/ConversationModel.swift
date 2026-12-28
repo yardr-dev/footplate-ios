@@ -596,6 +596,57 @@ func questionLine(_ question: String) -> String {
 
 private let lineBreaks: Set<Unicode.Scalar> = ["\n", "\r", "\u{0B}", "\u{0C}", "\u{85}", "\u{2028}", "\u{2029}"]
 
+/// How long before a spell of work an act may have been done and still be of
+/// it: the yard sees a member's status some seconds after the member began.
+private let actBeforeSpell: TimeInterval = 30
+
+/// How long after an answer the line of work asks again what its member did
+/// last: the yard reads a file for each, as the desktop's footplate asks it.
+private let actAgain: Duration = .seconds(10)
+
+/// What the line of work says of what a crew member's session did last: none
+/// where the yard told no words, or where it was done more than
+/// `actBeforeSpell` before their spell of work began (`Board.workingFrom`), as
+/// one of an earlier spell. Both times are the yard's, never the phone's: where
+/// either is missing, or cannot be read, the words are said.
+func actWords(_ act: SessionAction, spellBegan: String?) -> String? {
+    if act.text.isEmpty { return nil }
+    if let done = parseInstant(act.at), let began = spellBegan.flatMap(parseInstant),
+       began.timeIntervalSince(done) > actBeforeSpell {
+        return nil
+    }
+    return act.text
+}
+
+/// Whether `error` ends the asking of a yard until it is read anew: the yard
+/// says no, as one from before `SessionAction` does, or the session or the
+/// device is let in no more. A `not-found` is a session that ended under a
+/// board not read again yet, so it is no answer, like a call that got none.
+func endsAskingActs(_ error: any Error) -> Bool {
+    switch error as? ApiError {
+    case .refused(let code, _)?: code != "not-found"
+    case .notSignedIn?, .notLetIn?, .noDevice?: true
+    default: false
+    }
+}
+
+/// What the line of work ends with, and the line it was asked for: the
+/// conversation, and the spell its seconds count.
+struct CrewAct: Equatable, Sendable {
+    var yard: String
+    var with: String
+    var since: Date
+    var words: String
+}
+
+/// A yard that said no to `SessionAction`: the follower asked, and the loads it
+/// had been read by then. It is not asked again while both stand: a yard read
+/// anew, or followed anew, may answer.
+private struct ActRefusal {
+    weak var followed: (any Followed)?
+    var load: Int
+}
+
 @MainActor
 @Observable
 final class ConversationModel {
@@ -643,6 +694,12 @@ final class ConversationModel {
     /// The bead card's Ask, waiting for the open of the conversation
     /// it names.
     private var pendingAsk: (key: ConversationKey, bead: String)? = nil
+    /// What the yard last answered the line of work its member did (`followAct`),
+    /// with the line it was asked for. Apart from `thread`, so that a new answer
+    /// draws the line and no letter (footplate-ios-v8xe).
+    private(set) var crewAct: CrewAct? = nil
+    /// The yards that said no to `SessionAction`, by name.
+    private var actRefusals: [String: ActRefusal] = [:]
 
     /// The phone's recognizer and microphone. Nothing of it is asked
     /// before the composer appears, and the engine only at a tap.
@@ -1137,6 +1194,57 @@ final class ConversationModel {
     /// is back, its card is the one drawn selected.
     func askOpened(bead: String, ask: Int64) {
         openedAsk = AskPreview.id(bead: bead, ask: ask)
+    }
+
+    /// The words the line of work of `with` in `yard`, counting from `since`,
+    /// ends with: none where what is held was asked for another line, or where
+    /// this device may no longer ask for `with`'s Screen, which the words are.
+    func act(yard: String, with: String, since: Date) -> String? {
+        guard let held = crewAct, held.yard == yard, held.with == with, held.since == since,
+              mailroom.boards[yard]?.opensScreen(of: with) == true else { return nil }
+        return held.words
+    }
+
+    /// Asks the yard what the member of that line did last: at once, and then
+    /// `actAgain` after each answer, so never two calls at a time, until its
+    /// task is cancelled, as the line goes. No event says when it changes, so
+    /// it is asked. A call goes only while the line stands on this screen, for
+    /// a member of this yard's crew on the operator's device, and not of a yard
+    /// that said no until it is read anew. None goes while nobody can see the
+    /// line: under the picture viewer or a bead's sheet, which the conversation
+    /// stays behind, or where `covered` knows of something over it.
+    func followAct(yard: String, with: String, since: Date, covered: @MainActor () -> Bool = { false }) async {
+        crewAct = nil
+        while !Task.isCancelled {
+            if shownPicture == nil, sheetBead == nil, !covered() {
+                await askAct(yard: yard, with: with, since: since)
+            }
+            do { try await wait(actAgain) } catch { return }
+        }
+    }
+
+    /// Whether that line of work still stands and may be asked: looked at before
+    /// each call, and again once it is answered.
+    private func asksAct(yard: String, with: String, since: Date) -> Bool {
+        active && openedYard == yard && openedWith == with
+            && mailroom.work[yard]?[with] == .working(since: since)
+            && mailroom.boards[yard]?.opensScreen(of: with) == true
+    }
+
+    private func askAct(yard: String, with: String, since: Date) async {
+        guard asksAct(yard: yard, with: with, since: since), let followed = mailroom.followed(yard) else { return }
+        let load = mailroom.loadGeneration(of: yard)
+        if let refusal = actRefusals[yard], refusal.followed === followed, refusal.load == load { return }
+        var answered: SessionAction? = nil
+        do {
+            answered = try await followed.sessionAction(session: with)
+        } catch {
+            if endsAskingActs(error) { actRefusals[yard] = ActRefusal(followed: followed, load: load) }
+        }
+        // An answer that comes once the line went or changed says nothing.
+        guard !Task.isCancelled, asksAct(yard: yard, with: with, since: since) else { return }
+        let words = answered.flatMap { actWords($0, spellBegan: mailroom.boards[yard]?.workingFrom[with]) }
+        crewAct = words.map { CrewAct(yard: yard, with: with, since: since, words: $0) }
     }
 
     /// The microphone's gate, read from the phone now: as the composer

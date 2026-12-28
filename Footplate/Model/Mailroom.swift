@@ -60,6 +60,7 @@ final class Mailroom {
     private let now: @Sendable () -> Date
     private var watched: [String: (followed: any Followed, observer: UUID)] = [:]
     private var lastLoaded: [String: Loaded] = [:]
+    private var lastFollowerLoad: [String: Int64] = [:]
     /// How many loads of each yard have applied, first board onward: the
     /// load identity the Decide place watches for a reload under it.
     private var loadGenerations: [String: Int] = [:]
@@ -83,6 +84,7 @@ final class Mailroom {
             boards.removeValue(forKey: name)
             work.removeValue(forKey: name)
             lastLoaded.removeValue(forKey: name)
+            lastFollowerLoad.removeValue(forKey: name)
             loadGenerations.removeValue(forKey: name)
             revisitTasks[name]?.cancel()
             revisitTasks.removeValue(forKey: name)
@@ -148,19 +150,24 @@ final class Mailroom {
 
     private func sync(_ name: String) {
         guard let followed = watched[name]?.followed, let loaded = followed.state.loaded else { return }
+        let followerLoad = followed.state.loadGeneration
         var rereads: Set<Reread> = []
         var changed = false
-        if lastLoaded[name] != loaded {
+        if lastLoaded[name] != loaded || lastFollowerLoad[name] != followerLoad {
             var fresh = Board.of(loaded)
-            // A load that read the open asks alone says nothing of the
-            // history: what the board held of it stays, as long as it is
-            // the same person's.
-            if loaded.asks.decided == nil, let held = boards[name], held.me == fresh.me {
-                fresh.decided = held.decided
-                fresh.dropStaleDecided()
+            // What a load does not say stays on the board, as long as it is
+            // the same person's: when each member's spell of work began, and,
+            // where it read the open asks alone, the history.
+            if let held = boards[name], held.me == fresh.me {
+                fresh.workingFrom = held.workingFrom
+                if loaded.asks.decided == nil {
+                    fresh.decided = held.decided
+                    fresh.dropStaleDecided()
+                }
             }
             boards[name] = fresh
             lastLoaded[name] = loaded
+            lastFollowerLoad[name] = followerLoad
             loadGenerations[name, default: 0] += 1
             changed = true
         }

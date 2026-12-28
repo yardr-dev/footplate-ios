@@ -596,6 +596,12 @@ final class YardClient: Sendable {
         try await answer(method: "SessionScreen", args: ["session": session], as: SessionScreen.self)
     }
 
+    /// What the agent of a session did last, in its own words: `session` as
+    /// `screen` takes it. The operator's to read.
+    func sessionAction(session: String) async throws -> SessionAction {
+        try await answer(method: "SessionAction", args: ["session": session], as: SessionAction.self)
+    }
+
     /// Opens the stream of lines at `path`, plain or sealed as this yard
     /// stands, once it is answered 200. A refusal is thrown.
     private func openLines(path: String, query: URLQueryItem) async throws -> LineReader {

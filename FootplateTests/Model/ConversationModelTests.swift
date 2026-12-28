@@ -27,6 +27,10 @@ import os
 // A letter's files are rows with a Save (footplate-ios-6frj): the file is
 // fetched, checked against its hash and written for the Files dialog under
 // its hash, and the row says why a save did not come to a file.
+// The line of work on the operator's device is asked for what its member did
+// last (footplate-ios-cggc): as the line begins and after each pause, not of
+// an earlier spell, not of a yard that said no until it is read anew, and
+// never for a conversation or yard left.
 @MainActor
 final class ConversationModelTests: XCTestCase {
     private var home: FakeFollowed!
@@ -1562,6 +1566,295 @@ final class ConversationModelTests: XCTestCase {
         XCTAssertEqual(home.blobAsked, drawn)
         XCTAssertEqual(rows.map(\.state), [nil])
         XCTAssertFalse(FileManager.default.fileExists(atPath: saves.path))
+    }
+
+    // MARK: - What the crew member does
+
+    /// The act is asked as the line begins and again after each pause, one
+    /// answer replacing the other while the seconds count on. No words, and a
+    /// call that got none, take it away, and the next is asked as before. The
+    /// thread, which draws the letters, hears nothing of it.
+    func testTheActIsAskedAsTheLineBeginsAndAfterEachPause() async throws {
+        home.up(crewed())
+        home.actAnswers = [.success(SessionAction(text: "Reading window.rs"))]
+        let since = try await openWorking()
+        let loop = try await follow(since: since)
+        XCTAssertEqual(home.actAsked, ["yardmaster"], "asked at once")
+        XCTAssertEqual(act(since: since), "Reading window.rs")
+
+        let redrawn = OSAllocatedUnfairLock(initialState: false)
+        withObservationTracking {
+            _ = model.thread
+        } onChange: {
+            redrawn.withLock { $0 = true }
+        }
+        home.actAnswers = [.success(SessionAction(text: "Running go"))]
+        try await turn()
+        XCTAssertEqual(home.actAsked.count, 2)
+        XCTAssertEqual(act(since: since), "Running go")
+        XCTAssertEqual(mailroom.work[""]?["yardmaster"], .working(since: since))
+        XCTAssertFalse(redrawn.withLock { $0 }, "a new act redraws no letter")
+
+        let none: [Result<SessionAction, ApiError>] = [
+            .success(SessionAction()),
+            .failure(.down(why: "nothing answers")),
+            .failure(.refused(code: "not-found", message: "session yardmaster: not found")),
+        ]
+        for answer in none {
+            home.actAnswers = [.success(SessionAction(text: "Running go"))]
+            try await turn()
+            XCTAssertEqual(act(since: since), "Running go", "\(answer)")
+            home.actAnswers = [answer]
+            try await turn()
+            XCTAssertNil(act(since: since), "\(answer)")
+        }
+        XCTAssertEqual(home.actAsked.count, 8)
+        // Under a bead's sheet the line is not seen: nothing is asked of it.
+        model.openBead("yd-zulu")
+        try await turn()
+        XCTAssertEqual(home.actAsked.count, 8)
+        model.closeBeadSheet()
+        try await turn()
+        XCTAssertEqual(home.actAsked.count, 9)
+        loop.cancel()
+        await loop.value
+        XCTAssertEqual(timers.waiting, [], "a line gone asks no more")
+        // Nor as the line begins under something over it, the session's Screen
+        // say: it is asked once the line is seen.
+        let over = OSAllocatedUnfairLock(initialState: true)
+        let covered = Task { [model] in
+            await model?.followAct(yard: "", with: "yardmaster", since: since, covered: { over.withLock { $0 } })
+        }
+        try await pause()
+        XCTAssertEqual(home.actAsked.count, 9)
+        over.withLock { $0 = false }
+        try await turn()
+        XCTAssertEqual(home.actAsked.count, 10)
+        covered.cancel()
+    }
+
+    /// An act done more than 30 seconds before the spell of work began is of an
+    /// earlier one and is not said. The spell begins at the event that turns the
+    /// member to working from neither working nor blocked, so a wait at a prompt
+    /// does not end it, and a load read anew does not forget it. Where either
+    /// time is missing, the act is said.
+    func testAnActOfAnEarlierSpellIsNotSaid() async throws {
+        let ten = "2026-10-08T10:00:00Z"
+        for (at, spell, said) in [
+            ("2026-10-08T09:59:30Z", ten, true),
+            ("2026-10-08T09:59:29.999Z", ten, false),
+            ("2026-10-08T11:59:29.123456789+02:00", ten, false),
+            ("2026-10-08T09:00:00Z", nil, true),
+            ("", ten, true),
+            ("last week", ten, true),
+        ] as [(String, String?, Bool)] {
+            XCTAssertEqual(actWords(SessionAction(text: "Running go", at: at), spellBegan: spell), said ? "Running go" : nil, "\(at) after \(spell ?? "nothing")")
+        }
+        XCTAssertNil(actWords(SessionAction(at: ten), spellBegan: nil), "no words are none")
+
+        home.up(crewed())
+        // No event told the spell this load stands in.
+        home.actAnswers = [.success(SessionAction(text: "Reading", at: "2026-10-08T08:00:00Z"))]
+        var since = try await openWorking()
+        var loop = try await follow(since: since)
+        XCTAssertEqual(act(since: since), "Reading")
+
+        /// The yardmaster's status turns, and the line, if it says they work,
+        /// is asked for anew.
+        func turns(_ seq: Int64, _ said: String, _ at: String) async throws {
+            home.event(Event(
+                seq: seq, kind: "crew_status", actor: "", at: at, bead: "",
+                data: ["crew": .string("yardmaster"), "status": .string(said)]
+            ))
+            loop.cancel()
+            await loop.value
+            guard said == "working" else { return }
+            since = try self.since()
+            loop = try await follow(since: since)
+        }
+        func answered(_ at: String, _ said: String?, line: UInt = #line) async throws {
+            home.actAnswers = [.success(SessionAction(text: "Running go", at: at))]
+            try await turn()
+            XCTAssertEqual(act(since: since), said, "an act at \(at)", line: line)
+        }
+        try await turns(11, "idle", "2026-10-08T09:55:00Z")
+        try await turns(12, "working", "2026-10-08T10:00:00Z")
+        try await answered("2026-10-08T09:59:00Z", nil)
+        try await answered("2026-10-08T09:59:45Z", "Running go")
+        // A wait at a prompt is part of the spell.
+        try await turns(13, "blocked", "2026-10-08T10:05:00Z")
+        try await turns(14, "working", "2026-10-08T10:20:00Z")
+        try await answered("2026-10-08T10:00:01Z", "Running go")
+        try await answered("2026-10-08T09:59:00Z", nil)
+        // A rest ends it.
+        try await turns(15, "idle", "2026-10-08T10:21:00Z")
+        try await turns(16, "working", "2026-10-08T10:30:00Z")
+        try await answered("2026-10-08T10:00:01Z", nil)
+        // The yard read anew: the spell is the board's, which the load says
+        // nothing of.
+        home.up(crewed(head: 20))
+        try await answered("2026-10-08T10:00:01Z", nil)
+        try await answered("2026-10-08T10:29:45Z", "Running go")
+        loop.cancel()
+    }
+
+    /// A yard that says no, as one from before `SessionAction` does, is asked
+    /// once, by this line and the next, until it is read anew: a load of its
+    /// own, or a follower of its own, which a sign-in makes.
+    func testAYardThatSaysNoIsAskedAgainOnlyOnceReadAnew() async throws {
+        for error: ApiError in [.refused(code: "error", message: "no"), .notSignedIn, .notLetIn, .noDevice] {
+            XCTAssertTrue(endsAskingActs(error), "\(error)")
+        }
+        for error: ApiError in [
+            .refused(code: "not-found", message: "no"), .away, .slow, .down(why: "no"), .edgeDown(why: "no"),
+            .busy(retryAfter: .seconds(1)), .notReady(why: "no"), .protocol(what: "no"),
+        ] {
+            XCTAssertFalse(endsAskingActs(error), "\(error)")
+        }
+
+        home.up(crewed())
+        home.actAnswers = [.failure(.notSignedIn)]
+        var since = try await openWorking()
+        var loop = try await follow(since: since)
+        try await turn()
+        XCTAssertEqual(home.actAsked.count, 1)
+        // A new line of the same yard asks nothing either.
+        loop.cancel()
+        await loop.value
+        loop = try await follow(since: since)
+        XCTAssertEqual(home.actAsked.count, 1)
+        loop.cancel()
+        await loop.value
+
+        // Followed anew, at its first load as the old follower was.
+        let fresh = FakeFollowed()
+        fresh.up(crewed())
+        fresh.actAnswers = [.failure(.refused(code: "error", message: "no such method SessionAction"))]
+        mailroom.setFollowers(["": fresh])
+        since = try self.since()
+        loop = try await follow(since: since)
+        try await turn()
+        try await turn()
+        XCTAssertEqual(fresh.actAsked, ["yardmaster"])
+        XCTAssertNil(act(since: since))
+
+        // Read anew by a load.
+        let generation = mailroom.loadGeneration(of: "")
+        fresh.actAnswers = [.success(SessionAction(text: "Running go"))]
+        fresh.up(crewed())
+        XCTAssertEqual(mailroom.loadGeneration(of: ""), generation + 1, "an unchanged board was read anew")
+        try await turn()
+        XCTAssertEqual(fresh.actAsked, ["yardmaster", "yardmaster"])
+        XCTAssertEqual(act(since: since), "Running go")
+        loop.cancel()
+    }
+
+    /// Nothing is asked for a device that is not the operator's, a member who
+    /// does not work, or a party that is none of this yard's crew.
+    func testADeviceThatIsNotTheOperatorsAndAMemberWhoIsIdleAskNothing() async throws {
+        home.up(crewed(operator: ""))
+        home.actAnswers = [.success(SessionAction(text: "Running go"))]
+        let since = try await openWorking()
+        var loop = try await follow(since: since)
+        try await turn()
+        XCTAssertNil(act(since: since))
+        loop.cancel()
+        await loop.value
+        for (seq, status) in [(Int64(20), "idle"), (30, "blocked")] {
+            home.up(crewed([member("yardmaster", status)], head: seq))
+            loop = try await follow(since: since)
+            try await turn()
+            loop.cancel()
+            await loop.value
+        }
+        model.open(yard: "", with: "clerk@north")
+        loop = try await follow("clerk@north", since: since)
+        try await turn()
+        loop.cancel()
+        XCTAssertEqual(home.actAsked, [])
+    }
+
+    /// Another conversation or yard shows no act of the one left, and an answer
+    /// that comes after the change is dropped.
+    func testASwitchShowsNoActOfTheConversationOrYardLeft() async throws {
+        let north = FakeFollowed()
+        north.up(crewed())
+        home.up(crewed())
+        mailroom.setFollowers(["": home, "north": north])
+        home.actAnswers = [.success(SessionAction(text: "Reading window.rs"))]
+        let since = try await openWorking()
+        var loop = try await follow(since: since)
+        XCTAssertEqual(act(since: since), "Reading window.rs")
+        loop.cancel()
+        await loop.value
+
+        let theirs = try await openWorking("signalman")
+        XCTAssertNil(act("signalman", since: theirs))
+        XCTAssertNil(act("signalman", since: since))
+        home.holdNextAct = true
+        loop = Task { await model.followAct(yard: "", with: "signalman", since: theirs) }
+        try await waitFor("the ask held") { [home] in home?.actAsked.count == 2 }
+        XCTAssertNil(model.crewAct, "cleared as the asking begins")
+        let norths = try await openWorking(in: "north")
+        home.releaseAct()
+        try await pause()
+        XCTAssertNil(model.crewAct, "an answer for the conversation left is dropped")
+        XCTAssertNil(act(in: "north", since: norths))
+        loop.cancel()
+    }
+
+    private func member(_ name: String, _ status: String) -> CrewMember {
+        CrewMember(name: name, enabled: true, state: "running", status: status)
+    }
+
+    /// A yard of jo's own, the operator's device where `operator` is jo, with
+    /// the yardmaster and the signalman at work, read at `head`.
+    private func crewed(_ crew: [CrewMember]? = nil, operator operatorName: String = "jo", head: Int64 = 10) -> Loaded {
+        var read = loaded()
+        read.head = head
+        read.settings = Settings(operator: operatorName)
+        read.crew = crew ?? [member("yardmaster", "working"), member("signalman", "working")]
+        return read
+    }
+
+    /// Opens `name`'s conversation, and answers what its line counts from once
+    /// it stands under the letters.
+    private func openWorking(_ name: String = "yardmaster", in yard: String = "") async throws -> Date {
+        try await waitFor("the board") { [mailroom] in mailroom?.boards[yard] != nil }
+        model.open(yard: yard, with: name)
+        try await waitFor("the line") { [model] in model?.state.work != nil && model?.state.reading == false }
+        return try since(name, in: yard)
+    }
+
+    private func since(_ name: String = "yardmaster", in yard: String = "") throws -> Date {
+        guard case .working(let since)? = mailroom.work[yard]?[name] else {
+            XCTFail("\(name) does not work")
+            throw TestTimeout(what: "\(name) at work")
+        }
+        return since
+    }
+
+    /// The asking a line begins, as `CrewWorkLine` begins it, once it has had
+    /// its first turn.
+    private func follow(_ name: String = "yardmaster", in yard: String = "", since: Date) async throws -> Task<Void, Never> {
+        let model = self.model!
+        let loop = Task { await model.followAct(yard: yard, with: name, since: since) }
+        try await pause()
+        return loop
+    }
+
+    private func pause() async throws {
+        try await waitFor("the pause") { [timers] in timers?.waiting == [.seconds(10)] }
+    }
+
+    /// Lets the pause go, and waits for the turn it takes to end in the next.
+    private func turn() async throws {
+        timers.fire(.seconds(10))
+        try await pause()
+    }
+
+    private func act(_ name: String = "yardmaster", in yard: String = "", since: Date) -> String? {
+        model.act(yard: yard, with: name, since: since)
     }
 
     // MARK: - Helpers

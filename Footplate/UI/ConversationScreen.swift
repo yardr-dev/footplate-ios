@@ -155,6 +155,8 @@ struct ConversationScreen: View {
     @Bindable var line: LineModel
     var yard: String
     var with: String
+    /// Whether Chat, and no place or panel over it, is in front.
+    var workLineVisible = true
     /// The conversation Chat stands on, asked as the screen appears, so
     /// that one shown late does not open its own (`ConversationModel.open`).
     /// Not asked in `body`, where it would redraw the thread with the inbox.
@@ -251,7 +253,11 @@ struct ConversationScreen: View {
                         }
                         // It takes its room only while it is shown.
                         if let work = state.work {
-                            CrewWorkLine(work: work, name: with)
+                            CrewWorkLine(
+                                work: work, yard: yard, name: with, model: model,
+                                isVisible: workLineVisible && scrollTracking.atFoot
+                                    && !showGallery && !showCamera && !moving
+                            )
                                 .id(ConversationRow.ID.work)
                         }
                     }
@@ -684,32 +690,64 @@ private struct GrowFromComposer: ViewModifier {
 }
 
 /// The line under a crew member's last letter (footplate-ios-rpk6): while
-/// their session works, three dots that move, the word and the seconds since
-/// the app first saw them working, as the desktop's footplate has it; while it
-/// waits at a prompt only a person in its pane can answer, a still dot and that
-/// they are blocked. The dots are still where the system asks for less motion.
-/// A view of its own, so that each second draws the line and no letter.
+/// their session works, three dots that move, the word, the seconds since the
+/// app first saw them working and, on the operator's device, what they did last
+/// (`ConversationModel.followAct`, asked while the line stands), as the
+/// desktop's footplate has it; while it waits at a prompt only a person in its
+/// pane can answer, a still dot and that they are blocked. The dots are still
+/// where the system asks for less motion. One line: a long act is cut at its
+/// end, the word and the seconds never. A view of its own, so that each second,
+/// and each new act, draws the line and no letter.
 private struct CrewWorkLine: View {
     var work: CrewWork
+    var yard: String
     var name: String
+    /// Read for the act alone, which is no part of the thread.
+    var model: ConversationModel
+    var isVisible: Bool
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    /// The session's Screen, which stands over the line while it is open.
+    @Environment(ScreenModel.self) private var screens: ScreenModel?
+
+    /// What the asking for the act lasts as long as: one visible line's count.
+    private struct Count: Equatable {
+        var yard: String
+        var name: String
+        var since: Date
+        var visible: Bool
+    }
 
     var body: some View {
+        let actVisible = isVisible && model.shownPicture == nil && model.sheetShown == nil && screens?.route == nil
         Group {
             switch work {
             case .working(let since):
+                let act = model.act(yard: yard, with: name, since: since)
                 HStack(spacing: 8) {
                     Image(systemName: "ellipsis")
                         .font(.system(.body, weight: .bold))
                         .symbolEffect(.variableColor.iterative, options: .repeating, isActive: !reduceMotion)
                         .accessibilityHidden(true)
                     TimelineView(.periodic(from: since, by: 1)) { context in
-                        Text("Working \(max(0, Int(context.date.timeIntervalSince(since))))s")
-                            .monospacedDigit()
+                        HStack(spacing: 0) {
+                            // The word and the seconds stand whole: the act alone is cut.
+                            Text("Working \(max(0, Int(context.date.timeIntervalSince(since))))s")
+                                .monospacedDigit()
+                                .fixedSize()
+                            if let act {
+                                Text(verbatim: " · \(act)")
+                                    .lineLimit(1)
+                                    .accessibilityLabel(Text(verbatim: act))
+                            }
+                        }
                     }
                 }
                 .foregroundStyle(ThemeColor.textSecondary.color)
                 .accessibilityAddTraits(.updatesFrequently)
+                .task(id: Count(yard: yard, name: name, since: since, visible: actVisible)) {
+                    guard actVisible else { return }
+                    await model.followAct(yard: yard, with: name, since: since) { screens?.route != nil }
+                }
             case .blocked:
                 HStack(spacing: 8) {
                     Circle()

@@ -559,6 +559,17 @@ final class YardClientTests: XCTestCase {
             ("SetSwitch", #"{"key":"shell_cards","on":true,"actor":"jo"}"#, {
                 _ = try await laptop.setSwitch(key: "shell_cards", on: true, actor: "jo")
             }),
+            // What a session's agent did last, its words and when; `{}`, where
+            // the yard has nothing to say, is neither.
+            ("SessionAction", #"{"session":"yardmaster"}"#, {
+                let act = try await laptop.sessionAction(session: "yardmaster")
+                XCTAssertEqual(act, SessionAction(text: "Reading window.rs", at: "2026-10-08T09:30:00Z"))
+            }),
+            ("SessionAction", #"{"session":"relief"}"#, {
+                self.fake.nextFor(yard: "laptop", path: "/user/call/SessionAction", .json(200, #"{"result": {}}"#))
+                let none = try await laptop.sessionAction(session: "relief")
+                XCTAssertEqual(none, SessionAction())
+            }),
         ]
         for (method, args, run) in calls {
             try await run()

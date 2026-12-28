@@ -131,6 +131,12 @@ struct Board: Equatable, Sendable {
     /// The latest stream event for each bead, so its open card can be
     /// re-read even when the user's ask queue did not change.
     var beadEvents: [String: Int64] = [:]
+    /// When each crew member's spell of work began, by name: the `at` of the
+    /// `crew_status` event that turned them to working from anything but
+    /// working or blocked, a wait at a prompt being part of the spell. None for
+    /// a member whose spell began before an event told. Held in memory: a load
+    /// says nothing of it, so the Mailroom carries it over to the next board.
+    var workingFrom: [String: String] = [:]
     /// The seq of the last event applied.
     var applied: Int64
     /// The yard's switches and whether each stands on, as the yard last said
@@ -181,10 +187,15 @@ struct Board: Equatable, Sendable {
             board = moved.noticesRead(event.number("through"))
         } else if event.kind == "crew_status" {
             let name = event.text("crew")
-            if moved.crew.allSatisfy({ $0.name != name }) {
+            let status = event.text("status")
+            if let member = moved.crew.first(where: { $0.name == name }) {
+                if status == "working", member.status != "working", member.status != "blocked" {
+                    moved.workingFrom[name] = event.at
+                }
+            } else {
                 rereads.insert(.crew)
             }
-            board = moved.withCrewStatus(name: name, status: event.text("status"))
+            board = moved.withCrewStatus(name: name, status: status)
         } else if event.kind.hasPrefix("crew_") {
             rereads.insert(.crew)
             board = moved

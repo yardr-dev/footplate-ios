@@ -229,6 +229,15 @@ final class DemoTransportTests: XCTestCase {
         }
         let refused = await raisedApiError { _ = try await client.screen(session: "shunter") }
         XCTAssertEqual(refused, .refused(code: "stream", message: "No session runs as shunter."))
+        // What a session did last: the yardmaster, who works, is reading a
+        // file, and another that runs says nothing.
+        let act = try await client.sessionAction(session: "yardmaster")
+        XCTAssertEqual(act.text, "Reading export.go")
+        XCTAssertNotNil(parseInstant(act.at))
+        let none = try await client.sessionAction(session: "builder-1")
+        XCTAssertEqual(none, SessionAction())
+        let gone = await raisedApiError { _ = try await client.sessionAction(session: "shunter") }
+        XCTAssertEqual(gone, .refused(code: "not-found", message: "No session runs as shunter."))
     }
 
     func testAPictureIsKeptAndReadBack() async throws {

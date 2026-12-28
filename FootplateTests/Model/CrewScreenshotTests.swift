@@ -1177,7 +1177,9 @@ final class CrewScreenshotTests: XCTestCase {
 
     /// The line under the last letter says that a crew member works, with the
     /// seconds, or is blocked, and goes when the status does; the thread stays
-    /// at its foot as it comes and goes (footplate-ios-rpk6).
+    /// at its foot as it comes and goes (footplate-ios-rpk6). On the operator's
+    /// device it ends with what the member did last, in one line however long
+    /// that is, and says the word and the seconds whole.
     func testTheLineOfWorkStandsUnderTheLastLetterAndTheThreadStaysAtItsFoot() async throws {
         let scene = try XCTUnwrap(
             UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }.first,
@@ -1192,29 +1194,46 @@ final class CrewScreenshotTests: XCTestCase {
             )
         }
         var home: FakeFollowed?
-        // The member is seen working seven seconds ago, so the line says so.
+        let timers = FakeTimers()
+        let read = SessionAction(text: "Reading window.rs")
+        let long = SessionAction(text: "Reading the timetable of the night service and every note the yardmaster has left on it since the spring")
+        // The member is seen working seven seconds ago, so the line says so,
+        // and this is the operator's device, so it says what they do.
         let (conversation, line) = try await openConversation(
-            letters, boardAsks: false, prepare: { home = $0 }, seenAt: { Date().addingTimeInterval(-7) }
+            letters, boardAsks: false,
+            prepare: { fake in
+                home = fake
+                fake.actAnswers = [.success(read)]
+                if var loaded = fake.state.loaded {
+                    loaded.settings = Settings(operator: "jo")
+                    fake.up(loaded)
+                }
+            },
+            seenAt: { Date().addingTimeInterval(-7) }, wait: { try await timers.wait($0) }
         )
         let followed = try XCTUnwrap(home)
+        // A screen left and come back to asks again as its line shows.
+        conversation.leave()
         let dir = try shotsDirectory()
         // Under a header, as the app stands it: the thread's scroll view then
-        // reaches no edge of the screen and has no inset of its own.
+        // reaches no edge of the screen and has no inset of its own. No style of
+        // its own, so that the shots can be drawn light and dark.
         let window = try await renderWindow(
             VStack(spacing: 0) {
                 Text("yardmaster").frame(maxWidth: .infinity, minHeight: 48)
                 ConversationScreen(model: conversation, line: line, yard: "", with: "yardmaster")
             },
-            scene: scene, style: .light, to: dir.appendingPathComponent("conversation-working.png")
+            scene: scene, to: dir.appendingPathComponent("conversation-working.png")
         )
         defer { window.isHidden = true }
         let scroll = try XCTUnwrap(verticalScroll(in: window), "the conversation's scroll view")
         XCTAssertGreaterThan(scroll.contentSize.height, scroll.bounds.height, "a thread that scrolls")
 
         /// Waits out the scroll, then reads the screen: at the foot, saying
-        /// `says` and neither of the other words. At the foot the last row or
-        /// line rests on the composer, the thread's 16 points of padding below.
-        func check(_ name: String, says: String?) async throws {
+        /// `says` and neither of the other words, and an act where `acts`. At
+        /// the foot the last row or line rests on the composer, the thread's 16
+        /// points of padding below.
+        func check(_ name: String, says: String?, acts: Bool = false) async throws {
             var offsets: [Int] = []
             for _ in 0..<6 {
                 try await Task.sleep(for: .milliseconds(200))
@@ -1227,6 +1246,16 @@ final class CrewScreenshotTests: XCTestCase {
             let shown = try words(in: try XCTUnwrap(UIImage(contentsOfFile: file.path)))
             XCTAssertEqual(shown.contains("Working"), says == "Working", "\(name): \(shown)")
             XCTAssertEqual(shown.contains("is blocked"), says == "is blocked", "\(name): \(shown)")
+            XCTAssertEqual(shown.contains("Reading"), acts, "\(name): \(shown)")
+            if says == "Working" {
+                XCTAssertNotNil(shown.range(of: "Working [0-9]+s", options: .regularExpression), "\(name): \(shown)")
+            }
+        }
+        /// The next ask, answered `act`.
+        func asks(_ act: SessionAction) async throws {
+            followed.actAnswers = [.success(act)]
+            try await waitFor("the pause") { timers.waiting.contains(.seconds(10)) }
+            timers.fire(.seconds(10))
         }
         func status(_ seq: Int64, _ said: String) {
             followed.event(Event(
@@ -1235,23 +1264,55 @@ final class CrewScreenshotTests: XCTestCase {
             ))
         }
 
-        try await check("working", says: "Working")
+        try await check("working", says: "Working", acts: true)
+        try await shootAppearances(of: window, named: "conversation-act", in: dir)
+        // One line: a long act is cut and takes no more room, and no act
+        // leaves the line as tall.
+        let height = scroll.contentSize.height
+        try await asks(long)
+        try await check("act-long", says: "Working", acts: true)
+        XCTAssertEqual(scroll.contentSize.height, height, accuracy: 1, "a long act takes no second line")
+        try await shootAppearances(of: window, named: "conversation-act-long", in: dir)
+        try await asks(SessionAction())
+        try await check("act-none", says: "Working")
+        XCTAssertEqual(scroll.contentSize.height, height, accuracy: 1, "no act leaves the line")
+        followed.actAnswers = [.success(read)]
         status(152, "blocked")
         try await check("blocked", says: "is blocked")
         status(153, "idle")
         try await check("idle", says: nil)
         // Once gone and back, the line is scrolled to as it was at first.
         status(154, "working")
-        try await check("working-again", says: "Working")
+        try await check("working-again", says: "Working", acts: true)
+        let asksAtFoot = followed.actAsked.count
         // A reader up the thread is left where they are.
         scroll.contentOffset.y = -scroll.adjustedContentInset.top
         try await Task.sleep(for: .milliseconds(500))
+        XCTAssertEqual(timers.waiting, [], "a line out of view asks nothing")
         let up = scroll.contentOffset.y
         status(155, "idle")
         try await Task.sleep(for: .milliseconds(900))
         status(156, "working")
         try await Task.sleep(for: .milliseconds(900))
         XCTAssertEqual(scroll.contentOffset.y, up, accuracy: 1, "a reader up the thread stays there")
+        XCTAssertEqual(followed.actAsked.count, asksAtFoot, "a line out of view asks nothing")
+        window.isHidden = true
+        // At a large text size the act gives way, and the word and the seconds
+        // stand whole.
+        followed.actAnswers = [.success(long)]
+        let file = dir.appendingPathComponent("conversation-act-large.png")
+        let large = try await renderWindow(
+            VStack(spacing: 0) {
+                Text("yardmaster").frame(maxWidth: .infinity, minHeight: 48)
+                ConversationScreen(model: conversation, line: line, yard: "", with: "yardmaster")
+            }
+            .environment(\.dynamicTypeSize, .accessibility2),
+            scene: scene, style: .light, to: file
+        )
+        defer { large.isHidden = true }
+        let shown = try words(in: try XCTUnwrap(UIImage(contentsOfFile: file.path)))
+        XCTAssertNotNil(shown.range(of: "Working [0-9]+s", options: .regularExpression), "large: \(shown)")
+        XCTAssertTrue(shown.contains("Read"), "large: \(shown)")
         conversation.leave()
     }
 
@@ -1505,7 +1566,8 @@ final class CrewScreenshotTests: XCTestCase {
     /// `prepare` is handed the fake yard before the conversation opens.
     private func openConversation(
         _ letters: [Letter], moreAsks: [OpenAsk] = [], moreDecided: [DecidedAsk] = [], boardAsks: Bool = true,
-        prepare: (FakeFollowed) -> Void = { _ in }, seenAt: @escaping @Sendable () -> Date = { Date() }
+        prepare: (FakeFollowed) -> Void = { _ in }, seenAt: @escaping @Sendable () -> Date = { Date() },
+        wait: @escaping @Sendable (Duration) async throws -> Void = { try await Task.sleep(for: $0) }
     ) async throws -> (ConversationModel, LineModel) {
         let fake = FakeYard()
         let records = Records(secret: MemoryShelf(), plain: MemoryShelf(), origin: fake.origin)
@@ -1531,7 +1593,7 @@ final class CrewScreenshotTests: XCTestCase {
         prepare(home)
         let picturesDir = FileManager.default.temporaryDirectory.appendingPathComponent("crew-ask-pics-\(UUID().uuidString)")
         let pictures = Pictures(directory: picturesDir)
-        let conversation = ConversationModel(mailroom: mailroom, pictures: pictures, now: { now }, zone: { TimeZone(secondsFromGMT: 0)! })
+        let conversation = ConversationModel(mailroom: mailroom, pictures: pictures, now: { now }, zone: { TimeZone(secondsFromGMT: 0)! }, wait: wait)
         let line = LineModel(
             followers: { ["": home] }, records: records, pairer: Pairer(edge: try fake.edge(), records: records),
             nav: Nav(), conversation: conversation, origins: { _ in "https://edge.example" },

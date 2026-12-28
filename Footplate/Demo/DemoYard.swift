@@ -560,6 +560,13 @@ struct DemoYard: Sendable {
             || board.depots.flatMap(\.flows).flatMap(\.stages).flatMap(\.beads).contains { $0.working && $0.worker == name }
     }
 
+    /// What `SessionAction` answers for a session that runs: the coordinator,
+    /// who works in the demo, is reading a file, a new act at each ask; anyone
+    /// else says nothing.
+    func action(of session: String) -> [String: String] {
+        session == Self.coordinator ? ["text": "Reading export.go", "at": stamped(clock())] : [:]
+    }
+
     var me: Me {
         Me(user: Self.user, saidBy: "phone", yard: Self.yard, yardmaster: Self.coordinator)
     }

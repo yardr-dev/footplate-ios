@@ -21,8 +21,13 @@ struct ChatScreen: View {
 
     var body: some View {
         let state = inbox.state
+        // Tab overlays keep their content mounted, so the work-line task
+        // needs the same visibility boundary as the screen itself.
+        let workLineVisible = nav.place == .chat
+            && !nav.yardListShown && !nav.crewShown && !nav.providersShown && !nav.searchShown
+            && !nav.pairing && nav.signIn == nil && !nav.confirmingForget && !nav.renaming && nav.notice == nil
         NavigationStack {
-            content(state)
+            content(state, workLineVisible: workLineVisible)
                 .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
                 .yardPlace(
                     inbox: inbox, nav: nav, title: state.chat?.route.with ?? "Chat",
@@ -39,41 +44,50 @@ struct ChatScreen: View {
     }
 
     @ViewBuilder
-    private func content(_ state: InboxState) -> some View {
+    private func content(_ state: InboxState, workLineVisible: Bool) -> some View {
         if let route = state.chat?.route {
             // A conversation of its own for each route: its scroll, its field
             // and its sheets are the conversation's, not the next one's.
-            ConversationScreen(model: conversation, line: line, yard: route.yard, with: route.with, standing: { inbox.chat }, openBead: { id in
-                // A chip tapped: the yard's line is read, the bead's
-                // card is read for the sheet, and the sheet opens
-                // over the conversation, leaving the tab alone.
-                line.open(yard: route.yard)
-                line.peekBead(id)
-                conversation.openBead(id)
-            }, openAsk: { bead, ask in
-                // A card's tap, or a preview's Open card: the card is
-                // Decide's, opened as a notification's tap opens it. Its
-                // card here is drawn selected on the way back.
-                conversation.askOpened(bead: bead, ask: ask)
-                nav.showDecision(yard: route.yard, bead: bead, ask: ask)
-            }, openOnLine: { bead in
-                // The sheet's Open on the line: what a chip's tap
-                // did before the sheet.
-                conversation.closeBeadSheet()
-                line.openBead(bead.bead)
-                nav.place = .lines
-            }, openPage: { page in
-                // A chip for a page: the page is the Pages place's, and
-                // the sheet shuts for it as it does for an ask.
-                conversation.closeBeadSheet()
-                nav.showPage(yard: page.yard, bead: page.bead)
-            }, beadSheetDismissed: {
-                // The sheet's line observer has no LinesScreen to
-                // leave after a swipe down. The button handoff has
-                // already selected Lines, whose screen owns it. A
-                // page's handoff selects Pages, which has none.
-                if nav.place != .lines { line.leave() }
-            })
+            ConversationScreen(
+                model: conversation, line: line, yard: route.yard, with: route.with,
+                workLineVisible: workLineVisible,
+                standing: { inbox.chat },
+                openBead: { id in
+                    // A chip tapped: the yard's line is read, the bead's
+                    // card is read for the sheet, and the sheet opens
+                    // over the conversation, leaving the tab alone.
+                    line.open(yard: route.yard)
+                    line.peekBead(id)
+                    conversation.openBead(id)
+                },
+                openAsk: { bead, ask in
+                    // A card's tap, or a preview's Open card: the card is
+                    // Decide's, opened as a notification's tap opens it. Its
+                    // card here is drawn selected on the way back.
+                    conversation.askOpened(bead: bead, ask: ask)
+                    nav.showDecision(yard: route.yard, bead: bead, ask: ask)
+                },
+                openOnLine: { bead in
+                    // The sheet's Open on the line: what a chip's tap
+                    // did before the sheet.
+                    conversation.closeBeadSheet()
+                    line.openBead(bead.bead)
+                    nav.place = .lines
+                },
+                openPage: { page in
+                    // A chip for a page: the page is the Pages place's, and
+                    // the sheet shuts for it as it does for an ask.
+                    conversation.closeBeadSheet()
+                    nav.showPage(yard: page.yard, bead: page.bead)
+                },
+                beadSheetDismissed: {
+                    // The sheet's line observer has no LinesScreen to
+                    // leave after a swipe down. The button handoff has
+                    // already selected Lines, whose screen owns it. A
+                    // page's handoff selects Pages, which has none.
+                    if nav.place != .lines { line.leave() }
+                }
+            )
             .id(route)
         } else if let nothing = state.nothing {
             if state.loading {

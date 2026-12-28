@@ -247,11 +247,12 @@ final class MailroomQueueTests: XCTestCase {
         await list.read()
         XCTAssertEqual([north.wholeAskReads, south.wholeAskReads], [2, 1])
 
-        // A load that reads the same state applies nothing: the key is
-        // unchanged, so the place watching it reads nothing.
+        // A successful load has its own key even when the board is the
+        // same: Decide reads the queue once for this load.
         north.up(loaded(head: 160, asks: OpenQueue(open: [Self.links])))
-        XCTAssertEqual(list.reading, DecisionsReading(yard: "north", generation: 2))
-        XCTAssertEqual(north.wholeAskReads, 2)
+        XCTAssertEqual(list.reading, DecisionsReading(yard: "north", generation: 3))
+        await list.read()
+        XCTAssertEqual(north.wholeAskReads, 3)
 
         // A reload with Decide elsewhere is no key at all: nothing is
         // read until the place is back in front, and then once.
@@ -259,10 +260,10 @@ final class MailroomQueueTests: XCTestCase {
         north.up(loaded(head: 170, asks: OpenQueue(open: [Self.links])))
         XCTAssertNil(list.reading)
         await list.read()
-        XCTAssertEqual(north.wholeAskReads, 2)
-        nav.place = .decide
-        XCTAssertEqual(list.reading, DecisionsReading(yard: "north", generation: 3))
-        await list.read()
         XCTAssertEqual(north.wholeAskReads, 3)
+        nav.place = .decide
+        XCTAssertEqual(list.reading, DecisionsReading(yard: "north", generation: 4))
+        await list.read()
+        XCTAssertEqual(north.wholeAskReads, 4)
     }
 }
