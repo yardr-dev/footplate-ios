@@ -165,13 +165,20 @@ final class PageLinksTests: XCTestCase {
         slow.releasePages()
 
         // One yard is out, another has the page: it opens at once, with the wait unspent.
+        // The one with the page is held too until the wait has begun: an answer ahead of
+        // it would leave no sleep to cancel, and the empty list would prove nothing.
         let fast = yard([PageRow(id: "yd-fast", host: host)])
+        fast.holdNextPages = true
         let out = yard([])
         out.holdNextPages = true
         let both = makeLinks(["south": out, "laptop": fast], clock: clock)
-        let hit = await both.resolve(url("https://\(host)/v/2/"))
+        let lookup = Task { await both.resolve(url("https://\(host)/v/2/")) }
+        try await until("the lookup to wait") { out.pagesHeld && fast.pagesHeld && !clock.pending().isEmpty }
+        fast.releasePages()
+        let hit = await lookup.value
         XCTAssertEqual(hit, PageHit(yard: "laptop", id: "yd-fast", version: 2))
-        XCTAssertEqual(clock.pending().count, 0, "the wait is cancelled with the lookup")
+        // The clock can drop a cancelled sleep a moment after the lookup returns.
+        try await until("the wait to be cancelled with the lookup") { clock.pending().isEmpty }
         out.releasePages()
 
         // Every yard answered with none, or failed: no wait for the clock either.
