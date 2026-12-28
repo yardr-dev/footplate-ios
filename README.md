@@ -301,14 +301,17 @@ stand among the decided too. A default the yard takes while the list is in
 front moves its row from the first group to the second at once. An open card of
 such an ask says under its options `No answer by 15:04: takes 2 · After Friday`, with
 the day first where the time is not today, and marks the option `default`,
-quietly, beside `recommended`. Nothing is preselected. A card the yard took says
-`Taken by default at 15:04: 2 · After Friday`, the time being when the yard took
-it, and has Change, which opens the options with the standing pick chosen and
-sends a pick as Pick does; the yard records it as yours. On a closed bead a pick
-is refused, so the card says `The bead is closed, so the default stands.` and
-has no Change. The phone draws an ask that takes several picks as a plain one
-and answers one pick, as the yard allows, so Change chooses the first of the
-picks that stand. A yard that sends none of these fields is drawn as before.
+quietly, beside `recommended`. Nothing is preselected. An open card of an ask
+that takes several picks starts with its recommended options ticked. A card the
+yard took says `Taken by default at 15:04: 2 · After Friday`, the time being
+when the yard took it, and has Change. On a plain ask, Change opens the
+options with the standing pick chosen and sends it as Pick does; the yard
+records it as yours.
+On a closed bead a pick is refused, so the card says `The bead is closed, so the
+default stands.` and has no Change. An ask that takes several picks has a box on
+each option, where ticking `You decide` clears the others and ticking another
+clears it. Pick sends every ticked option, and Change opens with every standing
+pick ticked. A yard that sends none of these fields is drawn as before.
 
 A letter's words are selected by the system's own hold, as a card's are. Under
 each letter stands a small copy icon, always shown, with the time beside it: it
