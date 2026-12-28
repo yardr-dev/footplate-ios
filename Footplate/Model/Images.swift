@@ -1,5 +1,6 @@
 import Foundation
 import UIKit
+import UniformTypeIdentifiers
 
 // A picture shrunk for a letter (after Android's model/Images.kt):
 // a full-size phone photo (3 to 8 MB) would not cross the edge —
@@ -92,4 +93,37 @@ func downscaleForLetter(_ bytes: Data) -> Data? {
         }
     }
     return smallest
+}
+
+/// The pictures the clipboard holds, in its order, each as the load
+/// `attach` takes: a PNG or a JPEG as the bytes it is, any other picture
+/// as the image UIKit reads of it, encoded as the camera's is. Reading
+/// another app's clipboard asks the person and holds the thread that reads
+/// until they answer, so not the main one; where they say no there is
+/// nothing, and the rest is not asked for.
+func clipboardPictures(_ board: UIPasteboard = .general) async -> [@MainActor () async -> Data?] {
+    await Task.detached {
+        var pictures: [@MainActor () async -> Data?] = []
+        for (number, types) in (board.types(forItemSet: nil) ?? []).enumerated() {
+            let item = IndexSet(integer: number)
+            if let type = types.first(where: { $0 == UTType.png.identifier || $0 == UTType.jpeg.identifier }) {
+                guard let data = board.data(forPasteboardType: type, inItemSet: item)?.first else { break }
+                pictures.append { data }
+            } else if let type = types.first(where: isPictureType) {
+                guard let value = board.values(forPasteboardType: type, inItemSet: item)?.first else { break }
+                if let data = value as? Data {
+                    pictures.append { data }
+                } else if let image = value as? UIImage {
+                    pictures.append { await Task.detached { image.jpegData(compressionQuality: 0.95) }.value }
+                }
+            }
+        }
+        return pictures
+    }.value
+}
+
+/// UIKit's own type for a `UIImage` put on the clipboard is not one the
+/// system declares an image.
+private func isPictureType(_ type: String) -> Bool {
+    type == "com.apple.uikit.image" || UTType(type)?.conforms(to: .image) == true
 }

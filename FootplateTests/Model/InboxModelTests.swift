@@ -1892,6 +1892,20 @@ final class InboxModelTests: XCTestCase {
         XCTAssertEqual(landed.attached.map(\.name), ["photo 1.jpg", "photo 2.jpg", "photo 3.jpg"])
         XCTAssertEqual(landed.attaching, 0)
         XCTAssertEqual(landed.tiles.map(\.busy), [false, false, false])
+
+        // Pasted pictures keep the clipboard's order the same way, named by
+        // their place in it, whatever order their shrinks end in.
+        for id in landed.attached.map(\.id) { conversation.removeAttach(id: id) }
+        let (fourth, fifth) = (testJPEG(4), testJPEG(5))
+        let visit = conversation.attachmentVisit(yard: "", with: "yardmaster")!
+        conversation.paste([{ fourth }, { fifth }], yard: "", with: "yardmaster", visit: visit)
+        await gate.release(fifth)
+        let half = await waitFor("the second pasted first", state: { conversation.state }) { $0.attaching == 1 }
+        XCTAssertEqual(half.tiles.map(\.bytes), [nil, fifth])
+        await gate.release(fourth)
+        let pasted = await waitFor("the pasted pictures", state: { conversation.state }) { $0.attached.count == 2 }
+        XCTAssertEqual(pasted.attached.map(\.bytes), [fourth, fifth])
+        XCTAssertEqual(pasted.attached.map(\.name), ["pasted picture 1.jpg", "pasted picture 2.jpg"])
         conversation.leave()
     }
 
@@ -1920,6 +1934,20 @@ final class InboxModelTests: XCTestCase {
         await conversation.attach(bytes: testJPEG(13), name: "photo.jpg", yard: "", with: "yardmaster")?.task.value
         XCTAssertEqual(conversation.state.attached.count, 10)
         XCTAssertEqual(conversation.state.attached.last?.bytes, testJPEG(13))
+
+        // Pasted pictures count against the same ten: of three pasted into a
+        // row with room for one, one joins and the words say why.
+        conversation.removeAttach(id: conversation.state.attached[0].id)
+        conversation.draft("")
+        let visit = conversation.attachmentVisit(yard: "", with: "yardmaster")!
+        let loads: [@MainActor () async -> Data?] = (14...16).map { number in { testJPEG(UInt8(number)) } }
+        conversation.paste(loads, yard: "", with: "yardmaster", visit: visit)
+        XCTAssertEqual(conversation.state.error, "A letter carries at most 10 pictures.")
+        XCTAssertEqual(conversation.state.tiles.count, 10)
+        await gate.release(testJPEG(14))
+        let full = await waitFor("the pasted one", state: { conversation.state }) { $0.attaching == 0 }
+        XCTAssertEqual(full.attached.count, 10)
+        XCTAssertEqual(full.attached.last?.name, "pasted picture 1.jpg")
         conversation.leave()
     }
 
@@ -1967,6 +1995,21 @@ final class InboxModelTests: XCTestCase {
         XCTAssertTrue(conversation.state.attached.isEmpty)
         XCTAssertEqual(conversation.state.attaching, 0)
         conversation.open(yard: "", with: "yardmaster")
+        XCTAssertTrue(conversation.state.attached.isEmpty)
+
+        // Pasted pictures are dropped the same way: one still shrinking when
+        // the screen is left never lands, and a clipboard read for an earlier
+        // visit brings nothing.
+        let fifth = testJPEG(5)
+        let visit = conversation.attachmentVisit(yard: "", with: "yardmaster")!
+        conversation.paste([{ fifth }], yard: "", with: "yardmaster", visit: visit)
+        await gate.waitUntilHeld(fifth)
+        conversation.leave()
+        conversation.open(yard: "", with: "yardmaster")
+        await gate.release(fifth)
+        XCTAssertEqual(conversation.state.attaching, 0)
+        conversation.paste([{ fifth }], yard: "", with: "yardmaster", visit: visit)
+        XCTAssertEqual(conversation.state.attaching, 0)
         XCTAssertTrue(conversation.state.attached.isEmpty)
         conversation.leave()
     }

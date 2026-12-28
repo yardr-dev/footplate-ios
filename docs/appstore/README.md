@@ -118,7 +118,7 @@ names in lowercase, even at the start of a sentence, as the design system has it
 
 | Play text | On iOS | In this listing |
 |---|---|---|
-| Write back, attach a picture from the gallery or the camera | The plus menu has Camera and Photos (`UI/ConversationScreen.swift`) | "from your photos or the camera" |
+| Write back, attach a picture from the gallery or the camera | The plus menu has Camera, Photos and, while the clipboard holds a picture, Paste picture (`UI/ConversationScreen.swift`) | "from your photos or the camera" |
 | Or react with an emoji | The app draws a reaction the yard sends and has no call that sends one | dropped |
 | Tap the microphone to dictate | Every request sets `requiresOnDeviceRecognition`, and the microphone is offered only where the phone can recognise the language on the device (`Speech/SpeechDictation.swift`) | kept, with where the sound stays |
 | Voice and Read answers aloud, the gear, Settings | There is no Settings page and nothing speaks | dropped |

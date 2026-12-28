@@ -114,4 +114,44 @@ final class ImagesTests: XCTestCase {
         XCTAssertNil(downscaleForLetter(Data("not a picture".utf8)))
         XCTAssertNil(downscaleForLetter(Data()))
     }
+
+    /// The clipboard's pictures in its order (footplate-ios-0kb9): a PNG or a
+    /// JPEG as the bytes it holds, any other picture as one the shrink reads,
+    /// and nothing of what is no picture. A board of the test's own: reading
+    /// what the app wrote asks nobody.
+    func testTheClipboardsPicturesAreTakenInOrder() async throws {
+        let board = UIPasteboard.withUniqueName()
+        defer { UIPasteboard.remove(withName: board.name) }
+        let format = UIGraphicsImageRendererFormat()
+        format.scale = 1
+        let picture = UIGraphicsImageRenderer(size: CGSize(width: 30, height: 20), format: format).image { context in
+            UIColor.systemTeal.setFill()
+            context.fill(CGRect(x: 0, y: 0, width: 30, height: 20))
+        }
+        let png = try XCTUnwrap(picture.pngData())
+        let jpeg = try XCTUnwrap(picture.jpegData(compressionQuality: 0.9))
+        let tiff = NSMutableData()
+        let destination = try XCTUnwrap(CGImageDestinationCreateWithData(tiff, UTType.tiff.identifier as CFString, 1, nil))
+        CGImageDestinationAddImage(destination, try XCTUnwrap(picture.cgImage), nil)
+        XCTAssertTrue(CGImageDestinationFinalize(destination))
+        board.setItems([
+            [UTType.plainText.identifier: "words"],
+            [UTType.png.identifier: png],
+            [UTType.jpeg.identifier: jpeg],
+            [UTType.tiff.identifier: tiff as Data],
+        ])
+        var taken: [Data] = []
+        for load in await clipboardPictures(board) {
+            let bytes = await load()
+            taken.append(try XCTUnwrap(bytes))
+        }
+        XCTAssertEqual(taken.count, 3)
+        XCTAssertEqual(Array(taken.prefix(2)), [png, jpeg])
+        XCTAssertEqual(UIImage(data: taken[2])?.size, CGSize(width: 30, height: 20))
+
+        // An image put on the board as UIKit puts one.
+        board.image = picture
+        let put = await clipboardPictures(board)
+        XCTAssertEqual(put.count, 1)
+    }
 }

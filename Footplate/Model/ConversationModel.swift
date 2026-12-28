@@ -1014,6 +1014,15 @@ final class ConversationModel {
         return attach(load: { bytes }, name: name, yard: yard, with: with, visit: visit)
     }
 
+    /// The clipboard's pictures join the row in its order, named by their
+    /// place in it, each as a Photos pick does: the ten, a picture that
+    /// cannot be read and a visit that has ended are that road's own.
+    func paste(_ pictures: [@MainActor () async -> Data?], yard: String, with: String, visit: Int) {
+        for (number, load) in pictures.enumerated() {
+            attach(load: load, name: "pasted picture \(number + 1)", yard: yard, with: with, visit: visit)
+        }
+    }
+
     /// Reserve a row position before an asynchronous Photos read starts.
     /// Send joins this task, so a slow original cannot be left for the next
     /// letter merely because its bytes have not reached the model yet.

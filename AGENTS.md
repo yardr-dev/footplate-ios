@@ -191,7 +191,7 @@ Under `Footplate/`:
   says, the minutes left, why none is shown), and `DecisionModel` holds that
   pairing in memory alone. `LineModel` holds the Lines place: the
   overview, a line's route map and a bead's card with the bead's
-  details (the pictures of its notes among them, for the Media grid) and its web view link. The conversation's pictures (`Images` shrinks one for a letter,
+  details (the pictures of its notes among them, for the Media grid) and its web view link. The conversation's pictures (`Images` shrinks one for a letter and reads the clipboard's for Paste picture,
   `Pictures` keeps the ones shown, by hash; `NotePictures` asks for the ones a
   bead's notes carry, for the bead card and a decision's sheets;
   `ConversationState.pictures` lists those of the letters shown for the viewer,

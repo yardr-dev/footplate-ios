@@ -941,21 +941,15 @@ private struct ConversationComposer: View {
                 if let recording = state.dictation.recording {
                     recordingStrip(recording)
                 } else {
-                    Menu {
-                        if canPhoto {
-                            Button("Camera") {
-                                cameraVisit = model.attachmentVisit(yard: yard, with: with)
-                                showCamera = cameraVisit != nil
-                            }
-                        }
-                        Button("Photos") { showGallery = true }
-                    } label: {
-                        Image(systemName: "plus")
-                            .font(.system(size: 20))
-                            .foregroundStyle(ThemeColor.textPrimary.color)
-                            .frame(width: 48, height: 48)
-                    }
-                    .accessibilityLabel("Attach a picture")
+                    PlusMenu(
+                        camera: canPhoto ? {
+                            cameraVisit = model.attachmentVisit(yard: yard, with: with)
+                            showCamera = cameraVisit != nil
+                        } : nil,
+                        photos: { showGallery = true },
+                        paste: pastePictures
+                    )
+                    .frame(width: 48, height: 48)
                     Spacer(minLength: 0)
                     if state.dictation.microphone {
                         Button {
@@ -986,6 +980,13 @@ private struct ConversationComposer: View {
         .overlay { box.strokeBorder(ThemeColor.borderStrong.color, lineWidth: 1) }
         .padding(.horizontal, 12)
         .padding(.vertical, 8)
+    }
+
+    /// The clipboard's pictures into the row. The visit is taken before the
+    /// read, which waits on the person where the pictures are another app's.
+    private func pastePictures() {
+        guard let visit = model.attachmentVisit(yard: yard, with: with) else { return }
+        Task { model.paste(await clipboardPictures(), yard: yard, with: with, visit: visit) }
     }
 
     /// The two fixed glyph layers avoid reconfiguring a system symbol as
@@ -1116,6 +1117,55 @@ private struct ConversationComposer: View {
 private struct SavedFile {
     var url: URL
     var hash: String
+}
+
+/// The composer's plus, whose menu adds pictures. UIKit's button, for its
+/// menu is made as it opens: whether the clipboard holds a picture is asked
+/// then (footplate-ios-0kb9), and SwiftUI's `Menu` says nothing of opening.
+/// Asking shows no prompt; taking the pictures may.
+private struct PlusMenu: UIViewRepresentable {
+    /// Nil where the phone has no camera.
+    var camera: (() -> Void)?
+    var photos: () -> Void
+    var paste: () -> Void
+
+    func makeUIView(context: Context) -> UIButton {
+        var configuration = UIButton.Configuration.plain()
+        configuration.image = UIImage(systemName: "plus", withConfiguration: UIImage.SymbolConfiguration(pointSize: 20))
+        configuration.baseForegroundColor = UIColor(named: ThemeColor.textPrimary.rawValue)
+        let button = UIButton(configuration: configuration)
+        button.accessibilityLabel = "Attach a picture"
+        button.showsMenuAsPrimaryAction = true
+        // Top to bottom as listed, wherever the menu opens: the camera nearest
+        // the plus.
+        button.preferredMenuElementOrder = .fixed
+        let coordinator = context.coordinator
+        button.menu = UIMenu(children: [UIDeferredMenuElement.uncached { $0(coordinator.items()) }])
+        return button
+    }
+
+    func updateUIView(_ button: UIButton, context: Context) {
+        context.coordinator.menu = self
+    }
+
+    func makeCoordinator() -> Coordinator { Coordinator(self) }
+
+    /// Holds the screen's latest closures for the menu that is made later.
+    @MainActor
+    final class Coordinator {
+        var menu: PlusMenu
+        init(_ menu: PlusMenu) { self.menu = menu }
+
+        func items() -> [UIMenuElement] {
+            func item(_ title: String, _ act: @escaping () -> Void) -> UIAction {
+                UIAction(title: title) { _ in act() }
+            }
+            var items = [item("Photos", menu.photos)]
+            if UIPasteboard.general.hasImages { items.append(item("Paste picture", menu.paste)) }
+            if let camera = menu.camera { items.append(item("Camera", camera)) }
+            return items
+        }
+    }
 }
 
 /// The composer's round arrow that sends: the primary button's fill and

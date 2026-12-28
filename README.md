@@ -328,6 +328,14 @@ yard's notices have no thumbs, and a yard without the `React` call loses them at
 the first tap, with nothing said. Any other refusal is said under the field of
 the conversation the thumb was tapped in.
 
+The plus under the field adds pictures to the letter being written, up to ten:
+from the camera, where the phone has one, from Photos, or, while the phone's
+clipboard holds a picture, with Paste picture, which takes the pictures copied
+there, a screenshot or one from another app. iOS asks whether footplate may
+paste, and where you say no, nothing is attached. Each stands in a row over the
+field with a cross that takes it back, and is made smaller before it goes, which
+drops its location.
+
 A letter's pictures are drawn under its words and open full size on a tap. The
 phone draws each tile from a small preview, made in the background and kept in
 memory, so that opening and scrolling a thread does not wait for large pictures

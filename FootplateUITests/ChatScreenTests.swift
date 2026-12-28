@@ -1,9 +1,11 @@
+import UIKit
 import XCTest
 
 // Run by hand, outside .yardr/test, like every FootplateUITests suite; the
 // attachments record the simulator's appearance:
 //   .yardr/ui-test ChatScreenTests/testChatStandsOnAConversationAndTheCrewSheetSwitchesIt
 //   .yardr/ui-test ChatScreenTests/testAskAboutThisLandsOnChatWithTheDraft
+//   .yardr/ui-test ChatScreenTests/testAPictureOnTheClipboardIsPastedFromThePlus
 // On a simulator with no yard paired, in the demo, which needs no stand-in.
 //
 // The first tab is Chat (footplate-ios-ky81): its root is a conversation, the
@@ -126,6 +128,73 @@ final class ChatScreenTests: XCTestCase {
         // The decision stays pushed for the way back, and its ask stays open.
         app.tabBars.buttons["Decide"].tap()
         XCTAssertTrue(app.buttons["decision-ask"].waitForExistence(timeout: 10))
+    }
+
+    /// The plus's Paste picture (footplate-ios-0kb9): there while the
+    /// clipboard holds a picture, asked as the menu opens, so one copied while
+    /// the app stands in front is offered at the next opening. Its tap puts the
+    /// clipboard's pictures in the row, each with its cross. The system asks
+    /// whether footplate may paste what another app copied, this runner here:
+    /// a no attaches nothing and says nothing.
+    @MainActor
+    func testAPictureOnTheClipboardIsPastedFromThePlus() {
+        UIPasteboard.general.string = "words alone"
+        defer { UIPasteboard.general.items = [] }
+        let app = demo()
+        let plus = app.buttons["Attach a picture"]
+        XCTAssertTrue(plus.waitForExistence(timeout: 10))
+        let photos = app.buttons["Photos"]
+        let paste = app.buttons["Paste picture"]
+        plus.tap()
+        XCTAssertTrue(photos.waitForExistence(timeout: 5))
+        XCTAssertFalse(paste.exists, "words are no picture")
+        app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.25)).tap()
+        XCTAssertTrue(waitFor { !photos.exists })
+
+        // The person's no.
+        UIPasteboard.general.images = [picture(.systemRed, "1"), picture(.systemBlue, "2")]
+        plus.tap()
+        XCTAssertTrue(paste.waitForExistence(timeout: 5), "the menu asked as it opened")
+        attach(app, "The plus's menu with Paste picture")
+        paste.tap()
+        answerPaste("Don’t Allow Paste")
+        let removes = app.buttons.matching(NSPredicate(format: "label BEGINSWITH 'Remove pasted picture'"))
+        XCTAssertFalse(removes.firstMatch.waitForExistence(timeout: 3), "nothing is attached")
+        XCTAssertFalse(app.staticTexts.matching(NSPredicate(format: "label CONTAINS 'cannot read'")).firstMatch.exists, "and nothing is said")
+
+        // Their yes, to a clipboard copied anew.
+        UIPasteboard.general.images = [picture(.systemRed, "1"), picture(.systemBlue, "2")]
+        plus.tap()
+        XCTAssertTrue(paste.waitForExistence(timeout: 5))
+        paste.tap()
+        answerPaste("Allow Paste")
+        XCTAssertTrue(waitFor { removes.count == 2 })
+        XCTAssertTrue(app.buttons["Send"].isEnabled)
+        attach(app, "The composer with two pasted pictures")
+        app.buttons["Remove pasted picture 1.jpg"].tap()
+        XCTAssertTrue(waitFor { removes.count == 1 })
+        app.buttons["Remove pasted picture 2.jpg"].tap()
+        XCTAssertTrue(waitFor { removes.count == 0 })
+        XCTAssertFalse(app.buttons["Send"].isEnabled)
+    }
+
+    /// The system's paste prompt, answered.
+    @MainActor
+    private func answerPaste(_ button: String) {
+        let answer = XCUIApplication(bundleIdentifier: "com.apple.springboard").buttons[button]
+        XCTAssertTrue(answer.waitForExistence(timeout: 10), "the system asks whether footplate may paste")
+        answer.tap()
+    }
+
+    private func picture(_ color: UIColor, _ words: String) -> UIImage {
+        UIGraphicsImageRenderer(size: CGSize(width: 320, height: 240)).image { context in
+            color.setFill()
+            context.fill(CGRect(x: 0, y: 0, width: 320, height: 240))
+            words.draw(
+                at: CGPoint(x: 120, y: 40),
+                withAttributes: [.font: UIFont.boldSystemFont(ofSize: 140), .foregroundColor: UIColor.white]
+            )
+        }
     }
 
     /// The demo yard, from a fresh launch.
