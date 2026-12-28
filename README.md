@@ -270,7 +270,7 @@ next one. A yard not read yet says so in place of the list, with no mark.
 
 A tap on a decided line, the one under the shut row among them, opens its card,
 and Back returns to the list as it was. The card shows what was asked, the
-options with the one picked marked, the words that went with it and the bead's
+options with every picked one marked, the words that went with it and the bead's
 About and Activity. It offers nothing to answer with, but for a card the yard
 took by default, which has its Change (below). An ask declined, put aside or
 taken back marks no option.
