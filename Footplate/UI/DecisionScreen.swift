@@ -8,8 +8,11 @@ import UIKit
 // instead; then the two quiet groups (below); and last the decided, folded
 // into one row, `Decided` with its count, which opens them in place, one line
 // each, with the ask this phone decided last in sight under it while it is
-// shut. A yard not read yet says so in place of the list, since the mark is
-// for a yard that was read and holds no question. One decision is pushed onto the
+// shut. A decided line opens its card, which marks the options that stand and
+// says, under what became of the ask, the words that went with it; it offers
+// no answer (one the yard took keeps its Change, below). A yard not read yet
+// says so in place of the list, since the mark is for a yard that was read and
+// holds no question. One decision is pushed onto the
 // place's stack: the weighty lines first, the ask line (the bead and the
 // ask, who asks, how long ago), the question, its context (always, its lines
 // in place), then About and Activity, two buttons that open its own bead in
@@ -184,19 +187,27 @@ struct DecisionsScreen: View {
         .accessibilityIdentifier("decide-decided")
     }
 
+    /// A decided ask: its question over what became of it, the whole line a
+    /// button onto its card.
     private func decidedLine(_ line: DecidedLine) -> some View {
-        VStack(alignment: .leading, spacing: 2) {
-            Text(line.question)
-                .themeType(.body)
-                .foregroundStyle(ThemeColor.textPrimary.color)
-                .lineLimit(1)
-            Text(line.what)
-                .themeType(.meta)
-                .foregroundStyle(ThemeColor.textSecondary.color)
-                .lineLimit(2)
+        Button {
+            model.open(line)
+        } label: {
+            VStack(alignment: .leading, spacing: 2) {
+                Text(line.question)
+                    .themeType(.body)
+                    .foregroundStyle(ThemeColor.textPrimary.color)
+                    .lineLimit(1)
+                Text(line.what)
+                    .themeType(.meta)
+                    .foregroundStyle(ThemeColor.textSecondary.color)
+                    .lineLimit(2)
+            }
+            .frame(maxWidth: .infinity, minHeight: 48, alignment: .leading)
+            .padding(.horizontal, 4)
+            .contentShape(Rectangle())
         }
-        .frame(maxWidth: .infinity, alignment: .leading)
-        .padding(.horizontal, 4)
+        .buttonStyle(.plain)
     }
 
     /// A group of asks that name a default, quiet beside the waiting cards:
@@ -481,6 +492,12 @@ struct DecisionScreen: View {
                 .themeType(.label)
                 .foregroundStyle(ThemeColor.textPrimary.color)
                 .padding(.top, 8)
+            if !state.decidedWords.isEmpty {
+                Text(state.decidedWords)
+                    .themeType(.body)
+                    .foregroundStyle(ThemeColor.textPrimary.color)
+                    .textSelection(.enabled)
+            }
         } else {
             if let command = state.elsewhere {
                 AskElsewhereView(command: command, state: state)

@@ -542,9 +542,10 @@ final class DecisionScreenshotTests: XCTestCase {
     // looks (footplate-ios-hrxw): nothing waiting, with the mark, folded; the
     // same with the ask this phone decided last under the shut row, and open;
     // cards over the shut row; and a yard not read yet, which says so with no
-    // mark. The words on each screen are read back from its picture, since the
-    // model's state is not what is drawn. PNGs land in
-    // `TEST_RUNNER_DECISION_SHOTS_DIR`.
+    // mark. Then the cards its lines open: one with a pick against the
+    // recommendation and words, and one of an ask that took several. The words
+    // on each screen are read back from its picture, since the model's state is
+    // not what is drawn. PNGs land in `TEST_RUNNER_DECISION_SHOTS_DIR`.
     private func renderDecidedScreens() async throws {
         let scene = try XCTUnwrap(
             UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }.first,
@@ -575,6 +576,43 @@ final class DecisionScreenshotTests: XCTestCase {
                 bead: "yd-tidy", beadTitle: "Tidy the sidings", ask: 9, question: "Remove the merged worktrees now?",
                 state: "put aside", returnAt: "2026-10-09T09:00:00Z"
             ),
+            DecidedAsk(
+                bead: "yd-find", beadTitle: "Which findings go first", ask: 6, question: "Which of the findings should go first?",
+                state: "answered", option: 2, optionLabel: "The slow test", picks: [2, 4], pickLabels: ["The slow test", "The log typo"]
+            ),
+        ]
+        // What the two answered lines' cards are read from.
+        home.beads = [
+            "yd-land": Bead(
+                id: "yd-land", title: "Land the departures cache", body: "Cache the departures board for a minute.", stage: "merged",
+                notes: [BeadNote(seq: 1, kind: "note", author: "builder", text: "Landed.", at: "2026-10-08T10:15:00Z")],
+                asks: [
+                    BeadAsk(
+                        ask: 91, asker: "yardmaster", since: "2026-10-08T09:30:00Z", question: "Land the departures cache today?",
+                        context: ["The cache is green; the release goes out on Friday."],
+                        options: [
+                            AskOption(label: "Land it today", consequence: "the cache reaches main tonight"),
+                            AskOption(label: "After Friday", consequence: "it waits until the release is out"),
+                            AskOption(label: youDecide, consequence: "leave it to yardmaster"),
+                        ],
+                        recommend: 2, why: "the release is close", state: "answered", option: 1,
+                        words: "The night service needs it first."
+                    ),
+                ]
+            ),
+            "yd-find": Bead(id: "yd-find", title: "Which findings go first", stage: "merged", asks: [
+                BeadAsk(
+                    ask: 6, asker: "yardmaster", since: "2026-10-08T09:30:00Z", question: "Which of the findings should go first?",
+                    options: [
+                        AskOption(label: "The race in the queue", consequence: "can drop a wake under load"),
+                        AskOption(label: "The slow test", consequence: "adds twenty seconds to the gate"),
+                        AskOption(label: "The stale cache", consequence: "keeps yesterday's labels until reload"),
+                        AskOption(label: "The log typo", consequence: "harmless in the log"),
+                    ],
+                    recommend: 1, several: true, recommended: [1, 3], why: "both affect the release", state: "answered",
+                    option: 2, picks: [2, 4]
+                ),
+            ]),
         ]
         var state = Loaded(
             me: Me(user: "jo", saidBy: "phone", yard: "south"), head: 151, settings: Settings(), user: User(name: "jo"),
@@ -651,7 +689,35 @@ final class DecisionScreenshotTests: XCTestCase {
             let unread = try await shot(awayInbox, awayDecisions, "unread")
             XCTAssertTrue(unread.contains("Nothing from south yet"), unread)
             XCTAssertFalse(unread.contains("Nothing waits for you"), "the mark is for a yard that was read: \(unread)")
+
+            func cardShot(_ bead: String, _ ask: Int64, _ name: String) async throws -> String {
+                decision.leave()
+                let picture = try await renderScreenshot(
+                    DecisionScreen(model: decision, yard: "", bead: bead, ask: ask),
+                    scene: scene, size: CGSize(width: 402, height: 874), style: style,
+                    to: dir.appendingPathComponent("decided-card-\(name)-\(look).png")
+                )
+                return try words(in: picture)
+            }
+            home.up(state)
+            let against = try await cardShot("yd-land", 91, "against")
+            XCTAssertEqual(decision.state.standing, [1])
+            XCTAssertEqual(decision.state.options.map(\.recommended), [false, true, false])
+            XCTAssertTrue(against.contains("answered: Land it today"), against)
+            XCTAssertTrue(against.contains("night service"), "the words stand under the line: \(against)")
+            XCTAssertTrue(against.contains("recommended"), against)
+            XCTAssertTrue(against.contains("About"), against)
+            XCTAssertFalse(against.contains("Ask about this"), "no answer is offered: \(against)")
+            XCTAssertFalse(against.contains("Decline"), against)
+
+            let several = try await cardShot("yd-find", 6, "several")
+            XCTAssertEqual(decision.state.standing, [2, 4])
+            XCTAssertEqual(decision.state.options.map(\.recommended), [true, false, true, false])
+            XCTAssertTrue(several.contains("answered: 2, 4"), several)
+            XCTAssertFalse(several.contains("Pick one or more"), several)
+            XCTAssertFalse(several.contains("Ask about this"), several)
         }
+        decision.leave()
     }
 
     // An ask's default in the dark and the light looks (footplate-ios-zyqf):
@@ -1120,6 +1186,25 @@ final class DecisionScreenshotTests: XCTestCase {
                     recommend: 1, why: "keeps the whole board in view", state: "open"
                 ),
             ]),
+            // The same tiles answered, against the recommendation.
+            "yd-tiled": Bead(id: "yd-tiled", title: "Pick a tile layout", stage: "merged", asks: [
+                BeadAsk(
+                    ask: 74, asker: "yardmaster", since: "2026-10-08T09:30:00Z",
+                    question: "Which layout for the departure card?",
+                    options: [
+                        AskOption(
+                            label: "Compact", consequence: "fits four rows",
+                            file: BlobRef(hash: tileAHash, kind: "image/png", bytes: Int64(tileA.count), name: "compact.png")
+                        ),
+                        AskOption(
+                            label: "Spaced", consequence: "wider gutters",
+                            file: BlobRef(hash: tileBHash, kind: "image/png", bytes: Int64(tileB.count), name: "spaced.png")
+                        ),
+                        AskOption(label: youDecide, consequence: "leave it to yardmaster"),
+                    ],
+                    recommend: 1, why: "keeps the whole board in view", state: "answered", option: 2
+                ),
+            ]),
             "yd-texts": Bead(id: "yd-texts", title: "Pick a release note", stage: "new", asks: [
                 BeadAsk(
                     ask: 72, asker: "yardmaster", since: "2026-10-08T10:00:00Z",
@@ -1200,6 +1285,12 @@ final class DecisionScreenshotTests: XCTestCase {
             XCTAssertEqual(decision.state.optionsLayout, .tiles)
             decision.choose(1)
             try await shot(DecisionScreen(model: decision, yard: "", bead: "yd-tiles", ask: 71), "tiles")
+
+            try await openAndWait(bead: "yd-tiled", ask: 74) {
+                $0.options.count == 3 && $0.options[0].file?.picture?.bytes != nil && $0.options[1].file?.picture?.bytes != nil
+            }
+            XCTAssertEqual(decision.state.standing, [2])
+            try await shot(DecisionScreen(model: decision, yard: "", bead: "yd-tiled", ask: 74), "tiles-answered")
 
             try await openAndWait(bead: "yd-texts", ask: 72) {
                 $0.options.count == 3 && !($0.options[0].file?.text.isEmpty ?? true) && !($0.options[1].file?.text.isEmpty ?? true)

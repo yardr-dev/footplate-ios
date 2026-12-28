@@ -271,6 +271,13 @@ final class DecisionsModel {
         nav.openDecision(yard: yard, bead: row.bead, ask: row.ask)
     }
 
+    /// Opens the card of a line under `Decided`, or of the one kept in sight
+    /// under its shut row.
+    func open(_ line: DecidedLine) {
+        guard let yard = records.kept.selected else { return }
+        nav.openDecision(yard: yard, bead: line.bead, ask: line.ask)
+    }
+
     private func decisions(yard: String?, board: Board?) -> DecisionsState {
         guard let yard, let board else { return DecisionsState() }
         let now = now()

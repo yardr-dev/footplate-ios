@@ -2451,6 +2451,7 @@ final class DecisionModelTests: XCTestCase {
         XCTAssertNil(state.defaultLine, "the open card's line gives way to the taken one")
         XCTAssertEqual(state.chosen, 0)
         XCTAssertEqual(state.options.map(\.defaulted), [false, true, false], "the marks stay for the options Change opens")
+        XCTAssertEqual(state.standing, [], "a card the yard took keeps its own look: no circles of an answered card")
 
         // Pick sends nothing until Change has opened the options.
         card.choose(1)
@@ -2461,6 +2462,7 @@ final class DecisionModelTests: XCTestCase {
         let changing = card.state
         XCTAssertEqual(changing.taken?.changing, true)
         XCTAssertEqual(changing.chosen, 2, "the standing pick is chosen, not the recommended 1")
+        XCTAssertEqual(changing.standing, [], "the options Change opens mark what the person chooses")
         card.toggleChange()
         XCTAssertEqual(card.state.taken?.changing, false)
         XCTAssertEqual(card.state.chosen, 0, "Change shut again chooses nothing")
@@ -2534,6 +2536,47 @@ final class DecisionModelTests: XCTestCase {
         XCTAssertNil(plain.taken)
         person.card.toggleChange()
         XCTAssertEqual(person.card.state.chosen, 0, "there is no Change on a card the person answered")
+        XCTAssertEqual(plain.options.map(\.recommended), [true, false, false], "the recommendation stays on its option")
+        XCTAssertEqual(plain.standing, [2], "what stands is marked, not the recommended 1")
+        person.card.choose(3)
+        XCTAssertEqual((1...3).map { person.card.state.isOn($0) }, [false, true, false], "the mark is the ask's, not the choice's")
+        person.card.leave()
+
+        // Every other ask open no more: what stands, and the words that went
+        // with it, each once. A several-picks card's boxes are ticked as
+        // recommended and marked as answered; a declined or aside one and one
+        // taken back mark no option.
+        let four = [AskOption(label: "A"), AskOption(label: "B"), AskOption(label: "C"), AskOption(label: "D")]
+        // (the ask, what stands, the words under the done-line, the done-line)
+        let ended: [(ask: BeadAsk, standing: [Int64], words: String, done: String)] = [
+            (
+                BeadAsk(
+                    ask: 1, question: "Which?", options: four, recommend: 1, several: true, recommended: [1, 2],
+                    state: "answered", option: 3, words: "the two late ones", picks: [3, 4]
+                ),
+                [3, 4], "the two late ones", "answered: 3, 4 · C; D"
+            ),
+            (
+                BeadAsk(ask: 2, question: "Which?", options: four, state: "answered", option: 2, words: "B, but after Friday"),
+                [2], "B, but after Friday", "answered: B"
+            ),
+            // An answer in words alone is the line itself: not said twice.
+            (BeadAsk(ask: 3, question: "Which?", options: four, state: "answered", words: "none of them"), [], "", "answered: none of them"),
+            (BeadAsk(ask: 4, question: "Which?", options: four, recommend: 1, state: "declined", words: "not this week"), [], "not this week", "declined"),
+            (BeadAsk(ask: 5, question: "Which?", options: four, state: "taken back", words: "the cache is gone", by: "yardmaster"), [], "the cache is gone", "taken back by yardmaster"),
+            (BeadAsk(ask: 6, question: "Which?", options: four, state: "put aside", returnAt: "2026-10-08T12:00:00Z"), [], "", "put aside until 12:00"),
+        ]
+        let over = defaultYard(beads: [Bead(id: "yd-done", title: "Ended", stage: "new", asks: ended.map { $0.ask })])
+        for row in ended {
+            let state = await shown(over.card, over.nav, "yd-done", row.ask.ask)
+            XCTAssertEqual(state.standing, row.standing, "ask \(row.ask.ask)")
+            XCTAssertEqual(state.decidedWords, row.words, "ask \(row.ask.ask)")
+            XCTAssertEqual(state.done, row.done, "ask \(row.ask.ask)")
+            if !row.standing.isEmpty {
+                XCTAssertEqual((1...4).map { state.isOn($0) }, (1...4).map { row.standing.contains($0) }, "ask \(row.ask.ask)")
+            }
+            over.card.leave()
+        }
     }
 
     // On a closed bead a pick is refused and the default stands: the card
@@ -2803,11 +2846,14 @@ final class DecisionModelTests: XCTestCase {
         XCTAssertEqual(followed.beadAsked.count, 3, "an ask whose labels are read is not read again")
         XCTAssertEqual(list.state.open.map(\.ask), [15, 3], "reading labels counts nothing")
 
-        // A row opens its card, as a card of the list does.
+        // A row opens its card, as a card of the list does, and so does a line
+        // of the history.
         list.open(list.state.defaulted[1])
         XCTAssertEqual(nav.decidePath, [DecisionRoute(yard: "laptop", bead: "yd-find", ask: 6)])
         list.open(list.state.defaulting[0])
         XCTAssertEqual(nav.decidePath.last, DecisionRoute(yard: "laptop", bead: "yd-find", ask: 13))
+        list.open(list.state.decided[5])
+        XCTAssertEqual(nav.decidePath.last, DecisionRoute(yard: "laptop", bead: "yd-greet", ask: 2))
     }
 
     // The list stands the asks that wait as the desktop's Decide column does:

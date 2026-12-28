@@ -55,6 +55,12 @@ private func refusalWords(_ error: ApiError) -> String { words(error) }
 // printed by nothing (`LoginCode`). Where the yard refuses, its sentence stands
 // in the value's place, and where no answer came, `codeUnanswered`. `Done` is
 // the ask's own option, picked as any option is.
+// A card of an ask open no more offers no answer, but for one the yard took by
+// default, which keeps its Change. Where a person answered it, its options are
+// marked with what stands (`DecisionState.standing`), and under its done-line
+// stand the words that went with it (`decidedWords`), from the ask as read.
+// Who picked and when is not said: the yard sends neither for a person's
+// answer.
 // A `user device pair` card says the door its approval crosses under its
 // weight, sealed or plain, before the approval is sent; approving it
 // answers the pairing it opened, once, and the card gives way to its QR
@@ -549,6 +555,16 @@ struct DecisionState: Equatable, Sendable {
     var sending: Bool = false
     /// What became of the ask, once it is open no more.
     var done: String? = nil
+    /// The options the answer that stands picked, on a card of an answered
+    /// ask that is open no more: its rows and tiles draw their circles or
+    /// boxes, on for these, and none can be pressed. Empty on every other
+    /// card, one the yard took by default among them, which marks them
+    /// `default`.
+    var standing: [Int64] = []
+    /// The words that went with what became of the ask, under the done-line:
+    /// empty where the line says them, as it does for an answer in words
+    /// alone.
+    var decidedWords: String = ""
     /// Why the card was not read or a call did not go.
     var error: String? = nil
 }
@@ -571,6 +587,13 @@ extension DecisionState {
     /// counts in its button. Empty where there are none, and no button stands.
     var activity: [CardNote] {
         details.first?.notes ?? []
+    }
+
+    /// The circle or box of option `number` is on: what stands on an answered
+    /// card, else what the person has chosen or ticked.
+    func isOn(_ number: Int64) -> Bool {
+        if !standing.isEmpty { return standing.contains(number) }
+        return several ? ticked.contains(number) : chosen == number
     }
 
     /// The follow-ons drawn under option `number` of a question: the ones its
@@ -1336,6 +1359,11 @@ func buildDecisionState(_ input: DecisionStateInput) -> DecisionState {
     let doneFromBoard = openInBoard ? nil : decidedRow.map { became($0, now: input.now, zone: input.zone) }
     let doneFromAsk = (!ask.isOpen && !takenByDefault) ? became(ask, now: input.now, zone: input.zone) : nil
     let done = doneFromBoard ?? doneFromAsk
+    // What stands and the words with it are the ask's as read, never the
+    // person's choosing on the card, which keeps the recommended boxes ticked.
+    let standing = done != nil && ask.state == "answered" && !takenByDefault ? standingPicks(ask) : []
+    let saidByDone = ask.state == "answered" && ask.option == 0
+    let decidedWords = done != nil && !saidByDone ? ask.words : ""
     let approvable = ask.run != nil && !input.refused
     let givable = offersSecrets(ask.secret, sealed: input.sealed) && !input.refused
     let ticks = resolvedTicks(of: ask, ticked: input.ticked, changing: input.changing)
@@ -1432,6 +1460,8 @@ func buildDecisionState(_ input: DecisionStateInput) -> DecisionState {
         declineWords: input.declineWords,
         sending: input.sending,
         done: input.ran ?? done,
+        standing: standing,
+        decidedWords: decidedWords,
         error: input.error
     )
 }

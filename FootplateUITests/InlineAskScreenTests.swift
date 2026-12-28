@@ -60,6 +60,12 @@ final class InlineAskScreenTests: XCTestCase {
         add(shot)
     }
 
+    /// The line of the pick `Land it today` on the Decide list.
+    @MainActor
+    private func decidedLine(_ app: XCUIApplication) -> XCUIElement {
+        app.buttons.matching(NSPredicate(format: "label CONTAINS 'answered: Land it today'")).firstMatch
+    }
+
     /// The card a row opened: Decide's, pushed over its list, for that ask.
     @MainActor
     private func opensTheCard(_ app: XCUIApplication, _ ask: String, file: StaticString = #filePath, line: UInt = #line) {
@@ -89,8 +95,9 @@ final class InlineAskScreenTests: XCTestCase {
         for _ in 0..<5 where !pick.isHittable { app.swipeUp() }
         XCTAssertTrue(pick.isEnabled)
         pick.tap()
-        // An answered card goes back to the Decide list, which has the tabs.
-        XCTAssertTrue(app.staticTexts["answered: Land it today"].waitForExistence(timeout: 10))
+        // An answered card goes back to the Decide list, which has the tabs,
+        // and the pick's line there is a button.
+        XCTAssertTrue(decidedLine(app).waitForExistence(timeout: 10))
 
         app.tabBars.buttons["Chat"].tap()
         let answered = app.buttons.matching(identifier: "ask-row-yd-4k2m-3").firstMatch
@@ -142,7 +149,7 @@ final class InlineAskScreenTests: XCTestCase {
         for _ in 0..<5 where !pick.isHittable { app.swipeUp() }
         XCTAssertTrue(pick.isEnabled)
         pick.tap()
-        XCTAssertTrue(app.staticTexts["answered: Land it today"].waitForExistence(timeout: 10))
+        XCTAssertTrue(decidedLine(app).waitForExistence(timeout: 10))
         XCTAssertTrue(app.eventually(timeout: 10) { !app.navigationBars["Decision"].exists }, "the answered card leaves for the list")
     }
 

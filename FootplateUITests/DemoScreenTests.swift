@@ -309,9 +309,13 @@ final class DemoScreenTests: XCTestCase {
 
         // The one question: opened, a pick made, answered and gone from
         // the waiting, kept in sight under the folded Decided row, which
-        // opens to the one decided before it.
+        // opens to the one decided before it. Each of those lines opens its
+        // card.
         app.tabBars.buttons["Decide"].tap()
-        let question = app.buttons.matching(NSPredicate(format: "label CONTAINS 'Land the departures cache'")).firstMatch
+        // Its card among the waiting, not its line once it is decided.
+        let question = app.buttons.matching(
+            NSPredicate(format: "label CONTAINS 'Land the departures cache' AND NOT label CONTAINS 'answered:'")
+        ).firstMatch
         XCTAssertTrue(question.waitForExistence(timeout: 10))
         attach(app, "Demo decide")
         question.tap()
@@ -326,24 +330,35 @@ final class DemoScreenTests: XCTestCase {
         XCTAssertEqual(copyCard.label, "Copied")
         option.tap()
         app.buttons["Pick"].tap()
-        XCTAssertTrue(app.staticTexts["answered: Land it today"].waitForExistence(timeout: 10))
+        let picked = decidedLine(app, "answered: Land it today")
+        XCTAssertTrue(picked.waitForExistence(timeout: 10))
         XCTAssertFalse(question.exists)
         XCTAssertTrue(app.staticTexts["Nothing waits for you."].exists)
-        XCTAssertFalse(app.staticTexts["answered: In minutes"].exists, "the history is folded")
+        let older = decidedLine(app, "answered: In minutes")
+        XCTAssertFalse(older.exists, "the history is folded")
         attach(app, "Demo decide with nothing waiting")
+        XCTAssertGreaterThanOrEqual(picked.frame.height, 48)
+        picked.tap()
+        readAnsweredCard(app, done: "answered: Land it today", picked: "Land it today", other: "After Friday")
         let decided = app.buttons["decide-decided"]
+        XCTAssertTrue(decided.waitForExistence(timeout: 10))
         XCTAssertEqual(decided.value as? String, "collapsed")
         decided.tap()
-        XCTAssertTrue(app.staticTexts["answered: In minutes"].waitForExistence(timeout: 10))
-        XCTAssertTrue(app.staticTexts["answered: Land it today"].exists)
+        XCTAssertTrue(older.waitForExistence(timeout: 10))
+        XCTAssertTrue(picked.exists)
         XCTAssertEqual(decided.value as? String, "expanded")
         attach(app, "Demo decide with the history open")
+        older.tap()
+        readAnsweredCard(app, done: "answered: In minutes", picked: "In minutes", other: "In words")
+        // Back finds the list as it was left, still open.
+        XCTAssertTrue(older.waitForExistence(timeout: 10))
+        XCTAssertEqual(decided.value as? String, "expanded")
         // Leaving Decide folds it again, and the last pick goes with it.
         app.tabBars.buttons["Lines"].tap()
         app.tabBars.buttons["Decide"].tap()
         XCTAssertTrue(app.staticTexts["Nothing waits for you."].waitForExistence(timeout: 10))
         XCTAssertEqual(decided.value as? String, "collapsed")
-        XCTAssertFalse(app.staticTexts["answered: Land it today"].exists)
+        XCTAssertFalse(picked.exists)
 
         // The line, and a bead's card with no page to open in a browser.
         app.tabBars.buttons["Lines"].tap()
@@ -380,10 +395,7 @@ final class DemoScreenTests: XCTestCase {
         app.buttons["Try a demo"].tap()
         XCTAssertTrue(app.tabBars.buttons["Decide"].waitForExistence(timeout: 10))
         app.tabBars.buttons["Decide"].tap()
-        XCTAssertTrue(
-            app.buttons.matching(NSPredicate(format: "label CONTAINS 'Land the departures cache'")).firstMatch
-                .waitForExistence(timeout: 10)
-        )
+        XCTAssertTrue(question.waitForExistence(timeout: 10))
         app.buttons["demo-leave"].tap()
         XCTAssertTrue(app.buttons["Try a demo"].waitForExistence(timeout: 10))
     }
@@ -442,6 +454,34 @@ final class DemoScreenTests: XCTestCase {
         attach(app, "Demo board.png opened")
         app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5)).tap()
         XCTAssertTrue(waitFor { !openedFull() }, "a tap shuts it")
+    }
+
+    /// A line under `Decided`: one button, its question and then `what`.
+    @MainActor
+    private func decidedLine(_ app: XCUIApplication, _ what: String) -> XCUIElement {
+        app.buttons.matching(NSPredicate(format: "label CONTAINS %@", what)).firstMatch
+    }
+
+    /// The card a decided line opened: it says `done`, has the row `picked`
+    /// selected and nothing to answer with, and a tap on the row `other`
+    /// changes nothing. Then Back, to the list it came from.
+    @MainActor
+    private func readAnsweredCard(_ app: XCUIApplication, done: String, picked: String, other: String) {
+        XCTAssertTrue(app.navigationBars["Decision"].waitForExistence(timeout: 10))
+        XCTAssertTrue(app.staticTexts[done].waitForExistence(timeout: 10))
+        let pickedRow = app.buttons.matching(NSPredicate(format: "label BEGINSWITH %@", picked)).firstMatch
+        let otherRow = app.buttons.matching(NSPredicate(format: "label BEGINSWITH %@", other)).firstMatch
+        XCTAssertTrue(pickedRow.isSelected, picked)
+        XCTAssertFalse(otherRow.isSelected, other)
+        XCTAssertFalse(otherRow.isEnabled, other)
+        otherRow.tap()
+        XCTAssertTrue(pickedRow.isSelected, picked)
+        XCTAssertFalse(otherRow.isSelected, other)
+        for answer in ["Pick", "Later", "Decline", "decision-ask"] {
+            XCTAssertFalse(app.buttons[answer].exists, answer)
+        }
+        attach(app, "Demo answered card, \(picked)")
+        app.navigationBars.buttons.element(boundBy: 0).tap()
     }
 
     /// The yard drawer's way out, apart from the banner's.

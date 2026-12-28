@@ -195,7 +195,8 @@ struct AskContextFilesView: View {
 
 /// The options list of an ask card: radio circles or several-pick boxes,
 /// 2-column picture tiles, text previews, recommended/default marks, why line
-/// and per-option follow-ons.
+/// and per-option follow-ons. An answered card draws the marks too, on for
+/// what stands, with nothing to press.
 struct AskOptionsView: View {
     var state: DecisionState
     var enabled: Bool
@@ -203,6 +204,10 @@ struct AskOptionsView: View {
     var choose: (Int64) -> Void
     var openPicture: (String) -> Void
     var saveFile: (String) -> Void
+
+    /// Each row and tile draws its circle or box: while it can be pressed,
+    /// and on an answered card, for what stands. The indents follow.
+    private var marked: Bool { enabled || !state.standing.isEmpty }
 
     var body: some View {
         VStack(alignment: .leading, spacing: 0) {
@@ -252,7 +257,7 @@ struct AskOptionsView: View {
                 Text(line)
                     .themeType(.meta)
                     .foregroundStyle(ThemeColor.textSecondary.color)
-                    .padding(.leading, enabled ? 60 : 0)
+                    .padding(.leading, marked ? 60 : 0)
                     .padding(.top, 4)
                     .accessibilityIdentifier("decision-recommended")
             }
@@ -264,7 +269,7 @@ struct AskOptionsView: View {
     /// one and its follow-ons below.
     @ViewBuilder
     private func optionRow(_ option: Choice) -> some View {
-        let selected = state.several ? state.ticked.contains(option.number) : state.chosen == option.number
+        let selected = state.isOn(option.number)
         let icon = state.several
             ? (selected ? "checkmark.square.fill" : "square")
             : (selected ? "largecircle.fill.circle" : "circle")
@@ -272,7 +277,7 @@ struct AskOptionsView: View {
             choose(option.number)
         } label: {
             HStack(alignment: .center, spacing: 12) {
-                if enabled {
+                if marked {
                     Image(systemName: icon)
                         .font(.system(size: 20))
                         .foregroundStyle(ThemeColor.textAccent.color)
@@ -316,6 +321,7 @@ struct AskOptionsView: View {
         }
         .buttonStyle(.plain)
         .disabled(!enabled)
+        .accessibilityAddTraits(state.standing.contains(option.number) ? .isSelected : [])
 
         if let file = option.file {
             VStack(alignment: .leading, spacing: 6) {
@@ -326,7 +332,7 @@ struct AskOptionsView: View {
                     openPicture: openPicture,
                     saveFile: saveFile
                 )
-                .padding(.leading, enabled ? 60 : 0)
+                .padding(.leading, marked ? 60 : 0)
                 .padding(.bottom, 8)
             }
             .frame(maxWidth: .infinity, alignment: .leading)
@@ -342,7 +348,7 @@ struct AskOptionsView: View {
         let under = state.follows(under: option.number)
         if !under.isEmpty {
             AskFollowRows(rows: under)
-                .padding(.leading, enabled ? 60 : 0)
+                .padding(.leading, marked ? 60 : 0)
                 .padding(.top, 4)
                 .padding(.bottom, 8)
         }
@@ -353,7 +359,7 @@ struct AskOptionsView: View {
     /// full screen without changing the choice; tapping elsewhere on the tile
     /// chooses or ticks it.
     private func optionTile(_ option: Choice) -> some View {
-        let selected = state.several ? state.ticked.contains(option.number) : state.chosen == option.number
+        let selected = state.isOn(option.number)
         let icon = state.several
             ? (selected ? "checkmark.square.fill" : "square")
             : (selected ? "largecircle.fill.circle" : "circle")
@@ -362,7 +368,7 @@ struct AskOptionsView: View {
                 choose(option.number)
             } label: {
                 HStack(alignment: .top, spacing: 8) {
-                    if enabled {
+                    if marked {
                         Image(systemName: icon)
                             .font(.system(size: 20))
                             .foregroundStyle(ThemeColor.textAccent.color)
@@ -399,6 +405,7 @@ struct AskOptionsView: View {
             }
             .buttonStyle(.plain)
             .disabled(!enabled)
+            .accessibilityAddTraits(state.standing.contains(option.number) ? .isSelected : [])
             Spacer(minLength: 0)
             if let file = option.file {
                 AskFileView(
@@ -418,7 +425,7 @@ struct AskOptionsView: View {
         .background(ThemeColor.surfaceRaised.color, in: RoundedRectangle(cornerRadius: 8))
         .overlay {
             RoundedRectangle(cornerRadius: 8)
-                .strokeBorder((selected && enabled ? ThemeColor.accent : ThemeColor.borderSubtle).color, lineWidth: 1)
+                .strokeBorder((selected && marked ? ThemeColor.accent : ThemeColor.borderSubtle).color, lineWidth: 1)
         }
         .contentShape(Rectangle())
     }
