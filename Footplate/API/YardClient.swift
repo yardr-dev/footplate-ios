@@ -383,13 +383,21 @@ final class YardClient: Sendable {
         try await answer(method: "Line", args: ["depot": depot], as: DepotLine.self)
     }
 
-    /// The harness kinds installed on the yard and the ways each can sign in.
-    /// The operator's call; a member or a yard before it is refused.
+    /// The harness kinds installed on the yard and the ways each can sign in,
+    /// with the yard's accounts. The operator's call; a member or a yard before
+    /// it is refused. `skip_models` has the yard run no harness's model list
+    /// before it answers, which the phone draws none of; a yard from before the
+    /// argument refuses it, and is asked without it.
     func providers() async throws -> ProvidersBoard {
-        try await answer(method: "Providers", args: [:], as: ProvidersBoard.self)
+        do {
+            return try await answer(method: "Providers", args: ["skip_models": true], as: ProvidersBoard.self)
+        } catch ApiError.refused(_, let message) where refusesArgument("skip_models", message, method: "Providers") {
+            return try await answer(method: "Providers", args: [:], as: ProvidersBoard.self)
+        }
     }
 
-    /// The kinds whose sign-in the yard has marked lost.
+    /// What the yard was last told of each provider's usage, and the kinds
+    /// whose sign-in it has marked lost.
     func providerStatus() async throws -> ProviderStatusBoard {
         try await answer(method: "ProviderStatus", args: [:], as: ProviderStatusBoard.self)
     }

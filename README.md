@@ -31,6 +31,18 @@ a device that is its operator's the Providers entry and the yard's switches
 (Shell cards, General cards, Upgrade notices), and on a member's one line, that Providers and Shell cards are the
 operator's.
 
+Providers shows what each account of the yard has used of its allowance: a
+section for each, such as `Anthropic · jo@example.com`, with the plan, how old
+the yard's word is, the groups and crew that run on it, and its usage windows. A
+window says how much is used, draws a bar with a tick where the yard would have
+it by now, says `Used up` where nothing is left, and says when it resets. Usage
+no account claims stands after them under its provider alone, as all of it does
+on a yard that tells no accounts. Below, under Sign-ins, each harness has its
+sign-in word and button, and an account of another way whose sign-in is lost
+says so in its own section. The usage is drawn as soon as it is answered,
+without waiting for the list of harnesses, and a refusal of either stands in its
+own part.
+
 At the right of the header of Decide, Lines and Pages a magnifier opens a search
 of the selected yard: beads, depots, lines and crew members, asked 300 ms after
 the typing stops, by titles and names, with the matches under their heads. The

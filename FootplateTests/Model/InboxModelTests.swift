@@ -1298,7 +1298,10 @@ final class InboxModelTests: XCTestCase {
             ProviderKind(kind: "pi", label: "Pi", installed: true, ways: ["Browser"], signedIn: ""),
             ProviderKind(kind: "kimi", label: "Kimi", installed: false),
         ])
-        laptop.providerStatusAnswer = ProviderStatusBoard(signedOut: [SignedOutKind(kind: "codex")])
+        laptop.providerStatusAnswer = ProviderStatusBoard(signedOut: [SignedOutKind(kind: "codex")], limits: [
+            ProviderLimits(source: "aiquokka", provider: "claude", login: "ambient", windows: [UsageWindow(label: "5h", usedPercent: 46)]),
+            ProviderLimits(source: "aiquokka", provider: "claude", login: "env:7c1a44d0", windows: [UsageWindow(label: "weekly", usedPercent: 12)]),
+        ])
 
         let providers = model.providersModel
         providers.open()
@@ -1310,6 +1313,11 @@ final class InboxModelTests: XCTestCase {
         XCTAssertEqual(state.rows?[2].action, .signIn)
         XCTAssertEqual(state.rows?[3].word, .notInstalled)
         XCTAssertNil(state.rows?[3].action)
+        // A yard that tells no accounts keeps those words, and its windows
+        // stand under their providers, no login's digest among them.
+        XCTAssertEqual(state.usage.map(\.title), ["claude", "claude"])
+        XCTAssertEqual(state.usage.map { $0.windows.map(\.label) }, [["5h"], ["weekly"]])
+        assertNoDigest(state.usage)
 
         laptop.providerStepAnswer = ProviderStepResult(bead: "yd-4k2m", ask: 3)
         nav.providersShown = true
@@ -1364,7 +1372,102 @@ final class InboxModelTests: XCTestCase {
 
         laptop.providerStatusRefuse = .refused(code: "error", message: "Provider status is not available.")
         await providers.refresh()
-        XCTAssertEqual(providers.state.error, "Provider status is not available.")
+        // A refusal stands in its own part, and the other part is drawn.
+        XCTAssertEqual(providers.state.usageError, "Provider status is not available.")
+        XCTAssertNil(providers.state.error)
+        XCTAssertEqual(providers.state.rows?.count, 4)
+        XCTAssertEqual(providers.state.usage, [])
+        laptop.providerStatusRefuse = nil
+
+        // A yard that tells its accounts words the rows by them, not by
+        // `signed_out`: the harness's own login, else the yard's key file.
+        func account(
+            _ kind: String, _ way: String, _ signedIn: String, _ name: String,
+            login: String = "ambient", provider: String = "claude", label: String = "Anthropic"
+        ) -> ProviderAccount {
+            ProviderAccount(
+                provider: provider, label: label, kind: kind, login: login, name: name,
+                way: way, signedIn: signedIn, sources: ["aiquokka"]
+            )
+        }
+        let accounts = ProvidersBoard(
+            kinds: laptop.providersAnswer.kinds + [
+                ProviderKind(kind: "grok", label: "Grok", installed: true, ways: ["Browser"]),
+                // Signed in, as the yard says it, with no account to speak for it.
+                ProviderKind(kind: "amp", label: "Amp", installed: true, ways: ["Browser"], signedIn: "login"),
+            ],
+            accounts: [
+                account("claude", "program", "yes", "jo@example.com"),
+                account("claude", "env_file", "lost", "env file of nightshift", login: "env:7c1a44d0"),
+                account("claude", "key", "lost", "your key"),
+                account("codex", "program", "lost", "your sign-in", provider: "codex", label: "OpenAI"),
+                account("pi", "key", "yes", "your key", provider: "pi", label: "Pi"),
+                account("kimi", "program", "lost", "your sign-in", provider: "kimi", label: "Moonshot"),
+            ]
+        )
+        laptop.providersAnswer = accounts
+        laptop.providerStatusAnswer.signedOut = [SignedOutKind(kind: "claude")]
+        laptop.providerStatusAnswer.limits.append(
+            ProviderLimits(source: "aiquokka", provider: "moonshot", login: "ambient", windows: [UsageWindow(label: "5h")])
+        )
+        await providers.refresh()
+        XCTAssertEqual(providers.state.rows?.map(\.word), [.signedIn, .lost, .signedIn, .notInstalled, nil, nil])
+        XCTAssertEqual(providers.state.rows?.map(\.action), [.signInAgain, .signInAgain, .signInAgain, nil, .signIn, .signInAgain])
+        XCTAssertEqual(providers.state.usage.map(\.title), [
+            "Anthropic · jo@example.com", "Anthropic · env file of nightshift", "Anthropic · your key",
+            "OpenAI · your sign-in", "Pi · your key", "Moonshot · your sign-in", "moonshot",
+        ])
+        // An account's lost sign-in is said by its kind's row, or else by it.
+        XCTAssertEqual(providers.state.usage.map(\.lost), [false, true, true, false, false, true, false])
+        XCTAssertEqual(providers.state.usage[0].windows.map(\.label), ["5h"])
+        XCTAssertEqual(providers.state.usage[1].windows.map(\.label), ["weekly"])
+        assertNoDigest(providers.state.usage)
+
+        // The usage does not wait for `Providers`, whose accounts it takes on
+        // when they come.
+        laptop.holdNextProviders = true
+        let listing = Task { await providers.refresh() }
+        let usageFirst = await waitFor("usage before the list", state: { providers.state }) { $0.reading && !$0.usageReading }
+        XCTAssertTrue(laptop.providersHeld)
+        XCTAssertNil(usageFirst.rows)
+        XCTAssertEqual(usageFirst.usage.map(\.title), ["claude", "claude", "moonshot"])
+        laptop.releaseProviders()
+        await listing.value
+        XCTAssertEqual(providers.state.usage.count, 7)
+
+        // Nor do the rows wait for the usage.
+        laptop.holdNextProviderStatus = true
+        let reading = Task { await providers.refresh() }
+        let listFirst = await waitFor("rows before the usage", state: { providers.state }) { !$0.reading && $0.usageReading }
+        XCTAssertTrue(laptop.providerStatusHeld)
+        XCTAssertEqual(listFirst.rows?.count, 6)
+        XCTAssertEqual(listFirst.usage.map(\.windows), Array(repeating: [], count: 6))
+        laptop.releaseProviderStatus()
+        await reading.value
+        XCTAssertFalse(providers.state.usageReading)
+
+        // Without accounts they do: their word is `signed_out`'s.
+        laptop.providersAnswer = ProvidersBoard(kinds: accounts.kinds)
+        laptop.holdNextProviderStatus = true
+        let listed = laptop.providerReads
+        let older = Task { await providers.refresh() }
+        _ = await waitFor("the list read", state: { self.laptop.providerReads }) { $0 > listed }
+        XCTAssertTrue(laptop.providerStatusHeld)
+        XCTAssertNil(providers.state.rows)
+        XCTAssertTrue(providers.state.reading)
+        laptop.releaseProviderStatus()
+        await older.value
+        XCTAssertEqual(providers.state.rows?.first?.word, .lost)
+
+        // A yard with neither call is said so, and nothing else.
+        laptop.providersRefuse = .refused(code: "error", message: "no such method Providers")
+        await providers.refresh()
+        XCTAssertNil(providers.state.rows)
+        XCTAssertNil(providers.state.error)
+        XCTAssertFalse(providers.state.usage.isEmpty, "the usage stands where only the list is missing")
+        laptop.providerStatusRefuse = .refused(code: "error", message: "no such method ProviderStatus")
+        await providers.refresh()
+        XCTAssertEqual(providers.state, ProvidersState())
     }
 
     func testAMemberYardTheOwnerRemovedLeavesWithOneSentence() async throws {
@@ -2438,6 +2541,27 @@ final class FakeFollowed: Followed {
     var providersRefuse: ApiError? = nil
     var providerStatusRefuse: ApiError? = nil
     var providerStepRefuse: ApiError? = nil
+    /// Holds the next `Providers` or `ProviderStatus` until it is released,
+    /// which answers it as it would have been.
+    var holdNextProviders = false
+    var holdNextProviderStatus = false
+    private var pendingProviders: CheckedContinuation<Void, Never>?
+    private var pendingProviderStatus: CheckedContinuation<Void, Never>?
+
+    /// How many `Providers` calls have been answered.
+    var providerReads = 0
+    var providersHeld: Bool { pendingProviders != nil }
+    var providerStatusHeld: Bool { pendingProviderStatus != nil }
+
+    func releaseProviders() {
+        pendingProviders?.resume()
+        pendingProviders = nil
+    }
+
+    func releaseProviderStatus() {
+        pendingProviderStatus?.resume()
+        pendingProviderStatus = nil
+    }
     /// What a run approval answers: the pairing a `user device pair`
     /// card opened, nil on any other, and what the card's follow-ons did,
     /// nil on a card that carried none.
@@ -2638,11 +2762,20 @@ final class FakeFollowed: Followed {
     }
 
     func providers() async throws -> ProvidersBoard {
+        if holdNextProviders {
+            holdNextProviders = false
+            await withCheckedContinuation { pendingProviders = $0 }
+        }
+        providerReads += 1
         if let providersRefuse { throw providersRefuse }
         return providersAnswer
     }
 
     func providerStatus() async throws -> ProviderStatusBoard {
+        if holdNextProviderStatus {
+            holdNextProviderStatus = false
+            await withCheckedContinuation { pendingProviderStatus = $0 }
+        }
         if let providerStatusRefuse { throw providerStatusRefuse }
         return providerStatusAnswer
     }

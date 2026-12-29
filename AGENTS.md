@@ -103,6 +103,10 @@ Under `Footplate/`:
 
   The drawer's foot is the selected yard's: an operator's has the Providers entry (`InboxState.providers`) and those rows; a yard that is read and has this device no operator's (`InboxState.notOperator`) has one line in their place, and a yard not yet read neither, since until then the two cannot be told apart.
 
+  `ProvidersModel` is the Providers sheet the entry opens: it reads `ProviderStatus` and `Providers` (with `skip_models`, which a yard from before it refuses and is asked without) side by side, each drawn as it answers, and `usageSections` puts each account's windows under it (the `limits` rows of its `sources` with its provider and login) and the rows no account claims after them; no login is in any text.
+
+  The rules of a window (used up, over pace, its amount, name and time words) are `Model/Limits.swift`, after footplate-android's `Limits.kt`; a Sign-ins row's word comes from the kind's accounts where the yard tells them, else from `signed_out` and `signed_in` as before.
+
   The header's yard line and the drawer's count read `InboxState.headYard`, `headUser` and `yardsCount`.
 
   `CardAnswers` holds Pick, Approve, Give, End and the confirm in front of each (`passingTheGate`: the unlock, or the ask's number typed back) for the `AnswerCard` it is passed, Decide's: `DecisionModel` is its `CardKeeper`, told what became of the answer.
@@ -226,6 +230,8 @@ Under `Footplate/`:
     - Decision and its About and Activity sheets (`DecisionSheets`).
 
     - Conversation.
+
+    - Providers (`ProvidersScreen`): each account's usage, a bar for each window with its pace tick, over the Sign-ins rows.
 
     - Search (`SearchScreen`), the sheet the magnifier, `SearchButton`, at the end of the header of Decide, Lines and Pages opens.
 

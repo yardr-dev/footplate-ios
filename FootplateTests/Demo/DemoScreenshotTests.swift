@@ -224,15 +224,39 @@ final class DemoScreenshotTests: XCTestCase {
 
         demo.inbox.providersModel.open()
         defer { demo.inbox.providersModel.leave() }
-        while demo.inbox.providersModel.state.rows == nil, ContinuousClock.now <= deadline {
+        while demo.inbox.providersModel.state.rows == nil || demo.inbox.providersModel.state.usageReading,
+              ContinuousClock.now <= deadline {
             try await Task.sleep(for: .milliseconds(10))
         }
         XCTAssertEqual(demo.inbox.providersModel.state.rows?.count, 4)
-        try await render(
-            ProvidersScreen(model: demo.inbox.providersModel, onClose: {}),
-            scene: scene, size: phone, style: .dark,
-            to: dir.appendingPathComponent("providers-iphone-dark.png")
-        )
+        XCTAssertEqual(demo.inbox.providersModel.state.usage.count, 3)
+        // As a phone shows it, and whole, in a window tall enough for all of it.
+        let whole = CGSize(width: phone.width, height: 1400)
+        for (style, look) in [(UIUserInterfaceStyle.dark, "dark"), (.light, "light")] {
+            for (size, name) in [(phone, "providers-iphone"), (whole, "providers-whole")] {
+                try await render(
+                    ProvidersScreen(model: demo.inbox.providersModel, onClose: {}),
+                    scene: scene, size: size, style: style,
+                    to: dir.appendingPathComponent("\(name)-\(look).png")
+                )
+            }
+        }
+        // At the largest text size a window's name, amount and `Used up` do not
+        // fit one row, and no word of them is broken to make them. Read off
+        // the picture, down at the second account.
+        let large = try await renderScreenshot(
+            ProvidersScreen(model: demo.inbox.providersModel, onClose: {})
+                .environment(\.dynamicTypeSize, .accessibility5),
+            scene: scene, size: whole, style: .dark,
+            to: dir.appendingPathComponent("providers-ax5-dark.png")
+        ) { view in
+            try await Task.sleep(for: .milliseconds(700))
+            let scroll = try XCTUnwrap(verticalScroll(in: view))
+            scroll.contentOffset.y = scroll.contentSize.height * 0.25
+            try await Task.sleep(for: .milliseconds(300))
+        }
+        let read = try words(in: large)
+        XCTAssertTrue(read.contains("Weekly") && read.contains("Used up"), "a word is broken or gone: \(read)")
 
         let edge = try Edge(origin: DemoTransport.origin, transport: demo.transport)
         let client = try edge.yardDirect(device: "demo")

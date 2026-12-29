@@ -135,24 +135,28 @@ let noYardWhy = "the account holds no yard of that name"
 
 /// Whether `message`, a yard's refusal of the call `method`, is a yard from
 /// before yardr v0.15.0 saying it takes no `weighed`: the word the phone
-/// adds once its person has passed the unlock. yardr's `named`
-/// (internal/rpc/api.go) words a stray name one of two ways, each ending in
-/// the names the call takes:
+/// adds once its person has passed the unlock.
+func refusesWeighed(_ message: String, method: String) -> Bool {
+    refusesArgument("weighed", message, method: method)
+}
+
+/// Whether `message`, a yard's refusal of the call `method`, is a yard that
+/// takes no argument `name`. yardr's `named` (internal/rpc/api.go) words a
+/// stray name one of two ways, each ending in the names the call takes:
 ///
 ///     argument "weighed": AnswerAsk has none of that name (it takes bead, ask, ...)
 ///     an argument: ApproveAsk has none of that name (it takes bead, ask, actor)
 ///
-/// The second is how it words the calls that run a command or carry a
-/// secret (ApproveAsk, GiveSecret): it never says the name, in case a
-/// client put a secret's value where a name goes. So it counts only where
-/// the names it lists leave `weighed` out; a yard that takes `weighed` is
-/// refusing something else. The first form's list is not read, and both
-/// are matched for the called method alone.
-func refusesWeighed(_ message: String, method: String) -> Bool {
-    if message.hasPrefix("argument \"weighed\": \(method) has none of that name (it takes ") {
+/// The second is how it words its `OperatorCalls` (ApproveAsk, GiveSecret,
+/// Providers): it never says the name, in case a client put a secret's value
+/// where a name goes. So it counts only where the names it lists leave `name`
+/// out; a yard that takes `name` is refusing something else. The first form's
+/// list is not read, and both are matched for the called method alone.
+func refusesArgument(_ name: String, _ message: String, method: String) -> Bool {
+    if message.hasPrefix("argument \"\(name)\": \(method) has none of that name (it takes ") {
         return true
     }
-    return message.hasPrefix("an argument: \(method) has none of that name (it takes ") && !message.contains("weighed")
+    return message.hasPrefix("an argument: \(method) has none of that name (it takes ") && !message.contains(name)
 }
 
 func bodyShape(_ body: String) -> Shape {

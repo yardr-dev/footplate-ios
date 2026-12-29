@@ -927,18 +927,63 @@ struct DemoYard: Sendable {
         return SwitchChange(key: turned.key, was: was, now: on)
     }
 
+    /// Two accounts of one harness, the machine's own and a group's env file,
+    /// and one whose sign-in is lost.
     func providers() -> ProvidersBoard {
         ProvidersBoard(kinds: [
             ProviderKind(kind: "claude", label: "Claude", installed: true, ways: ["Claude subscription", "API key"], signedIn: "account"),
             ProviderKind(kind: "codex", label: "Codex", installed: true, ways: ["ChatGPT"], signedIn: ""),
             ProviderKind(kind: "pi", label: "Pi", installed: true, ways: ["Browser"], signedIn: ""),
             ProviderKind(kind: "kimi", label: "Kimi", installed: false),
+        ], accounts: [
+            ProviderAccount(
+                provider: "claude", label: "Anthropic", kind: "claude", login: "ambient",
+                name: "guest@example.com", way: "program", signedIn: "yes", sources: ["aiquokka"],
+                groups: ["builders", "reviewers"], crew: [Self.coordinator, "signalman"]
+            ),
+            ProviderAccount(
+                provider: "claude", label: "Anthropic", kind: "claude", login: "env:7c1a44d0",
+                name: "own sign-in of nightshift", way: "env_file", signedIn: "yes", sources: ["aiquokka"],
+                groups: ["nightshift"]
+            ),
+            ProviderAccount(
+                provider: "codex", label: "OpenAI", kind: "codex", login: "ambient",
+                name: "your sign-in", way: "program", signedIn: "lost", sources: ["aiquokka"],
+                groups: ["drafters"]
+            ),
         ])
     }
 
+    /// What each account has used, by the clock, so that the resets are always
+    /// to come.
     func providerStatus() -> ProviderStatusBoard {
-        ProviderStatusBoard(signedOut: [
+        let now = clock()
+        func after(_ seconds: TimeInterval) -> String { stamped(now.addingTimeInterval(seconds)) }
+        // Each a little past what the screen says, so that one drawn a moment
+        // later still says it.
+        let hours: TimeInterval = 7830  // 2h 10m 30s
+        let days: TimeInterval = 275_400  // 3d 4h 30m
+        return ProviderStatusBoard(signedOut: [
             SignedOutKind(kind: "codex"),
+        ], limits: [
+            ProviderLimits(
+                source: "aiquokka", provider: "claude", login: "ambient", at: after(-300), plan: "Max",
+                windows: [
+                    UsageWindow(label: "5h", usedPercent: 46, targetPercent: 38, resetsAt: after(hours)),
+                    UsageWindow(label: "weekly", usedPercent: 62, targetPercent: 71, resetsAt: after(days)),
+                ]
+            ),
+            ProviderLimits(
+                source: "aiquokka", provider: "claude", login: "env:7c1a44d0", at: after(-3600), plan: "Pro",
+                windows: [
+                    UsageWindow(label: "5h", usedPercent: 12, targetPercent: 38, resetsAt: after(hours)),
+                    UsageWindow(label: "Weekly Fable", model: "Fable", usedPercent: 100, resetsAt: after(days)),
+                ]
+            ),
+            ProviderLimits(
+                source: "aiquokka", provider: "codex", login: "ambient", at: after(-900),
+                unknown: "source aiquokka: not logged in"
+            ),
         ])
     }
 

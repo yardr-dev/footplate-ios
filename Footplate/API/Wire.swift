@@ -309,9 +309,9 @@ struct Settings: Equatable, Sendable {
     }
 }
 
-/// What `ProviderStatus` answers: one entry for each harness kind whose
-/// sign-in was lost. The providers list supplies the kind's label and
-/// whether it is installed and has a sign-in way.
+/// A harness kind whose sign-in was lost, as `ProviderStatus` says it. The
+/// providers list supplies the kind's label and whether it is installed and has
+/// a sign-in way.
 struct SignedOutKind: Equatable, Sendable, Codable {
     var kind: String = ""
     var at: String = ""
@@ -319,16 +319,45 @@ struct SignedOutKind: Equatable, Sendable, Codable {
     var group: String = ""
 }
 
-struct ProviderStatusBoard: Equatable, Sendable, Codable {
+/// What `ProviderStatus` answers: the usage windows the yard was last told of
+/// each provider under each login, and the kinds whose sign-in was lost.
+struct ProviderStatusBoard: Equatable, Sendable {
     var signedOut: [SignedOutKind] = []
+    var limits: [ProviderLimits] = []
 
-    enum CodingKeys: String, CodingKey {
-        case signedOut = "signed_out"
-    }
-
-    init(signedOut: [SignedOutKind] = []) {
+    init(signedOut: [SignedOutKind] = [], limits: [ProviderLimits] = []) {
         self.signedOut = signedOut
+        self.limits = limits
     }
+}
+
+/// The latest answer of one of the yard's sources about one provider under one
+/// login: its plan and usage windows, or why it gave none.
+struct ProviderLimits: Equatable, Sendable {
+    var source: String = ""
+    var provider: String = ""
+    /// `ambient` for the yard machine's login, else a digest; never drawn.
+    var login: String = ""
+    /// When the answer last changed.
+    var at: String = ""
+    var plan: String = ""
+    var windows: [UsageWindow] = []
+    /// Why the provider gave no answer; empty for one.
+    var unknown: String = ""
+}
+
+/// One usage window. Every field after the label may be left out: a provider
+/// says a percent or a count, and not always when the window resets.
+struct UsageWindow: Equatable, Sendable {
+    var label: String = ""
+    /// The one model the window counts for; empty for one all models draw from.
+    var model: String = ""
+    var usedPercent: Double? = nil
+    /// The share of the window that has passed.
+    var targetPercent: Double? = nil
+    var resetsAt: String = ""
+    var used: Double? = nil
+    var limit: Double? = nil
 }
 
 /// One harness kind as `Providers` answers it.
@@ -353,12 +382,40 @@ struct ProviderKind: Equatable, Sendable, Codable {
     }
 }
 
-struct ProvidersBoard: Equatable, Sendable, Codable {
+struct ProvidersBoard: Equatable, Sendable {
     var kinds: [ProviderKind] = []
+    /// The yard's sign-ins, each with who runs on it; nil from a yard that
+    /// tells none.
+    var accounts: [ProviderAccount]? = nil
 
-    init(kinds: [ProviderKind] = []) {
+    init(kinds: [ProviderKind] = [], accounts: [ProviderAccount]? = nil) {
         self.kinds = kinds
+        self.accounts = accounts
     }
+}
+
+/// One of the yard's accounts, as `Providers` says it: a provider, a harness
+/// and a login together.
+struct ProviderAccount: Equatable, Sendable {
+    /// Who is paid, in the word the sources have for it, and as a person reads it.
+    var provider: String = ""
+    var label: String = ""
+    var kind: String = ""
+    /// `ambient`, a digest or `unknown:`, which joins the account to its limits
+    /// and is never drawn.
+    var login: String = ""
+    /// What to call it: the login's address, or whose key or env file it is.
+    var name: String = ""
+    /// `env_file`, `env_command`, `key` or `program`.
+    var way: String = ""
+    /// `yes`, `lost`, or empty where the yard cannot tell.
+    var signedIn: String = ""
+    /// The sources that say its limits.
+    var sources: [String] = []
+    /// The groups that start agents on it, and the crew members with a session
+    /// on it.
+    var groups: [String] = []
+    var crew: [String] = []
 }
 
 /// What `ProviderStep` answers: the bead and ask it filed or already holds.
@@ -1316,6 +1373,82 @@ extension SwitchChange: Codable {
         key = box.string(.key)
         was = box.bool(.was)
         now = box.bool(.now)
+    }
+}
+
+extension ProviderStatusBoard: Codable {
+    enum CodingKeys: String, CodingKey {
+        case limits
+        case signedOut = "signed_out"
+    }
+    init(from decoder: Decoder) throws {
+        let box = try decoder.container(keyedBy: CodingKeys.self)
+        // A kind that cannot be read is an error, as it always was, not none lost.
+        signedOut = try box.decodeIfPresent([SignedOutKind].self, forKey: .signedOut) ?? []
+        limits = box.list(.limits, of: ProviderLimits.self)
+    }
+}
+
+extension ProviderLimits: Codable {
+    enum CodingKeys: String, CodingKey { case source, provider, login, at, plan, windows, unknown }
+    init(from decoder: Decoder) throws {
+        let box = try decoder.container(keyedBy: CodingKeys.self)
+        source = box.string(.source)
+        provider = box.string(.provider)
+        login = box.string(.login)
+        at = box.string(.at)
+        plan = box.string(.plan)
+        windows = box.list(.windows, of: UsageWindow.self)
+        unknown = box.string(.unknown)
+    }
+}
+
+extension UsageWindow: Codable {
+    enum CodingKeys: String, CodingKey {
+        case label, model, used, limit
+        case usedPercent = "used_percent"
+        case targetPercent = "target_percent"
+        case resetsAt = "resets_at"
+    }
+    init(from decoder: Decoder) throws {
+        let box = try decoder.container(keyedBy: CodingKeys.self)
+        label = box.string(.label)
+        model = box.string(.model)
+        usedPercent = box.optional(.usedPercent, of: Double.self)
+        targetPercent = box.optional(.targetPercent, of: Double.self)
+        resetsAt = box.string(.resetsAt)
+        used = box.optional(.used, of: Double.self)
+        limit = box.optional(.limit, of: Double.self)
+    }
+}
+
+extension ProvidersBoard: Codable {
+    enum CodingKeys: String, CodingKey { case kinds, accounts }
+    init(from decoder: Decoder) throws {
+        let box = try decoder.container(keyedBy: CodingKeys.self)
+        // As `ProviderStatusBoard`'s: a kind that cannot be read is an error.
+        kinds = try box.decodeIfPresent([ProviderKind].self, forKey: .kinds) ?? []
+        accounts = box.optional(.accounts, of: [ProviderAccount].self)
+    }
+}
+
+extension ProviderAccount: Codable {
+    enum CodingKeys: String, CodingKey {
+        case provider, label, kind, login, name, way, sources, groups, crew
+        case signedIn = "signed_in"
+    }
+    init(from decoder: Decoder) throws {
+        let box = try decoder.container(keyedBy: CodingKeys.self)
+        provider = box.string(.provider)
+        label = box.string(.label)
+        kind = box.string(.kind)
+        login = box.string(.login)
+        name = box.string(.name)
+        way = box.string(.way)
+        signedIn = box.string(.signedIn)
+        sources = box.list(.sources, of: String.self)
+        groups = box.list(.groups, of: String.self)
+        crew = box.list(.crew, of: String.self)
     }
 }
 

@@ -1174,6 +1174,42 @@ final class YardClientTests: XCTestCase {
         }
     }
 
+    // `Providers` is asked with `skip_models`, so that the yard runs no model
+    // list. A yard from before the argument refuses it in yardr's words, in
+    // either form, and is asked again without it; any other refusal is the
+    // caller's.
+    func testProvidersIsAskedWithoutSkipModelsOfAYardThatTakesNone() async throws {
+        let f = try fixtures()
+        let board = #"{"result": {"kinds": [{"kind": "claude", "label": "Claude", "installed": true, "ways": [], "signed_in": ""}]}}"#
+        func made() -> [[String: Any]] {
+            fake.allRequests.filter { $0.path == "/user/call/Providers" }.map { $0.bodyObject() }
+        }
+        fake.nextFor(yard: "laptop", path: "/user/call/Providers", .json(200, board))
+        let answered = try await f.laptop.providers()
+        XCTAssertEqual(answered.kinds.map(\.kind), ["claude"])
+        XCTAssertNil(answered.accounts)
+        XCTAssertEqual(made().map { $0["skip_models"] as? Bool }, [true], "asked once")
+
+        for refusal in [
+            "an argument: Providers has none of that name (it takes none)",
+            #"argument "skip_models": Providers has none of that name (it takes none)"#,
+        ] {
+            let before = made().count
+            fake.nextFor(yard: "laptop", path: "/user/call/Providers", .refused(refusal), .json(200, board))
+            let again = try await f.laptop.providers()
+            XCTAssertEqual(again.kinds.map(\.kind), ["claude"], refusal)
+            XCTAssertEqual(made().dropFirst(before).map { $0["skip_models"] as? Bool }, [true, nil], refusal)
+        }
+
+        for refusal in ["no such method Providers", "an argument: Providers has none of that name (it takes skip_models, kind)"] {
+            let before = made().count
+            fake.nextFor(yard: "laptop", path: "/user/call/Providers", .refused(refusal))
+            let error = await raisedApiError { _ = try await f.laptop.providers() }
+            XCTAssertEqual(error, .refused(code: "error", message: refusal))
+            XCTAssertEqual(made().count - before, 1, "not asked again: \(refusal)")
+        }
+    }
+
     func testTheYardsBusyStreamIsBusyNotEdgeDown() async throws {
         let f = try fixtures()
         for header in ["5", nil, "soon"] as [String?] {

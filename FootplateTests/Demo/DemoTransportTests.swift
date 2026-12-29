@@ -95,6 +95,20 @@ final class DemoTransportTests: XCTestCase {
         XCTAssertEqual(providers.kinds[0].ways, ["Claude subscription", "API key"])
         let status = try await client.providerStatus()
         XCTAssertEqual(status.signedOut.map(\.kind), ["codex"])
+        // Two accounts of one harness, each with its windows, and a third
+        // whose sign-in is lost, which says the yard's reason.
+        let accounts = try XCTUnwrap(providers.accounts)
+        XCTAssertEqual(accounts.map(\.kind), ["claude", "claude", "codex"])
+        let sections = usageSections(accounts: accounts, limits: status.limits) { _ in false }
+        XCTAssertEqual(sections.map(\.title), [
+            "Anthropic · guest@example.com", "Anthropic · own sign-in of nightshift", "OpenAI · your sign-in",
+        ])
+        XCTAssertEqual(sections.map(\.windows.count), [2, 2, 0])
+        XCTAssertEqual(sections.map(\.reasons.count), [0, 0, 1])
+        XCTAssertTrue(sections[0].windows.contains { $0.overTarget })
+        XCTAssertTrue(sections[1].windows.contains { $0.usedUp })
+        XCTAssertEqual(sections[0].windows.map { $0.resets(at: Date()) }, ["resets in 2h 10m", "resets in 3d 4h"])
+        assertNoDigest(sections)
 
         let first = try await client.providerStep(kind: "claude", step: "sign_in", actor: "guest")
         XCTAssertEqual(first.bead, "yard-providers")
