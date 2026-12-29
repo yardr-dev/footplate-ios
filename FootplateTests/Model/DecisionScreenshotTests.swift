@@ -164,7 +164,7 @@ final class DecisionScreenshotTests: XCTestCase {
         // The sheet's rise takes its time to settle.
         try await Task.sleep(for: .milliseconds(700))
         XCTAssertEqual(horizontalScrolls(in: markdownWindow).count, 1, "the one fenced block scrolls")
-        try write(image(of: markdownWindow, in: markdownWindow), to: dir.appendingPathComponent("decision-markdown.png"), height: 1300)
+        try write(drawnImage(of: markdownWindow, in: markdownWindow), to: dir.appendingPathComponent("decision-markdown.png"), height: 1300)
         // Another sheet replaces the one that is up, and the presentation holds
         // through the swap: Activity in place of About, and then, as a chip in
         // one of its notes opens it, About at the bead the ask is about.
@@ -176,7 +176,7 @@ final class DecisionScreenshotTests: XCTestCase {
         try await Task.sleep(for: .milliseconds(1500))
         XCTAssertEqual(decision.state.sheet, .about("yd-train"))
         XCTAssertNotNil(markdownHost.presentedViewController, "About did not replace Activity")
-        try write(image(of: markdownWindow, in: markdownWindow), to: dir.appendingPathComponent("decision-chip-swap.png"), height: 1300)
+        try write(drawnImage(of: markdownWindow, in: markdownWindow), to: dir.appendingPathComponent("decision-chip-swap.png"), height: 1300)
         decision.closeSheet()
         let shut = ContinuousClock.now + .seconds(10)
         while markdownHost.presentedViewController != nil, ContinuousClock.now <= shut {
@@ -504,9 +504,9 @@ final class DecisionScreenshotTests: XCTestCase {
         try await Task.sleep(for: .milliseconds(700))
         // The windows above have said they left the card by now.
         decision.open(yard: "", bead: "yd-map", ask: 7)
-        let picture = image(of: hosting.view, in: window)
+        let picture = drawnImage(of: hosting.view, in: window)
         try write(picture, to: dir.appendingPathComponent("opened-again.png"), height: 1300)
-        let drawn = try words(in: picture)
+        let drawn = try words(in: picture.image)
         for kept in ["Hal from the depot", "7777", "not this week"] {
             XCTAssertTrue(drawn.contains(kept), "\(kept) is not drawn: \(drawn)")
         }
@@ -1475,19 +1475,19 @@ final class DecisionScreenshotTests: XCTestCase {
         XCTAssertEqual(screen.phase, .showing(try XCTUnwrap(home.pairingAnswered)))
         XCTAssertEqual(decision.state.done, "Ran it, then 1 more; 1 wait: ask 66 is stale")
         try await Task.sleep(for: .milliseconds(700))
-        let drawn = image(of: hosting.view, in: window)
+        let drawn = drawnImage(of: hosting.view, in: window)
         try write(drawn, to: dir.appendingPathComponent("pair-qr.png"), height: 874)
-        XCTAssertEqual(readQRPicture(drawn), qr, "the QR on the screen is the string the yard answered")
+        XCTAssertEqual(readQRPicture(drawn.image), qr, "the QR on the screen is the string the yard answered")
 
         // Ended: End ended it, and no code and no QR stand, on the same screen.
         await decision.endPairing()
         XCTAssertEqual(home.endings, 1)
         XCTAssertEqual(decision.state.pairing?.phase, .over(.ended))
         try await Task.sleep(for: .milliseconds(500))
-        let ended = image(of: hosting.view, in: window)
+        let ended = drawnImage(of: hosting.view, in: window)
         try write(ended, to: dir.appendingPathComponent("pair-ended.png"), height: 874)
         window.isHidden = true
-        XCTAssertNil(readQRPicture(ended), "an ended pairing draws no QR")
+        XCTAssertNil(readQRPicture(ended.image), "an ended pairing draws no QR")
         decision.leave()
 
         // The app leaves the front: the system takes a snapshot of the screen
@@ -1501,10 +1501,10 @@ final class DecisionScreenshotTests: XCTestCase {
                 scene: scene, height: 874
             )
             try await Task.sleep(for: .milliseconds(400))
-            let picture = image(of: hosted.view, in: aside)
+            let picture = drawnImage(of: hosted.view, in: aside)
             if phase == .background { try write(picture, to: dir.appendingPathComponent("pair-hidden.png"), height: 874) }
             aside.isHidden = true
-            XCTAssertEqual(readQRPicture(picture) == qr, reads, "scene phase \(phase)")
+            XCTAssertEqual(readQRPicture(picture.image) == qr, reads, "scene phase \(phase)")
         }
 
         // An operator's approval of a member's pairing: End is the member's
@@ -1517,10 +1517,10 @@ final class DecisionScreenshotTests: XCTestCase {
             scene: scene, height: 874
         )
         try await Task.sleep(for: .milliseconds(400))
-        let memberPicture = image(of: memberHosted.view, in: memberWindow)
+        let memberPicture = drawnImage(of: memberHosted.view, in: memberWindow)
         try write(memberPicture, to: dir.appendingPathComponent("pair-qr-member.png"), height: 874)
         memberWindow.isHidden = true
-        XCTAssertEqual(readQRPicture(memberPicture), qr)
+        XCTAssertEqual(readQRPicture(memberPicture.image), qr)
     }
 
     /// A weight sentence carrying a Trojan pack file name, as the yard
@@ -1641,10 +1641,10 @@ final class DecisionScreenshotTests: XCTestCase {
             hosting.view.setNeedsLayout()
             hosting.view.layoutIfNeeded()
         }
-        let rendered = image(of: hosting.view, in: window)
+        let rendered = drawnImage(of: hosting.view, in: window)
         try write(rendered, to: file, height: height)
         window.isHidden = true
-        return rendered
+        return rendered.image
     }
 
     /// The card with the file a row of it opens, as it is presented: the
@@ -1668,7 +1668,7 @@ final class DecisionScreenshotTests: XCTestCase {
         // The sheet's rise takes its time to settle.
         try await Task.sleep(for: .milliseconds(700))
         XCTAssertNotNil(decision.state.text, "presenting the sheet left the card")
-        try write(image(of: window, in: window), to: file, height: 874)
+        try write(drawnImage(of: window, in: window), to: file, height: 874)
         decision.closeText()
         while hosting.presentedViewController != nil, ContinuousClock.now <= deadline {
             try await Task.sleep(for: .milliseconds(10))
@@ -1688,23 +1688,30 @@ final class DecisionScreenshotTests: XCTestCase {
     }
 
     private func image(of drawn: UIView, in window: UIWindow) -> UIImage {
+        drawnImage(of: drawn, in: window).image
+    }
+
+    private func drawnImage(of drawn: UIView, in window: UIWindow) -> (image: UIImage, drew: Bool) {
         drawn.layoutIfNeeded()
         let format = UIGraphicsImageRendererFormat()
         format.scale = 3
-        return UIGraphicsImageRenderer(bounds: window.bounds, format: format).image { _ in
-            drawn.drawHierarchy(in: window.bounds, afterScreenUpdates: true)
+        var drew = false
+        let image = UIGraphicsImageRenderer(bounds: window.bounds, format: format).image { _ in
+            drew = drawn.drawHierarchy(in: window.bounds, afterScreenUpdates: true)
         }
+        return (image, drew)
     }
 
     private func snapshot(_ drawn: UIView, in window: UIWindow, to file: URL, height: CGFloat) throws {
-        try write(image(of: drawn, in: window), to: file, height: height)
+        try write(drawnImage(of: drawn, in: window), to: file, height: height)
     }
 
-    private func write(_ image: UIImage, to file: URL, height: CGFloat) throws {
+    private func write(_ drawn: (image: UIImage, drew: Bool), to file: URL, height: CGFloat) throws {
+        let image = drawn.image
         let png = try XCTUnwrap(image.pngData(), "the rendered screen has no PNG")
         XCTAssertEqual(image.size, CGSize(width: 402, height: height))
         try png.write(to: file)
-        XCTAssertGreaterThan(png.count, 10000, "the rendered screen looks blank")
+        assertDrawn(image, drew: drawn.drew)
     }
 
     /// Count rust-colored pixels in a rendered screen region. This catches a

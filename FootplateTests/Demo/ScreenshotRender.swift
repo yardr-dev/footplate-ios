@@ -8,7 +8,8 @@ import XCTest
 // in a window of a given size in points, dressed as the app's scene dresses
 // it, and drawn at a given scale. A window draw has no status bar and no home
 // indicator, since the system draws both. `DemoScreenshotTests` draws the demo's
-// screens with it and `StoreShotsTests` the store listing's.
+// screens with it and `StoreShotsTests` the store listing's. Whether a draw
+// shows anything, `assertDrawn`, is every screenshot class's check.
 
 /// The words a drawn image shows, line by line. SwiftUI draws its text
 /// without a UILabel, so a test that asks what stands on screen reads the
@@ -20,6 +21,45 @@ func words(in image: UIImage) throws -> String {
     let handler = VNImageRequestHandler(cgImage: bitmap, options: [:])
     try handler.perform([request])
     return (request.results ?? []).compactMap { $0.topCandidates(1).first?.string }.joined(separator: "\n")
+}
+
+/// A drawn picture's pixels as 8-bit RGBA, row by row from the top,
+/// whatever depth it was drawn at.
+func bytes(of image: UIImage) throws -> Data {
+    let bitmap = try XCTUnwrap(image.cgImage, "nothing drawn")
+    let row = bitmap.width * 4
+    let context = try XCTUnwrap(CGContext(
+        data: nil, width: bitmap.width, height: bitmap.height, bitsPerComponent: 8, bytesPerRow: row,
+        space: CGColorSpaceCreateDeviceRGB(), bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue
+    ))
+    context.draw(bitmap, in: CGRect(x: 0, y: 0, width: bitmap.width, height: bitmap.height))
+    return Data(bytes: try XCTUnwrap(context.data), count: row * bitmap.height)
+}
+
+/// Whether a drawn picture shows nothing: every fourth pixel in both directions
+/// is one colour, a channel within 2 of the first pixel's. A grid, as a debug
+/// build is slow over every pixel of some hundred shots. The PNG's size says
+/// nothing of it: a window too tall to be drawn comes out transparent all over,
+/// and its PNG is large all the same (footplate-ios-yd7z).
+func looksBlank(_ image: UIImage) -> Bool {
+    guard let bitmap = image.cgImage, let pixels = try? bytes(of: image) else { return true }
+    for y in stride(from: 0, to: bitmap.height, by: 4) {
+        for x in stride(from: 0, to: bitmap.width, by: 4) {
+            let start = (y * bitmap.width + x) * 4
+            for channel in 0..<4 where abs(Int(pixels[start + channel]) - Int(pixels[channel])) > 2 {
+                return false
+            }
+        }
+    }
+    return true
+}
+
+/// Fails where a drawn picture shows nothing. `drew` is what `drawHierarchy`
+/// answered: named in the failure and never failed on by itself, as it answers
+/// false for a view only partly drawn.
+func assertDrawn(_ image: UIImage, drew: Bool? = nil, file: StaticString = #filePath, line: UInt = #line) {
+    let answer = drew.map { " (drawHierarchy answered \($0))" } ?? ""
+    XCTAssertFalse(looksBlank(image), "the rendered screen looks blank\(answer)", file: file, line: line)
 }
 
 /// Waits on `match`, and fails past ten seconds.
@@ -84,12 +124,13 @@ func renderScreenshot(
     let renderer = UIGraphicsImageRenderer(bounds: window.bounds, format: format)
     // The window and not its controller's view: a sheet stands over the view,
     // in the window's own layers.
+    var drew = false
     let image = renderer.image { _ in
-        window.drawHierarchy(in: window.bounds, afterScreenUpdates: true)
+        drew = window.drawHierarchy(in: window.bounds, afterScreenUpdates: true)
     }
     let png = try XCTUnwrap(image.pngData(), "the rendered screen has no PNG")
     XCTAssertEqual(image.size, size)
     try png.write(to: file)
-    XCTAssertGreaterThan(png.count, 10000, "the rendered screen looks blank")
+    assertDrawn(image, drew: drew)
     return image
 }

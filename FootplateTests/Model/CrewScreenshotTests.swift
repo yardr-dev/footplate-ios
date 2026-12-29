@@ -1644,12 +1644,13 @@ final class CrewScreenshotTests: XCTestCase {
         window.layoutIfNeeded()
         let format = UIGraphicsImageRendererFormat()
         format.scale = 3
+        var drew = false
         let image = UIGraphicsImageRenderer(bounds: window.bounds, format: format).image { _ in
-            window.drawHierarchy(in: window.bounds, afterScreenUpdates: true)
+            drew = window.drawHierarchy(in: window.bounds, afterScreenUpdates: true)
         }
         let png = try XCTUnwrap(image.pngData(), "the rendered screen has no PNG")
         try png.write(to: file)
-        XCTAssertGreaterThan(png.count, 10000, "the rendered screen looks blank")
+        assertDrawn(image, drew: drew)
     }
 
     /// A chip's tap (footplate-ios-f9qs): the bead's card as a sheet
@@ -2130,12 +2131,13 @@ final class CrewScreenshotTests: XCTestCase {
         window.layoutIfNeeded()
         let format = UIGraphicsImageRendererFormat()
         format.scale = 3
+        var drew = false
         let image = UIGraphicsImageRenderer(bounds: window.bounds, format: format).image { _ in
-            window.drawHierarchy(in: window.bounds, afterScreenUpdates: true)
+            drew = window.drawHierarchy(in: window.bounds, afterScreenUpdates: true)
         }
         let png = try XCTUnwrap(image.pngData(), "the rendered screen has no PNG")
         try png.write(to: dir.appendingPathComponent("switch-thirteen-end.png"))
-        XCTAssertGreaterThan(png.count, 10000, "the rendered screen looks blank")
+        assertDrawn(image, drew: drew)
         XCTAssertTrue(try words(in: image).contains("Pair another yard"), "the end of the list has the add row")
         window.isHidden = true
 
@@ -2183,13 +2185,14 @@ final class CrewScreenshotTests: XCTestCase {
         let format = UIGraphicsImageRendererFormat()
         format.scale = 3
         let renderer = UIGraphicsImageRenderer(bounds: window.bounds, format: format)
+        var drew = false
         let image = renderer.image { _ in
-            hosting.view.drawHierarchy(in: window.bounds, afterScreenUpdates: true)
+            drew = hosting.view.drawHierarchy(in: window.bounds, afterScreenUpdates: true)
         }
         let png = try XCTUnwrap(image.pngData(), "the rendered screen has no PNG")
         XCTAssertEqual(image.size, CGSize(width: 402, height: 874))
         try png.write(to: file)
-        XCTAssertGreaterThan(png.count, 10000, "the rendered screen looks blank")
+        assertDrawn(image, drew: drew)
         window.isHidden = true
     }
 
@@ -2214,13 +2217,14 @@ final class CrewScreenshotTests: XCTestCase {
         let format = UIGraphicsImageRendererFormat()
         format.scale = 3
         let renderer = UIGraphicsImageRenderer(bounds: window.bounds, format: format)
+        var drew = false
         let image = renderer.image { _ in
-            window.drawHierarchy(in: window.bounds, afterScreenUpdates: true)
+            drew = window.drawHierarchy(in: window.bounds, afterScreenUpdates: true)
         }
         let png = try XCTUnwrap(image.pngData(), "the rendered screen has no PNG")
         XCTAssertEqual(image.size, CGSize(width: 402, height: 874))
         try png.write(to: file)
-        XCTAssertGreaterThan(png.count, 10000, "the rendered screen looks blank")
+        assertDrawn(image, drew: drew)
         return window
     }
 

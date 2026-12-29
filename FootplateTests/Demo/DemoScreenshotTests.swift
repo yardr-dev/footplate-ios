@@ -192,19 +192,6 @@ final class DemoScreenshotTests: XCTestCase {
         return step
     }
 
-    /// A drawn picture's pixels as 8-bit RGBA, row by row from the top,
-    /// whatever depth it was drawn at.
-    private func bytes(of image: UIImage) throws -> Data {
-        let bitmap = try XCTUnwrap(image.cgImage, "nothing drawn")
-        let row = bitmap.width * 4
-        let context = try XCTUnwrap(CGContext(
-            data: nil, width: bitmap.width, height: bitmap.height, bitsPerComponent: 8, bytesPerRow: row,
-            space: CGColorSpaceCreateDeviceRGB(), bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue
-        ))
-        context.draw(bitmap, in: CGRect(x: 0, y: 0, width: bitmap.width, height: bitmap.height))
-        return Data(bytes: try XCTUnwrap(context.data), count: row * bitmap.height)
-    }
-
     /// The colour of a drawn picture at a point of the window.
     private func colour(of image: UIImage, at point: CGPoint) throws -> [UInt8] {
         let row = Int(image.size.width * image.scale)

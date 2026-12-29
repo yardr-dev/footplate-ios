@@ -105,12 +105,13 @@ final class NotifyScreenshotTests: XCTestCase {
         let format = UIGraphicsImageRendererFormat()
         format.scale = 3
         let renderer = UIGraphicsImageRenderer(bounds: window.bounds, format: format)
+        var drew = false
         let image = renderer.image { _ in
-            hosting.view.drawHierarchy(in: window.bounds, afterScreenUpdates: true)
+            drew = hosting.view.drawHierarchy(in: window.bounds, afterScreenUpdates: true)
         }
         let png = try XCTUnwrap(image.pngData(), "the rendered telling has no PNG")
         try png.write(to: file)
-        XCTAssertGreaterThan(png.count, 5000, "the rendered telling looks blank")
+        assertDrawn(image, drew: drew)
         window.isHidden = true
     }
 }

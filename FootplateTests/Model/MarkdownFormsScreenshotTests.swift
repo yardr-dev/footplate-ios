@@ -113,13 +113,14 @@ final class MarkdownFormsScreenshotTests: XCTestCase {
         drawn.layoutIfNeeded()
         let format = UIGraphicsImageRendererFormat()
         format.scale = 3
+        var drew = false
         let image = UIGraphicsImageRenderer(bounds: window.bounds, format: format).image { _ in
-            drawn.drawHierarchy(in: window.bounds, afterScreenUpdates: true)
+            drew = drawn.drawHierarchy(in: window.bounds, afterScreenUpdates: true)
         }
         let png = try XCTUnwrap(image.pngData(), "the rendered screen has no PNG")
         XCTAssertEqual(image.size, CGSize(width: 402, height: height))
         try png.write(to: file)
-        XCTAssertGreaterThan(png.count, 10000, "the rendered screen looks blank")
+        assertDrawn(image, drew: drew)
     }
 
     /// The scroll views that scroll sideways: the tables, which are short,

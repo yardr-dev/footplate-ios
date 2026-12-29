@@ -413,13 +413,14 @@ final class TabsScreenshotTests: XCTestCase {
         let format = UIGraphicsImageRendererFormat()
         format.scale = 3
         let renderer = UIGraphicsImageRenderer(bounds: window.bounds, format: format)
+        var drew = false
         let image = renderer.image { _ in
-            hosting.view.drawHierarchy(in: window.bounds, afterScreenUpdates: true)
+            drew = hosting.view.drawHierarchy(in: window.bounds, afterScreenUpdates: true)
         }
         let png = try XCTUnwrap(image.pngData(), "the rendered screen has no PNG")
         XCTAssertEqual(image.size, size)
         try png.write(to: file)
-        XCTAssertGreaterThan(png.count, 10000, "the rendered screen looks blank")
+        assertDrawn(image, drew: drew)
         window.isHidden = true
         return image
     }
@@ -457,20 +458,21 @@ final class TabsScreenshotTests: XCTestCase {
         let format = UIGraphicsImageRendererFormat()
         format.scale = 3
         var seen: [String] = []
+        var drew = false
         var last = UIImage()
         for stop in Array(stride(from: CGFloat(0), to: end, by: step)) + [end] {
             scroll.contentOffset.y = stop
             try await Task.sleep(for: .milliseconds(300))
             window.layoutIfNeeded()
             last = UIGraphicsImageRenderer(bounds: window.bounds, format: format).image { _ in
-                window.drawHierarchy(in: window.bounds, afterScreenUpdates: true)
+                drew = window.drawHierarchy(in: window.bounds, afterScreenUpdates: true)
             }
             seen.append(try words(in: last))
         }
         let png = try XCTUnwrap(last.pngData(), "the rendered screen has no PNG")
         XCTAssertEqual(last.size, size)
         try png.write(to: file)
-        XCTAssertGreaterThan(png.count, 10000, "the rendered screen looks blank")
+        assertDrawn(last, drew: drew)
         return seen.joined(separator: "\n")
     }
 
