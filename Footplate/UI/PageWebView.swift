@@ -5,6 +5,9 @@ import CryptoKit
 enum PageNavigation: Equatable {
     case allow
     case browse(URL)
+    /// A link of the page to a file of its own, by the file's name: the page's
+    /// address is made up, so nothing is there to open.
+    case file(String)
     case cancel
 }
 
@@ -13,9 +16,24 @@ func navigate(url: URL, linkActivated: Bool, first: inout Bool, pageURL: URL? = 
         first = false
         return .allow
     }
-    guard linkActivated, let scheme = url.scheme?.lowercased(), scheme == "http" || scheme == "https",
+    guard linkActivated else { return .cancel }
+    if let pageURL, let name = ownFileName(url, page: pageURL) { return .file(name) }
+    guard let scheme = url.scheme?.lowercased(), scheme == "http" || scheme == "https",
           let host = url.host, !host.isEmpty else { return .cancel }
     return .browse(url)
+}
+
+/// The name of the page's own file that `url` names, as a relative link to it
+/// resolves: the last element of the path on the page's scheme and host,
+/// percent-decoded, without query or fragment. Nil for any other address, the
+/// page's own among them.
+private func ownFileName(_ url: URL, page: URL) -> String? {
+    guard url.scheme?.lowercased() == page.scheme?.lowercased(),
+          url.host?.lowercased() == page.host?.lowercased(),
+          let parts = URLComponents(url: url, resolvingAgainstBaseURL: false),
+          let last = parts.percentEncodedPath.split(separator: "/", omittingEmptySubsequences: false).last,
+          !last.isEmpty else { return nil }
+    return String(last).removingPercentEncoding ?? String(last)
 }
 
 let pageContentRules = """
@@ -118,6 +136,8 @@ struct PageHTML: View {
     /// What a pull at the top of a page that fills the screen asks for, which
     /// the spinner waits on; nil where there is nothing to pull for.
     var pull: (@MainActor () async -> Void)? = nil
+    /// A link of the page to a file of its own was tapped, by its name.
+    var openFile: (String) -> Void = { _ in }
     let read: () async -> String?
 
     @State private var content: (html: String, rules: WKContentRuleList)?
@@ -130,13 +150,14 @@ struct PageHTML: View {
                     PageWebView(html: content.html, rules: content.rules,
                                 pageURL: pageURL(origin: origin, name: name, bead: bead),
                                 scriptedPolicy: scriptedPolicy, deck: deck,
-                                board: file.pageKind == "board", anchor: anchor, pull: pull)
+                                board: file.pageKind == "board", anchor: anchor, pull: pull,
+                                openFile: openFile)
                         .frame(maxWidth: .infinity, maxHeight: .infinity)
                         .clipped()
                 } else {
                     PageWebView(html: content.html, rules: content.rules,
                                 pageURL: pageURL(origin: origin, name: name, bead: bead),
-                                scriptedPolicy: scriptedPolicy)
+                                scriptedPolicy: scriptedPolicy, openFile: openFile)
                         .frame(maxWidth: .infinity)
                         .frame(height: 400)
                         .clipped()
@@ -180,6 +201,7 @@ struct PageWebView: View {
     var board = false
     var anchor: String? = nil
     var pull: (@MainActor () async -> Void)? = nil
+    var openFile: (String) -> Void = { _ in }
     @State private var terminated = false
     @State private var reloadID = UUID()
     @State private var link: URL?
@@ -192,7 +214,7 @@ struct PageWebView: View {
                         board: board, anchor: anchor,
                         // A presented deck is its slides alone.
                         pull: deck?.presenting == true ? nil : pull,
-                        terminated: $terminated, link: $link)
+                        openFile: openFile, terminated: $terminated, link: $link)
             if terminated {
                 VStack(spacing: 12) {
                     Text("This page stopped.")
@@ -232,6 +254,7 @@ private struct PageKitView: UIViewRepresentable {
     let board: Bool
     let anchor: String?
     let pull: (@MainActor () async -> Void)?
+    let openFile: (String) -> Void
     @Binding var terminated: Bool
     @Binding var link: URL?
     @Environment(\.openURL) private var openURL
@@ -240,7 +263,7 @@ private struct PageKitView: UIViewRepresentable {
     private var address: URL { pageLocation(pageURL, at: anchor) }
 
     func makeCoordinator() -> Coordinator {
-        Coordinator(openURL: openURL, pageURL: address, reloadID: reloadID,
+        Coordinator(openURL: openURL, openFile: openFile, pageURL: address, reloadID: reloadID,
                     terminated: $terminated, link: $link)
     }
 
@@ -276,6 +299,7 @@ private struct PageKitView: UIViewRepresentable {
 
     func updateUIView(_ view: WKWebView, context: Context) {
         context.coordinator.openURL = openURL
+        context.coordinator.openFile = openFile
         context.coordinator.offer(pull, on: view)
         if context.coordinator.reloadID != reloadID {
             context.coordinator.reloadID = reloadID
@@ -293,6 +317,7 @@ private struct PageKitView: UIViewRepresentable {
 
     final class Coordinator: NSObject, WKNavigationDelegate, WKUIDelegate {
         var openURL: OpenURLAction
+        var openFile: (String) -> Void
         var handler: PageSchemeHandler?
         var fit: BoardFit?
         private var pull: (@MainActor () async -> Void)?
@@ -302,9 +327,10 @@ private struct PageKitView: UIViewRepresentable {
         @Binding var terminated: Bool
         @Binding var link: URL?
 
-        init(openURL: OpenURLAction, pageURL: URL, reloadID: UUID,
+        init(openURL: OpenURLAction, openFile: @escaping (String) -> Void, pageURL: URL, reloadID: UUID,
              terminated: Binding<Bool>, link: Binding<URL?>) {
             self.openURL = openURL
+            self.openFile = openFile
             self.pageURL = pageURL
             self.reloadID = reloadID
             self._terminated = terminated
@@ -351,6 +377,9 @@ private struct PageKitView: UIViewRepresentable {
                 return .allow
             case .browse(let url):
                 link = url
+                return .cancel
+            case .file(let name):
+                openFile(name)
                 return .cancel
             case .cancel:
                 return .cancel

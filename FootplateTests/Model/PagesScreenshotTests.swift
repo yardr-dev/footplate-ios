@@ -54,6 +54,7 @@ final class PagesScreenshotTests: XCTestCase {
             ?? FileManager.default.temporaryDirectory.appendingPathComponent("pages-shots")
         try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
         try await renderOutsideLinks(scene: scene, to: dir)
+        try await renderFilms(scene: scene, to: dir, scriptedPolicy: scriptedPolicy)
         for (style, word) in [(UIUserInterfaceStyle.light, "light"), (.dark, "dark")] {
             // The list is the root of the Pages tab's own stack, the fourth
             // of the tabs, with the demo yard's page in it: the one yard
@@ -292,19 +293,95 @@ final class PagesScreenshotTests: XCTestCase {
         }
     }
 
+    /// A version's films (footplate-ios-pn98), which the page's own players
+    /// cannot play: the line over the page, the Films sheet that a link of the
+    /// page to one of them opens, with their rows and no picture, and neither on
+    /// a version that has none. The page is one the yard lets run scripts, so
+    /// that the test can click its link, which WebKit takes as a link followed,
+    /// as a finger's tap is.
+    private func renderFilms(scene: UIWindowScene, to dir: URL, scriptedPolicy: String) async throws {
+        let html = Data("""
+        <!doctype html><html><head><meta name="viewport" content="width=device-width, initial-scale=1">
+        <style>:root { color-scheme: light dark; } body { margin: 20px; font: 17px/1.5 system-ui; }
+        video { width: 100%; aspect-ratio: 16 / 9; }</style></head>
+        <body><h1>The last trains</h1><video controls src="night%20service.mp4"></video>
+        <p><a id="night" href="night%20service.mp4" download>Night service</a></p></body></html>
+        """.utf8)
+        let plain = Data("<!doctype html><h1>The timetable</h1>".utf8)
+        let route = PageRoute(yard: "", bead: "yd-report")
+        let home = FakeFollowed()
+        var page = publishedPage(firstHTML: plain, latestHTML: html)
+        page.scriptedPolicy = scriptedPolicy
+        page.notes[2].files = [
+            page.notes[2].files[0],
+            BlobRef(hash: sha256Hex(Data("night".utf8)), kind: "video/mp4", bytes: 2_990_000, name: "night service.mp4"),
+            BlobRef(hash: sha256Hex(Data("platform".utf8)), kind: "image/png", bytes: 42, name: "platform.png"),
+            BlobRef(hash: sha256Hex(Data("day".utf8)), kind: "video/mp4", bytes: 5_557_452, name: "day.mp4"),
+        ]
+        home.beads[route.bead] = page
+        home.blobs[sha256Hex(html)] = html
+        home.blobs[sha256Hex(plain)] = plain
+
+        func view(_ model: PagesModel) -> some View {
+            NavigationStack { PageView(model: model, route: route, openBead: { _ in }) }.environment(Films())
+        }
+        func sheet(of root: UIView) -> UIViewController? { root.window?.rootViewController?.presentedViewController }
+
+        for (style, look) in [(UIUserInterfaceStyle.light, "light"), (.dark, "dark")] {
+            let size = CGSize(width: 402, height: 874)
+            try await renderScreenshot(
+                view(PagesModel(followers: { ["": home] })), scene: scene, size: size, style: style,
+                to: dir.appendingPathComponent("films-line-\(look).png")
+            ) { root in
+                let web = try await self.loadedPage(in: root)
+                try await self.seeWords(["2 films. Play them here."], in: try XCTUnwrap(root.window))
+                try await self.captureWebContent(web)
+            }
+            try await renderScreenshot(
+                view(PagesModel(followers: { ["": home] })), scene: scene, size: size, style: style,
+                to: dir.appendingPathComponent("films-sheet-\(look).png")
+            ) { root in
+                let web = try await self.loadedPage(in: root)
+                _ = try await web.evaluateJavaScript("document.getElementById('night').click()")
+                let read = try await self.seeWords(
+                    ["Films", "night service.mp4", "day.mp4", "Play"], in: try XCTUnwrap(root.window))
+                XCTAssertFalse(read.contains("platform"), "no picture: \(read)")
+                XCTAssertNotNil(sheet(of: root))
+            }
+        }
+
+        // A version picked with no film closes the sheet, and has no line.
+        let picked = PagesModel(followers: { ["": home] })
+        try await renderScreenshot(
+            view(picked), scene: scene, size: CGSize(width: 402, height: 874), style: .light,
+            to: dir.appendingPathComponent("films-none.png")
+        ) { root in
+            let web = try await self.loadedPage(in: root)
+            _ = try await web.evaluateJavaScript("document.getElementById('night').click()")
+            try await self.until("the sheet") { sheet(of: root) != nil }
+            picked.select(0)
+            try await self.until("the sheet gone") { sheet(of: root) == nil }
+            try await self.captureWebContent(try await self.loadedPage(in: root))
+            let read = try await self.seeWords(["The timetable"], in: try XCTUnwrap(root.window))
+            XCTAssertFalse(read.localizedCaseInsensitiveContains("film"), read)
+        }
+    }
+
     /// Waits until the window, sheet and all, shows each of `said`: SwiftUI
-    /// draws a change some time after the model holds it.
-    private func seeWords(_ said: [String], in window: UIWindow) async throws {
+    /// draws a change some time after the model holds it. Answers what it read.
+    @discardableResult
+    private func seeWords(_ said: [String], in window: UIWindow) async throws -> String {
         let deadline = ContinuousClock.now + .seconds(30)
         var seen = ""
         while ContinuousClock.now < deadline {
             seen = try words(in: UIGraphicsImageRenderer(bounds: window.bounds).image { _ in
                 window.drawHierarchy(in: window.bounds, afterScreenUpdates: true)
             })
-            if said.allSatisfy({ seen.localizedCaseInsensitiveContains($0) }) { return }
+            if said.allSatisfy({ seen.localizedCaseInsensitiveContains($0) }) { return seen }
             try await Task.sleep(for: .milliseconds(100))
         }
         XCTFail("the window does not show all of \(said):\n\(seen)")
+        return seen
     }
 
     /// Presses the bar's comments button. SwiftUI gives a plain toolbar

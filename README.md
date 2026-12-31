@@ -212,6 +212,10 @@ runs its scripts only where the yard sends the page a policy for them. A tap on
 an HTTP or HTTPS link opens it in the phone's browser. A page with HTML fills
 the screen, its comments, versions and information in sheets: each reads the
 page again as it opens, and on a pull down, as the page does at its top.
+A version's films play from the line above the page and not in it: the page's
+own players do not play in the app. The line says how many films there are, and
+a tap on it, or on a link of the page to one of them, opens them in a sheet,
+each with its Play.
 
 The page's originator or an operator finds Outside links in that menu: the
 links that show the page to someone with no account, until each ends. Copy link

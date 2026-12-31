@@ -285,6 +285,8 @@ Under `Footplate/`:
 
   - `PagesScreen`: the Pages place, the fourth tab: the selected yard's pages list as the root of its own stack, and the page viewer pushed over it, its versions and comments.
 
+    A version's films, which the page's own players cannot play, are counted on a line over the page that opens them in a Films sheet, and a tapped link of the page to one opens it (`PagesModel.films`, `PageNavigation.file`).
+
     A comment may point at one slide or frame of a version (`CommentPage`; `PagesModel` holds the "Comment on" choice and marks the place by appending `pageMarkStyle` to the page after its hash check, read at the element's fragment).
 
     A conversation’s page chip opens the page there, and so does a kept page's address tapped in any screen's words (`proseLinks` reaches `PageLinks` through the `\.pageLinks` value `TabsView` sets from its `links`, which `DemoTabs` gives the demo's own), and the yard drawer has no Pages button.

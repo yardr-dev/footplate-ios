@@ -88,6 +88,9 @@ final class PagesModel {
         if let html, let index = shown.files.firstIndex(of: html) { shown.files.remove(at: index) }
         return pictures.shown(cardDetails(Bead(notes: [shown]), me: "", error: nil, now: Date(), zone: .current).notes[0])
     }
+    /// The shown version's films that the app plays, in its order. The page's own
+    /// players are dead, so the line over the page and its sheet play them.
+    var films: [ShownFile] { files?.films.filter(\.playable) ?? [] }
     var canSend: Bool {
         page != nil && !sending && !draft.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
     }
@@ -456,6 +459,11 @@ func newestPages(_ rows: [PageRow]) -> [PageRow] {
 func pageVersionWords(_ number: Int64, author: String, at: String) -> String {
     ["v\(number)", author, dayClock(at, now: Date(), zone: .current)]
         .filter { !$0.isEmpty }.joined(separator: " · ")
+}
+
+/// What the line over a page says of its version's films.
+func filmsHere(_ count: Int) -> String {
+    count == 1 ? "1 film. Play it here." : "\(count) films. Play them here."
 }
 
 /// What a standing link shows, on its row.

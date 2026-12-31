@@ -104,6 +104,10 @@ struct PageView: View {
         // Here, not on the full-screen layout: a read that swaps the layout
         // must not take an open sheet with it.
         .sheet(item: $sheet) { sheetView($0) }
+        // A version picked or published meanwhile with no film closes their sheet.
+        .onChange(of: model.films.isEmpty) { _, none in
+            if none, sheet == .films { sheet = nil }
+        }
         // The address of an outside link goes with the page.
         .onDisappear { model.leave(route) }
     }
@@ -116,11 +120,17 @@ struct PageView: View {
                            scriptedPolicy: page.scriptedPolicy, fill: true,
                            deck: isDeck ? deck : nil,
                            anchor: model.marked?.id,
-                           pull: { await model.open(route) }) { await model.readHTML(html, on: route) }
+                           pull: { await model.open(route) },
+                           openFile: { name in
+                               if model.films.contains(where: { $0.name == name }) { sheet = .films }
+                           }) { await model.readHTML(html, on: route) }
             // A tap on a comment's place reads the page again, marked there.
             .id([route.yard, route.bead, html.hash, model.marked?.tap.uuidString ?? ""])
             .accessibilityIdentifier("page-html")
         return VStack(spacing: 0) {
+            if !model.films.isEmpty, !deck.presenting {
+                FilmsLine(count: model.films.count) { sheet = .films }
+            }
             // Above the page, which moves down for it: a pull that failed is
             // seen to fail, and the line hides none of the page.
             if model.pageError != nil, !deck.presenting {
@@ -248,6 +258,13 @@ struct PageView: View {
                 .environment(\.openURL, sheetLinks)
         case .links:
             PageOutsideLinks(model: model)
+        case .films:
+            VStack(alignment: .leading, spacing: 8) {
+                // By place, not by hash: a version may carry one file twice.
+                ForEach(Array(model.films.enumerated()), id: \.offset) { _, film in
+                    FileRow(file: film, yard: route.yard)
+                }
+            }
         }
     }
 
@@ -302,12 +319,39 @@ struct PageView: View {
     }
 }
 
+/// Over a page whose version has films: how many there are, and a tap lists
+/// them.
+private struct FilmsLine: View {
+    var count: Int
+    var open: () -> Void
+
+    var body: some View {
+        Button(action: open) {
+            HStack(spacing: 8) {
+                Image(systemName: "play.fill").imageScale(.small).accessibilityHidden(true)
+                Text(filmsHere(count)).frame(maxWidth: .infinity, alignment: .leading)
+            }
+            .themeType(.meta)
+            .foregroundStyle(ThemeColor.textSecondary.color)
+            .padding(.horizontal, 20)
+            .padding(.vertical, 8)
+            .frame(maxWidth: .infinity, minHeight: 48)
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        // The hairline to the page under it, as a deck's bar has over it.
+        .overlay(alignment: .bottom) { Rectangle().fill(ThemeColor.borderSubtle.color).frame(height: 1) }
+        .accessibilityIdentifier("page-films")
+    }
+}
+
 /// Which sheet stands over a full-screen page.
 private enum PageSheet: String, Identifiable {
     case comments
     case versions
     case information
     case links
+    case films
 
     var id: String { rawValue }
 
@@ -317,6 +361,7 @@ private enum PageSheet: String, Identifiable {
         case .versions: return "Versions"
         case .information: return "Information"
         case .links: return "Outside links"
+        case .films: return "Films"
         }
     }
 }

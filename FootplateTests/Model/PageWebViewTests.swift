@@ -557,6 +557,33 @@ final class PageWebViewTests: XCTestCase {
             XCTAssertEqual(navigate(url: url, linkActivated: false, first: &redirect, pageURL: page), .cancel)
             XCTAssertTrue(redirect, "A refused redirect does not consume the initial-load allowance")
         }
+        // A relative link to one of the page's own files names it: the page's
+        // address is made up, so there is nothing to browse to.
+        for (link, name) in [("day.mp4", "day.mp4"), ("night%20service.mp4", "night service.mp4"),
+                             ("films/day+night.mp4?x=1#t=2", "day+night.mp4"), ("100%.mp4", "100%.mp4")] {
+            let url = try XCTUnwrap(URL(string: link, relativeTo: marked)?.absoluteURL)
+            var tapped = false
+            XCTAssertEqual(navigate(url: url, linkActivated: true, first: &tapped, pageURL: marked), .file(name), link)
+            var notTapped = false
+            XCTAssertEqual(navigate(url: url, linkActivated: false, first: &notTapped, pageURL: marked), .cancel, link)
+        }
+        let mixedCaseHost = try XCTUnwrap(URL(string: "FOOTPLATE-PAGE://ABC123/night%20service.mp4"))
+        var tappedMixedCaseHost = false
+        XCTAssertEqual(
+            navigate(url: mixedCaseHost, linkActivated: true, first: &tappedMixedCaseHost, pageURL: page),
+            .file("night service.mp4")
+        )
+        // The page itself, a folder of it and another host of its scheme name
+        // none.
+        for link in ["#part", "?x=1", "./", "films/", "footplate-page://other/day.mp4"] {
+            let url = try XCTUnwrap(URL(string: link, relativeTo: page)?.absoluteURL)
+            var tapped = false
+            XCTAssertEqual(navigate(url: url, linkActivated: true, first: &tapped, pageURL: page), .cancel, link)
+        }
+        // An outside address still browses, whatever its path ends in.
+        let outside = try XCTUnwrap(URL(string: "https://example.invalid/day.mp4"))
+        var tappedOutside = false
+        XCTAssertEqual(navigate(url: outside, linkActivated: true, first: &tappedOutside, pageURL: page), .browse(outside))
         for address in ["file:///tmp/a", "data:text/html,body", "javascript:0", "tel:01234",
                         "yardr:page", "about:blank#fragment", "https:path"] {
             let url = try XCTUnwrap(URL(string: address))
