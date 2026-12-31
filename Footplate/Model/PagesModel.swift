@@ -88,8 +88,8 @@ final class PagesModel {
         if let html, let index = shown.files.firstIndex(of: html) { shown.files.remove(at: index) }
         return pictures.shown(cardDetails(Bead(notes: [shown]), me: "", error: nil, now: Date(), zone: .current).notes[0])
     }
-    /// The shown version's films that the app plays, in its order. The page's own
-    /// players are dead, so the line over the page and its sheet play them.
+    /// The shown version's films that the app plays, in its order: the page's own
+    /// players play them, and so does the sheet of the line over the page.
     var films: [ShownFile] { files?.films.filter(\.playable) ?? [] }
     var canSend: Bool {
         page != nil && !sending && !draft.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
@@ -239,6 +239,17 @@ final class PagesModel {
         // After the hash check, which holds for the page as the yard has it.
         guard let marked else { return text }
         return text + pageMarkStyle(marked.id, board: file.pageKind == "board")
+    }
+
+    /// What the players of `route`'s page play, fetched from the yard it is of:
+    /// the one followed now, when the view is made, and not the one the model
+    /// stands on when a player asks.
+    func pageFilms(on route: PageRoute) -> PageFilms {
+        let followed = followers()[route.yard]
+        return PageFilms(films: films) { film, folder in
+            guard let followed else { throw FileTrouble.gone }
+            return try await stageFile(BlobRef(hash: film.hash, kind: film.kind), from: followed, under: folder)
+        }
     }
 
     func pageOrigin(on route: PageRoute) -> String {

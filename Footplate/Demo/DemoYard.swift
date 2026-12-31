@@ -374,6 +374,15 @@ struct DemoYard: Sendable {
         let ref = BlobRef(hash: sha256Hex(film), kind: "video/mp4", bytes: Int64(film.count), name: "departures.mp4")
         blobs[ref.hash] = film
         refs[ref.hash] = ref
+        // And on the demo's page, whose own player plays it.
+        if let file = beads["yd-weekend"]?.notes[0].files.first, let html = blobs[file.hash] {
+            let player = "<video controls style=\"width:100%\" src=\"departures.mp4\"></video></body>"
+            let page = Data(String(decoding: html, as: UTF8.self)
+                .replacingOccurrences(of: "</body>", with: player).utf8)
+            let pageRef = BlobRef(hash: sha256Hex(page), kind: file.kind, bytes: Int64(page.count))
+            blobs[pageRef.hash] = page
+            beads["yd-weekend"]?.notes[0].files = [pageRef, ref]
+        }
         // A letter's place in `letters` is its seq less one.
         letters[history - 1].files.append(ref)
         beads["yd-4k2m"]?.notes[0].files.append(ref)

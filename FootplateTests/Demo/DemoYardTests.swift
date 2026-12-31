@@ -130,8 +130,15 @@ final class DemoYardTests: XCTestCase {
         XCTAssertTrue(files.contains(ref))
         XCTAssertTrue(files.allSatisfy { yard.blob(hash: $0.hash) != nil })
         XCTAssertEqual(yard.asks.open.last?.bead, "yd-film")
+        // The demo's page plays it in a player of its own.
+        let page = try XCTUnwrap(yard.bead("yd-weekend")?.notes.first?.files)
+        XCTAssertEqual(page.map(\.kind), ["text/html; charset=utf-8", "video/mp4"])
+        XCTAssertEqual(page.last, ref)
+        let html = try XCTUnwrap(yard.blob(hash: page[0].hash))
+        XCTAssertTrue(String(decoding: html, as: UTF8.self).contains(#"src="departures.mp4"></video></body>"#))
         for none in ["", "no film!"] {
             let plain = DemoYard(now: { now }, demoFilm: none)
+            XCTAssertEqual(plain.bead("yd-weekend")?.notes.first?.files.count, 1)
             XCTAssertEqual(plain.bead("yd-4k2m")?.notes.first?.files, [])
             XCTAssertNil(plain.bead("yd-film"))
         }

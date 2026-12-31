@@ -106,6 +106,34 @@ final class PagesModelTests: XCTestCase {
         XCTAssertEqual(nav.pagesPath, [])
     }
 
+    /// A page's players ask the yard of the route their view was made for, and
+    /// not the one the model stands on when one asks (footplate-ios-7syp).
+    func testThePlayersAskTheYardTheirViewWasMadeFor() async throws {
+        let home = FakeFollowed(), south = FakeFollowed()
+        let film = Data("a film".utf8), html = Data("<video src=walk.mp4></video>".utf8)
+        home.beads["yd-report"] = Bead(id: "yd-report", stage: "page", notes: [BeadNote(seq: 1, files: [
+            BlobRef(hash: sha256Hex(html), kind: "text/html", bytes: Int64(html.count), name: "page.html"),
+            BlobRef(hash: sha256Hex(film), kind: "video/mp4", bytes: Int64(film.count), name: "walk.mp4"),
+        ])])
+        home.blobs[sha256Hex(film)] = film
+        south.blobs[sha256Hex(film)] = film
+        var yards: [String: any Followed] = ["": home, "south": south]
+        let model = PagesModel(followers: { yards })
+        let route = PageRoute(yard: "", bead: "yd-report")
+        await model.open(route)
+        let films = model.pageFilms(on: route)
+        XCTAssertEqual(films.films.map(\.name), ["walk.mp4"])
+        // Another yard's page, and the first yard followed anew.
+        await model.open(PageRoute(yard: "south", bead: "yd-report"))
+        yards[""] = south
+        let folder = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        defer { try? FileManager.default.removeItem(at: folder) }
+        let file = try await films.fetch(films.films[0], folder)
+        XCTAssertEqual(try Data(contentsOf: file), film)
+        XCTAssertEqual(home.blobAsked, [sha256Hex(film)])
+        XCTAssertEqual(south.blobAsked, [])
+    }
+
     func testVersionsCommentsSelectionAndCommentWrite() async throws {
         let home = FakeFollowed()
         let oldBytes = Data("<p>First publication.</p>".utf8)

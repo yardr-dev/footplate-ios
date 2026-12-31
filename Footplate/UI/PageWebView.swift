@@ -54,8 +54,30 @@ let pageResponseHeaders = [
     "Cache-Control": "no-store",
 ]
 
-func pageResponse(for url: URL, scriptedPolicy: String = "") -> HTTPURLResponse {
-    let policy = scriptedPolicy.isEmpty ? pageHeaderPolicy : scriptedPolicy
+/// `html` with no film fetched before its play button: `preload=none` at the
+/// head of each video tag, where it wins over the page's own. Unquoted, as the
+/// same text can stand inside a page's script, and with a space after it, so
+/// that `<video/src=a.mp4>` keeps its `src`.
+func withFilmsHeld(_ html: String) -> String {
+    html.replacingOccurrences(of: "(?i)<video(?=[ \\t\\n\\f\\r/>])", with: "$0 preload=none ",
+                              options: .regularExpression)
+}
+
+/// With `films`, the page's players are let at its own address, as the yard
+/// serves such a page to a browser. The inert policy's sandbox needs
+/// `allow-scripts` then too: WebKit draws its player with a script of its own,
+/// which the sandbox stops with the page's, and the play button does nothing.
+/// `script-src 'none'` and `allowsContentJavaScript` still hold the page's
+/// scripts off, and the view's delegate every navigation a `<meta>` refresh
+/// would now start.
+func pageResponse(for url: URL, scriptedPolicy: String = "", films: Bool = false) -> HTTPURLResponse {
+    var policy = scriptedPolicy.isEmpty ? pageHeaderPolicy : scriptedPolicy
+    if films {
+        policy = policy.replacingOccurrences(of: "media-src 'none'", with: "media-src 'self'")
+        if scriptedPolicy.isEmpty {
+            policy = policy.replacingOccurrences(of: "sandbox ", with: "sandbox allow-scripts ")
+        }
+    }
     var headers = pageResponseHeaders
     headers["Content-Security-Policy"] = policy
     return HTTPURLResponse(
@@ -91,15 +113,93 @@ func pageLocation(_ url: URL, at anchor: String?) -> URL {
     return parts.url ?? url
 }
 
+/// The films of a page's version, which the page's own players play, and how
+/// one is fetched: asked of its yard, checked and written under the folder
+/// given.
+struct PageFilms {
+    var films: [ShownFile] = []
+    var fetch: @MainActor (ShownFile, URL) async throws -> URL = { _, _ in throw FileTrouble.gone }
+}
+
+/// What of a film a request asks for by its `Range` header.
+enum FilmRange: Equatable {
+    /// No range, or no single range of bytes: the whole film.
+    case whole
+    case part(Range<Int>)
+    /// One that starts past the film's end.
+    case unmet
+}
+
+func filmRange(_ header: String?, length: Int) -> FilmRange {
+    guard let header, header.hasPrefix("bytes=") else { return .whole }
+    let ends = header.dropFirst(6).split(separator: "-", omittingEmptySubsequences: false)
+    guard ends.count == 2 else { return .whole }
+    switch (Int(ends[0]), Int(ends[1])) {
+    case let (first?, nil) where ends[1].isEmpty:
+        return first < length ? .part(first..<length) : .unmet
+    case let (first?, last?) where first <= last:
+        return first < length ? .part(first..<min(last, length - 1) + 1) : .unmet
+    case let (nil, tail?) where ends[0].isEmpty:
+        // The film's last bytes, so many of them.
+        return tail > 0 && length > 0 ? .part(max(length - tail, 0)..<length) : .unmet
+    default:
+        return .whole
+    }
+}
+
+/// The answer to a request for the film at `file`, of the type `kind` the yard
+/// gave it: what `range` asks for and those bytes alone, since WebKit takes
+/// what it is given from the range's start. It reads the file, so it is called
+/// off the main thread.
+func filmAnswer(_ file: URL, kind: String, range: String?, at url: URL) throws -> (response: HTTPURLResponse, body: Data) {
+    let handle = try FileHandle(forReadingFrom: file)
+    defer { try? handle.close() }
+    let length = Int(try handle.seekToEnd())
+    var headers = ["Content-Type": kind, "X-Content-Type-Options": "nosniff", "Cache-Control": "no-store"]
+    var status = 200
+    var bytes = 0..<length
+    switch filmRange(range, length: length) {
+    case .whole:
+        break
+    case .part(let part):
+        status = 206
+        bytes = part
+        headers["Content-Range"] = "bytes \(part.lowerBound)-\(part.upperBound - 1)/\(length)"
+    case .unmet:
+        status = 416
+        bytes = 0..<0
+        headers["Content-Range"] = "bytes */\(length)"
+    }
+    headers["Content-Length"] = String(bytes.count)
+    try handle.seek(toOffset: UInt64(bytes.lowerBound))
+    let body = bytes.isEmpty ? Data() : try handle.read(upToCount: bytes.count) ?? Data()
+    return (HTTPURLResponse(url: url, statusCode: status, httpVersion: "HTTP/1.1", headerFields: headers)!, body)
+}
+
+/// Answers a page's own address with its HTML, and the address of one of its
+/// version's films with the film.
 final class PageSchemeHandler: NSObject, WKURLSchemeHandler {
     let url: URL
     let html: Data
     let scriptedPolicy: String
+    /// Emptied when the view goes, so that no film is answered after.
+    private var films: PageFilms
+    /// Where this view's films are written, under `savesFolder`, which each
+    /// launch empties. Its own: the Films sheet's player takes its file away by
+    /// the hash.
+    let folder = savesFolder.appendingPathComponent("page-\(UUID().uuidString)", isDirectory: true)
+    /// One fetch a film, by its hash, kept for the life of the view, a failed
+    /// one too: a page cannot make the phone ask its yard again and again.
+    private var fetches: [String: Task<URL, Error>] = [:]
+    /// The film requests still to be answered. A stopped one is taken out: a
+    /// call on a stopped task ends the app.
+    private var waiting: [ObjectIdentifier: Task<Void, Never>] = [:]
 
-    init(url: URL, html: Data, scriptedPolicy: String = "") {
+    init(url: URL, html: Data, scriptedPolicy: String = "", films: PageFilms = PageFilms()) {
         self.url = url
-        self.html = html
+        self.html = films.films.isEmpty ? html : Data(withFilmsHeld(String(decoding: html, as: UTF8.self)).utf8)
         self.scriptedPolicy = scriptedPolicy
+        self.films = films
     }
 
     func webView(_ webView: WKWebView, start urlSchemeTask: WKURLSchemeTask) {
@@ -107,17 +207,70 @@ final class PageSchemeHandler: NSObject, WKURLSchemeHandler {
         let asked = urlSchemeTask.request.url
         var whole = asked.flatMap { URLComponents(url: $0, resolvingAgainstBaseURL: false) }
         whole?.fragment = nil
-        guard let asked, whole?.url == url,
+        guard let asked,
               urlSchemeTask.request.httpMethod == nil || urlSchemeTask.request.httpMethod == "GET" else {
             urlSchemeTask.didFailWithError(URLError(.unsupportedURL))
             return
         }
-        urlSchemeTask.didReceive(pageResponse(for: asked, scriptedPolicy: scriptedPolicy))
-        urlSchemeTask.didReceive(html)
-        urlSchemeTask.didFinish()
+        if whole?.url == url {
+            urlSchemeTask.didReceive(pageResponse(for: asked, scriptedPolicy: scriptedPolicy,
+                                                  films: !films.films.isEmpty))
+            urlSchemeTask.didReceive(html)
+            urlSchemeTask.didFinish()
+        } else if let name = ownFileName(asked, page: url),
+                  let film = films.films.first(where: { $0.name == name }) {
+            answer(urlSchemeTask, with: film, at: asked)
+        } else {
+            urlSchemeTask.didFailWithError(URLError(.unsupportedURL))
+        }
     }
 
-    func webView(_ webView: WKWebView, stop urlSchemeTask: WKURLSchemeTask) {}
+    func webView(_ webView: WKWebView, stop urlSchemeTask: WKURLSchemeTask) {
+        waiting.removeValue(forKey: ObjectIdentifier(urlSchemeTask))?.cancel()
+    }
+
+    /// The view is gone: what is being fetched is cancelled, and the films go.
+    func close() {
+        films = PageFilms()
+        waiting.values.forEach { $0.cancel() }
+        waiting = [:]
+        let fetched = Array(fetches.values)
+        fetched.forEach { $0.cancel() }
+        fetches = [:]
+        try? FileManager.default.removeItem(at: folder)
+        // A write under way puts its folder back: it goes when that has ended.
+        Task { [folder] in
+            for fetch in fetched { _ = await fetch.result }
+            try? FileManager.default.removeItem(at: folder)
+        }
+    }
+
+    private func answer(_ task: WKURLSchemeTask, with film: ShownFile, at url: URL) {
+        let id = ObjectIdentifier(task)
+        let range = task.request.value(forHTTPHeaderField: "Range")
+        let fetch = fetch(film)
+        waiting[id] = Task {
+            let answer = try? await Task.detached { [kind = film.kind] in
+                try filmAnswer(try await fetch.value, kind: kind, range: range, at: url)
+            }.value
+            // Stopped while the film came or was read: answered nothing.
+            guard waiting.removeValue(forKey: id) != nil else { return }
+            if let answer {
+                task.didReceive(answer.response)
+                task.didReceive(answer.body)
+                task.didFinish()
+            } else {
+                task.didFailWithError(URLError(.resourceUnavailable))
+            }
+        }
+    }
+
+    private func fetch(_ film: ShownFile) -> Task<URL, Error> {
+        if let fetch = fetches[film.hash] { return fetch }
+        let fetch = Task { [ask = films.fetch, folder] in try await ask(film, folder) }
+        fetches[film.hash] = fetch
+        return fetch
+    }
 }
 
 struct PageHTML: View {
@@ -138,6 +291,8 @@ struct PageHTML: View {
     var pull: (@MainActor () async -> Void)? = nil
     /// A link of the page to a file of its own was tapped, by its name.
     var openFile: (String) -> Void = { _ in }
+    /// The films the page's players play.
+    var films = PageFilms()
     let read: () async -> String?
 
     @State private var content: (html: String, rules: WKContentRuleList)?
@@ -151,13 +306,13 @@ struct PageHTML: View {
                                 pageURL: pageURL(origin: origin, name: name, bead: bead),
                                 scriptedPolicy: scriptedPolicy, deck: deck,
                                 board: file.pageKind == "board", anchor: anchor, pull: pull,
-                                openFile: openFile)
+                                openFile: openFile, films: films)
                         .frame(maxWidth: .infinity, maxHeight: .infinity)
                         .clipped()
                 } else {
                     PageWebView(html: content.html, rules: content.rules,
                                 pageURL: pageURL(origin: origin, name: name, bead: bead),
-                                scriptedPolicy: scriptedPolicy, openFile: openFile)
+                                scriptedPolicy: scriptedPolicy, openFile: openFile, films: films)
                         .frame(maxWidth: .infinity)
                         .frame(height: 400)
                         .clipped()
@@ -202,6 +357,7 @@ struct PageWebView: View {
     var anchor: String? = nil
     var pull: (@MainActor () async -> Void)? = nil
     var openFile: (String) -> Void = { _ in }
+    var films = PageFilms()
     @State private var terminated = false
     @State private var reloadID = UUID()
     @State private var link: URL?
@@ -214,7 +370,7 @@ struct PageWebView: View {
                         board: board, anchor: anchor,
                         // A presented deck is its slides alone.
                         pull: deck?.presenting == true ? nil : pull,
-                        openFile: openFile, terminated: $terminated, link: $link)
+                        openFile: openFile, films: films, terminated: $terminated, link: $link)
             if terminated {
                 VStack(spacing: 12) {
                     Text("This page stopped.")
@@ -255,6 +411,7 @@ private struct PageKitView: UIViewRepresentable {
     let anchor: String?
     let pull: (@MainActor () async -> Void)?
     let openFile: (String) -> Void
+    let films: PageFilms
     @Binding var terminated: Bool
     @Binding var link: URL?
     @Environment(\.openURL) private var openURL
@@ -279,7 +436,7 @@ private struct PageKitView: UIViewRepresentable {
         configuration.ignoresViewportScaleLimits = board
         configuration.userContentController.add(rules)
         let handler = PageSchemeHandler(url: pageURL, html: Data(html.utf8),
-                                        scriptedPolicy: scriptedPolicy)
+                                        scriptedPolicy: scriptedPolicy, films: films)
         context.coordinator.handler = handler
         configuration.setURLSchemeHandler(handler, forURLScheme: "footplate-page")
 
@@ -313,6 +470,7 @@ private struct PageKitView: UIViewRepresentable {
         view.stopLoading()
         view.navigationDelegate = nil
         view.uiDelegate = nil
+        coordinator.handler?.close()
     }
 
     final class Coordinator: NSObject, WKNavigationDelegate, WKUIDelegate {

@@ -1,5 +1,7 @@
 @testable import Footplate
+import AVFoundation
 import Darwin
+import SwiftUI
 import WebKit
 import XCTest
 
@@ -360,8 +362,123 @@ private final class PageProbeNavigationDelegate: NSObject, WKNavigationDelegate,
     }
 }
 
+/// What a handler said to a request of WebKit's.
+private final class SchemeTask: NSObject, WKURLSchemeTask {
+    let request: URLRequest
+    private(set) var calls = 0
+    private(set) var response: HTTPURLResponse?
+    private(set) var body = Data()
+    private(set) var finished = false
+    private(set) var failure: Error?
+
+    init(_ address: String, range: String? = nil, method: String = "GET") {
+        var request = URLRequest(url: URL(string: address)!)
+        request.httpMethod = method
+        if let range { request.setValue(range, forHTTPHeaderField: "Range") }
+        self.request = request
+    }
+
+    func didReceive(_ response: URLResponse) {
+        calls += 1
+        self.response = response as? HTTPURLResponse
+    }
+
+    func didReceive(_ data: Data) {
+        calls += 1
+        body.append(data)
+    }
+
+    func didFinish() {
+        calls += 1
+        finished = true
+    }
+
+    func didFailWithError(_ error: any Error) {
+        calls += 1
+        failure = error
+    }
+}
+
+private let filmPage = URL(string: "footplate-page://abc123/")!
+
+/// Films of `yard`'s, fetched as the app fetches them.
+@MainActor
+private func filmsOf(_ yard: FakeFollowed, _ films: [(name: String, bytes: Data)]) -> PageFilms {
+    PageFilms(films: films.map {
+        ShownFile(BlobRef(hash: sha256Hex($0.bytes), kind: "video/mp4", bytes: Int64($0.bytes.count), name: $0.name))
+    }) { film, folder in
+        try await stageFile(BlobRef(hash: film.hash, kind: film.kind), from: yard, under: folder)
+    }
+}
+
+private func mp4Box(_ type: String, _ payload: Data) -> Data {
+    withUnsafeBytes(of: UInt32(payload.count + 8).bigEndian) { Data($0) } + Data(type.utf8) + payload
+}
+
+/// `film` with its samples said to stand at `address`, for its own `dref`s.
+private func referencing(_ film: Data, to address: String) -> Data {
+    func rewrite(_ data: Data) -> Data {
+        var out = Data()
+        var at = 0
+        while at + 8 <= data.count {
+            let size = data[at..<at + 4].reduce(0) { $0 << 8 | Int($1) }
+            let type = String(decoding: data[at + 4..<at + 8], as: UTF8.self)
+            if ["moov", "trak", "mdia", "minf", "dinf"].contains(type) {
+                out += mp4Box(type, rewrite(Data(data[at + 8..<at + size])))
+            } else if type == "dref" {
+                let entry = mp4Box("url ", Data([0, 0, 0, 0]) + Data(address.utf8) + Data([0]))
+                out += mp4Box("dref", Data([0, 0, 0, 0, 0, 0, 0, 1]) + entry)
+            } else {
+                out += data[at..<at + size]
+            }
+            at += size
+        }
+        return out
+    }
+    return rewrite(film)
+}
+
+/// A reference movie: an MP4 that is nothing but the address of another.
+private func referenceMovie(to address: String) -> Data {
+    let string = Data(address.utf8) + Data([0])
+    let length = withUnsafeBytes(of: UInt32(string.count).bigEndian) { Data($0) }
+    let reference = Data([0, 0, 0, 0]) + Data("url ".utf8) + length + string
+    return mp4Box("ftyp", Data("mp42".utf8) + Data([0, 0, 0, 0]) + Data("mp42isom".utf8))
+        + mp4Box("moov", mp4Box("rmra", mp4Box("rmda", mp4Box("rdrf", reference))))
+}
+
 @MainActor
 final class PageWebViewTests: XCTestCase {
+    /// The page in the page view's own web view, in a window of a phone's size.
+    private func shown(_ html: String, films: PageFilms) async throws -> (UIWindow, WKWebView) {
+        let file = BlobRef(hash: sha256Hex(Data(html.utf8)), kind: "text/html")
+        let scene = try XCTUnwrap(UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }.first)
+        let window = UIWindow(windowScene: scene)
+        window.frame = CGRect(x: 0, y: 0, width: 390, height: 700)
+        window.rootViewController = UIHostingController(rootView: AnyView(PageHTML(file: file, films: films) { html }))
+        window.makeKeyAndVisible()
+        func web(in view: UIView) -> WKWebView? {
+            (view as? WKWebView) ?? view.subviews.lazy.compactMap(web(in:)).first
+        }
+        try await waitFor("the page's web view") { web(in: window) != nil }
+        let found = try XCTUnwrap(web(in: window))
+        try await eventually("the page is read") {
+            (try? await found.evaluateJavaScript("document.readyState === 'complete' && document.title === 'Walk'") as? Bool) == true
+        }
+        return (window, found)
+    }
+
+    private func eventually(_ what: String, _ met: @MainActor () async -> Bool) async throws {
+        let deadline = ContinuousClock.now + .seconds(20)
+        while !(await met()) {
+            if ContinuousClock.now > deadline {
+                XCTFail("timed out waiting for \(what)")
+                throw TestTimeout(what: what)
+            }
+            try await Task.sleep(for: .milliseconds(50))
+        }
+    }
+
     private func callJavaScript(_ source: String, on web: WKWebView,
                                arguments: [String: Any] = [:]) async throws -> String {
         try await withCheckedThrowingContinuation { continuation in
@@ -646,6 +763,275 @@ final class PageWebViewTests: XCTestCase {
         let scripted = "sandbox allow-scripts; default-src 'none'; script-src 'unsafe-inline'; connect-src 'none'; frame-src 'none'; child-src 'none'; worker-src 'none'; webrtc 'block'; object-src 'none'; font-src 'none'; media-src 'none'; img-src data:; style-src 'unsafe-inline'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'"
         let running = pageResponse(for: page, scriptedPolicy: scripted)
         XCTAssertEqual(running.value(forHTTPHeaderField: "Content-Security-Policy"), scripted)
+        // With films the players are let at the page's address. The inert
+        // page's sandbox runs scripts then, which `script-src` still refuses
+        // (footplate-ios-7syp); the yard's policy differs in `media-src` alone.
+        let films = pageResponse(for: page, films: true)
+        XCTAssertEqual(films.value(forHTTPHeaderField: "Content-Security-Policy"), pageHeaderPolicy
+            .replacingOccurrences(of: "media-src 'none'", with: "media-src 'self'")
+            .replacingOccurrences(of: "sandbox allow-top-navigation", with: "sandbox allow-scripts allow-top-navigation"))
+        XCTAssertTrue(films.value(forHTTPHeaderField: "Content-Security-Policy")?.contains("script-src 'none'; ") == true)
+        XCTAssertFalse(films.value(forHTTPHeaderField: "Content-Security-Policy")?.contains("allow-same-origin") == true)
+        XCTAssertEqual(pageResponse(for: page, scriptedPolicy: scripted, films: true)
+            .value(forHTTPHeaderField: "Content-Security-Policy"),
+            scripted.replacingOccurrences(of: "media-src 'none'", with: "media-src 'self'"))
+        var others = films.allHeaderFields as NSDictionary as? [String: String]
+        others?["Content-Security-Policy"] = pageHeaderPolicy
+        XCTAssertEqual(others, response.allHeaderFields as NSDictionary as? [String: String])
+    }
+
+    func testAVideoHoldsItsFilmUntilItsPlay() {
+        for (page, held) in [
+            ("<video src=a.mp4>", "<video preload=none  src=a.mp4>"),
+            ("<VIDEO autoplay>", "<VIDEO preload=none  autoplay>"),
+            ("<video>", "<video preload=none >"),
+            ("<video/src=a.mp4>", "<video preload=none /src=a.mp4>"),
+            ("<video\n preload=auto>", "<video preload=none \n preload=auto>"),
+            ("<video-player> <videos> video", "<video-player> <videos> video"),
+        ] {
+            XCTAssertEqual(withFilmsHeld(page), held)
+        }
+    }
+
+    func testAFilmIsAnsweredByItsNameOnThePagesOwnHost() async throws {
+        let yard = FakeFollowed()
+        let walk = Data("walk".utf8), night = Data("night service".utf8), other = Data("other".utf8)
+        yard.blobs = [sha256Hex(walk): walk, sha256Hex(night): night, sha256Hex(other): other]
+        // The first of two with one name is meant.
+        let films = filmsOf(yard, [("walk.mp4", walk), ("night service.mp4", night), ("walk.mp4", other)])
+        let handler = PageSchemeHandler(url: filmPage, html: Data(), films: films)
+        defer { handler.close() }
+        let web = WKWebView()
+        for (address, bytes) in [
+            ("footplate-page://abc123/walk.mp4", walk),
+            ("footplate-page://abc123/night%20service.mp4", night),
+            ("footplate-page://ABC123/films/walk.mp4?t=1#t=2", walk),
+        ] {
+            let task = SchemeTask(address)
+            handler.webView(web, start: task)
+            try await waitFor(address) { task.finished }
+            XCTAssertEqual(task.response?.statusCode, 200, address)
+            XCTAssertEqual(task.body, bytes, address)
+        }
+        let posted = SchemeTask("footplate-page://abc123/walk.mp4", method: "POST")
+        let refused = ["footplate-page://abc123/day.mp4", "footplate-page://abc123/WALK.mp4",
+                       "footplate-page://abc123/walk.mp4/", "footplate-page://other/walk.mp4",
+                       "footplate-page://other/", "footplate-page://abc123/night+service.mp4"]
+        for task in refused.map({ SchemeTask($0) }) + [posted] {
+            handler.webView(web, start: task)
+            XCTAssertNotNil(task.failure, task.request.url?.absoluteString ?? "")
+            XCTAssertNil(task.response)
+        }
+        // A page whose version has no film is answered at its own address alone.
+        let plain = PageSchemeHandler(url: filmPage, html: Data("<video src=walk.mp4>".utf8))
+        let whole = SchemeTask("footplate-page://abc123/"), none = SchemeTask("footplate-page://abc123/walk.mp4")
+        plain.webView(web, start: whole)
+        plain.webView(web, start: none)
+        XCTAssertEqual(whole.body, Data("<video src=walk.mp4>".utf8))
+        XCTAssertEqual(whole.response?.value(forHTTPHeaderField: "Content-Security-Policy"), pageHeaderPolicy)
+        XCTAssertNotNil(none.failure)
+    }
+
+    func testAFilmsRangeIsAnsweredWithItsBytesAlone() throws {
+        let file = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        try Data("0123456789".utf8).write(to: file)
+        defer { try? FileManager.default.removeItem(at: file) }
+        let url = try XCTUnwrap(URL(string: "footplate-page://abc123/walk.mp4"))
+        let cases: [(String?, Int, String?, String)] = [
+            (nil, 200, nil, "0123456789"),
+            ("bytes=0-9", 206, "bytes 0-9/10", "0123456789"),
+            ("bytes=3-6", 206, "bytes 3-6/10", "3456"),
+            ("bytes=0-1", 206, "bytes 0-1/10", "01"),
+            ("bytes=4-", 206, "bytes 4-9/10", "456789"),
+            ("bytes=-3", 206, "bytes 7-9/10", "789"),
+            ("bytes=8-99", 206, "bytes 8-9/10", "89"),
+            ("bytes=10-", 416, "bytes */10", ""),
+            ("bytes=12-20", 416, "bytes */10", ""),
+            ("bytes=-0", 416, "bytes */10", ""),
+            // What is no single range of bytes is answered whole.
+            ("bytes=5-2", 200, nil, "0123456789"),
+            ("bytes=0-1,4-5", 200, nil, "0123456789"),
+            ("bytes=a-", 200, nil, "0123456789"),
+            ("items=0-1", 200, nil, "0123456789"),
+        ]
+        for (range, status, contentRange, body) in cases {
+            let answer = try filmAnswer(file, kind: "video/mp4", range: range, at: url)
+            let said = range ?? "no range"
+            XCTAssertEqual(answer.response.statusCode, status, said)
+            XCTAssertEqual(answer.body, Data(body.utf8), said)
+            XCTAssertEqual(answer.response.value(forHTTPHeaderField: "Content-Range"), contentRange, said)
+            XCTAssertEqual(answer.response.value(forHTTPHeaderField: "Content-Length"), String(body.utf8.count), said)
+            XCTAssertEqual(answer.response.value(forHTTPHeaderField: "Content-Type"), "video/mp4", said)
+            XCTAssertEqual(answer.response.value(forHTTPHeaderField: "X-Content-Type-Options"), "nosniff", said)
+            XCTAssertEqual(answer.response.value(forHTTPHeaderField: "Cache-Control"), "no-store", said)
+            XCTAssertNil(answer.response.value(forHTTPHeaderField: "Access-Control-Allow-Origin"), said)
+        }
+    }
+
+    func testAStoppedFilmRequestIsAnsweredNothing() async throws {
+        let yard = FakeFollowed()
+        let walk = Data("walk".utf8)
+        yard.holdNextBlob = true
+        let handler = PageSchemeHandler(url: filmPage, html: Data(), films: filmsOf(yard, [("walk.mp4", walk)]))
+        defer { handler.close() }
+        let web = WKWebView()
+        let stopped = SchemeTask("footplate-page://abc123/walk.mp4")
+        handler.webView(web, start: stopped)
+        try await waitFor("the film is asked for") { yard.blobHeld }
+        handler.webView(web, stop: stopped)
+        // A second request waits for the same fetch, and is answered.
+        let standing = SchemeTask("footplate-page://abc123/walk.mp4")
+        handler.webView(web, start: standing)
+        yard.releaseBlob(walk)
+        try await waitFor("the second is answered") { standing.finished }
+        // Long enough for the first one's answer, were it given.
+        try await Task.sleep(for: .milliseconds(200))
+        XCTAssertEqual(stopped.calls, 0)
+        XCTAssertEqual(standing.body, walk)
+    }
+
+    func testAViewFetchesAFilmOnceAndRemovesItWhenItGoes() async throws {
+        let yard = FakeFollowed()
+        let walk = Data("walk".utf8)
+        yard.blobs = [sha256Hex(walk): walk]
+        let handler = PageSchemeHandler(url: filmPage, html: Data(), films: filmsOf(yard, [
+            ("walk.mp4", walk), ("again.mp4", walk), ("gone.mp4", Data("gone".utf8)),
+        ]))
+        let web = WKWebView()
+        for (name, range) in [("walk.mp4", "bytes=0-1"), ("walk.mp4", "bytes=2-"), ("again.mp4", nil),
+                              ("gone.mp4", nil), ("gone.mp4", nil)] {
+            let task = SchemeTask("footplate-page://abc123/" + name, range: range)
+            handler.webView(web, start: task)
+            try await waitFor(name) { task.finished || task.failure != nil }
+            XCTAssertEqual(task.failure != nil, name == "gone.mp4", name)
+        }
+        // One fetch a film, by its hash, a failed one too.
+        XCTAssertEqual(yard.blobAsked, [sha256Hex(walk), sha256Hex(Data("gone".utf8))])
+        XCTAssertTrue(handler.folder.path.hasPrefix(savesFolder.path))
+        XCTAssertTrue(FileManager.default.fileExists(atPath: handler.folder.path))
+        handler.close()
+        XCTAssertFalse(FileManager.default.fileExists(atPath: handler.folder.path))
+        let late = SchemeTask("footplate-page://abc123/walk.mp4")
+        handler.webView(web, start: late)
+        XCTAssertNotNil(late.failure)
+    }
+
+    /// In the page view's own web view, on a page with no scripts, a film is
+    /// fetched at its play and not before, and plays; nothing else of the page
+    /// starts to run (footplate-ios-7syp).
+    func testAPagesFilmPlaysOnlyOncePlayed() async throws {
+        let film = try Data(contentsOf: try XCTUnwrap(Bundle(for: Self.self).url(forResource: "film", withExtension: "mp4")))
+        let yard = FakeFollowed()
+        yard.blobs = [sha256Hex(film): film]
+        var folder: URL?
+        var films = filmsOf(yard, [("walk.mp4", film)])
+        let fetch = films.fetch
+        films.fetch = { folder = $1; return try await fetch($0, $1) }
+        // Everything that could play, run or go by itself, scripts apart.
+        let html = """
+        <!doctype html><html><head><title>Walk</title>
+        <meta http-equiv="refresh" content="0;url=walk.mp4">
+        </head><body>
+        <video id="walk" controls autoplay muted preload="auto" src="walk.mp4"></video>
+        <video/src=walk.mp4 id="slash"></video>
+        <video id="other" controls src="other.mp4"></video>
+        <img src="nothing" onerror="document.title='handler ran'">
+        <script>document.title='script ran'</script>
+        </body></html>
+        """
+        let (window, web) = try await shown(html, films: films)
+        defer { window.isHidden = true }
+        let address = web.url
+        try await Task.sleep(for: .seconds(2))
+        XCTAssertEqual(yard.blobAsked, [], "nothing fetched before a play")
+        XCTAssertEqual(web.url, address, "the refresh went nowhere")
+        let state = try await callJavaScript("""
+            const walk = document.getElementById('walk'), slash = document.getElementById('slash');
+            return [document.title, walk.preload, slash.preload, slash.getAttribute('src'), walk.currentTime].join(' ')
+            """, on: web)
+        XCTAssertEqual(state, "Walk none none walk.mp4 0")
+
+        let other = try await callJavaScript(
+            "return await document.getElementById('other').play().then(() => 'played', e => e.name)", on: web)
+        XCTAssertEqual(other, "NotSupportedError", "a video naming no film of the version")
+        _ = try await web.evaluateJavaScript("document.getElementById('walk').play(); true")
+        try await eventually("the film's time moves on") {
+            let time = try? await web.evaluateJavaScript("document.getElementById('walk').currentTime") as? Double
+            return (time ?? 0) > 0.5
+        }
+        XCTAssertEqual(yard.blobAsked, [sha256Hex(film)], "fetched once, though the player asks for many ranges")
+        _ = try await web.evaluateJavaScript(
+            "const film = document.getElementById('walk'); film.pause(); film.webkitExitFullscreen(); true")
+        try await eventually("the player is shut") {
+            (try? await web.evaluateJavaScript("document.getElementById('walk').webkitDisplayingFullscreen") as? Bool) == false
+        }
+
+        // The view goes, and its films with it.
+        let written = try XCTUnwrap(folder)
+        XCTAssertTrue(FileManager.default.fileExists(atPath: written.path))
+        (window.rootViewController as? UIHostingController<AnyView>)?.rootView = AnyView(EmptyView())
+        try await waitFor("the folder is removed") { !FileManager.default.fileExists(atPath: written.path) }
+
+        // The page's policy holds its script by itself, were the app's switch
+        // for a page's scripts on. No delegate here to stop the refresh, which
+        // the sandbox that runs scripts lets through, so it goes.
+        let unrefreshed = html.replacingOccurrences(of: "http-equiv", with: "name")
+        let configuration = WKWebViewConfiguration()
+        let handler = PageSchemeHandler(url: filmPage, html: Data(unrefreshed.utf8), films: films)
+        configuration.setURLSchemeHandler(handler, forURLScheme: "footplate-page")
+        let unswitched = WKWebView(frame: .zero, configuration: configuration)
+        defer { handler.close() }
+        unswitched.load(URLRequest(url: filmPage))
+        try await eventually("the page is read") {
+            (try? await unswitched.evaluateJavaScript("document.readyState === 'complete' && !!document.getElementById('walk')") as? Bool) == true
+        }
+        try await Task.sleep(for: .milliseconds(500))
+        let title = try await unswitched.evaluateJavaScript("document.title") as? String
+        XCTAssertEqual(title, "Walk")
+    }
+
+    /// An MP4 can name media elsewhere, by a track's data reference or as a
+    /// reference movie. In the page view neither reaches the address.
+    func testAFilmThatNamesMediaElsewhereReachesNothing() async throws {
+        let standIn = try PageProbeStandIn()
+        let base = "http://127.0.0.1:\(standIn.port)"
+        let film = try Data(contentsOf: try XCTUnwrap(Bundle(for: Self.self).url(forResource: "film", withExtension: "mp4")))
+        let media = FileManager.default.temporaryDirectory.appendingPathComponent("\(UUID().uuidString).mp4")
+        try film.write(to: media)
+        defer { try? FileManager.default.removeItem(at: media) }
+        /// The frame `movie` shows to a player that restricts no reference.
+        func unrestricted(_ movie: Data) async throws -> CGImage {
+            let file = FileManager.default.temporaryDirectory.appendingPathComponent("\(UUID().uuidString).mp4")
+            try movie.write(to: file)
+            defer { try? FileManager.default.removeItem(at: file) }
+            let asset = AVURLAsset(url: file, options: [AVURLAssetReferenceRestrictionsKey: NSNumber(value: 0)])
+            return try await AVAssetImageGenerator(asset: asset)
+                .image(at: CMTime(seconds: 1, preferredTimescale: 600)).image
+        }
+        // Both are references a player follows: to a file, each draws its frame.
+        for movie in [referencing(film, to: media.absoluteString), referenceMovie(to: media.absoluteString)] {
+            let width = try await unrestricted(movie).width
+            XCTAssertEqual(width, 320)
+        }
+        // And a reference movie is followed to an address, where nothing stops it.
+        _ = try? await unrestricted(referenceMovie(to: base + "/followed.mp4"))
+        try await waitFor("the address is reached") { standIn.tcpCount(for: "/followed.mp4") > 0 }
+
+        for (path, naming) in [("/data.mp4", referencing(film, to: base + "/data.mp4")),
+                               ("/movie.mp4", referenceMovie(to: base + "/movie.mp4"))] {
+            let yard = FakeFollowed()
+            yard.blobs = [sha256Hex(naming): naming]
+            let (window, web) = try await shown(
+                "<!doctype html><title>Walk</title><video id=walk controls src=walk.mp4></video>",
+                films: filmsOf(yard, [("walk.mp4", naming)]))
+            defer { window.isHidden = true }
+            let played = try await callJavaScript(
+                "return await document.getElementById('walk').play().then(() => 'played', e => e.name)", on: web)
+            XCTAssertEqual(yard.blobAsked, [sha256Hex(naming)], "the film itself was read")
+            XCTAssertEqual(played, "NotSupportedError", path)
+            try await Task.sleep(for: .seconds(2))
+            XCTAssertEqual(standIn.tcpCount(for: path), 0, path)
+        }
     }
 
     func testPageKeyVectors() {

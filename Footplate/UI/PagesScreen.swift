@@ -123,9 +123,12 @@ struct PageView: View {
                            pull: { await model.open(route) },
                            openFile: { name in
                                if model.films.contains(where: { $0.name == name }) { sheet = .films }
-                           }) { await model.readHTML(html, on: route) }
-            // A tap on a comment's place reads the page again, marked there.
-            .id([route.yard, route.bead, html.hash, model.marked?.tap.uuidString ?? ""])
+                           },
+                           films: model.pageFilms(on: route)) { await model.readHTML(html, on: route) }
+            // A tap on a comment's place reads the page again, marked there. So
+            // does a version with the same HTML and other films.
+            .id([route.yard, route.bead, html.hash, model.marked?.tap.uuidString ?? ""]
+                + model.films.flatMap { [$0.hash, $0.name] })
             .accessibilityIdentifier("page-html")
         return VStack(spacing: 0) {
             if !model.films.isEmpty, !deck.presenting {

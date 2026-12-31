@@ -285,13 +285,19 @@ Under `Footplate/`:
 
   - `PagesScreen`: the Pages place, the fourth tab: the selected yard's pages list as the root of its own stack, and the page viewer pushed over it, its versions and comments.
 
-    A version's films, which the page's own players cannot play, are counted on a line over the page that opens them in a Films sheet, and a tapped link of the page to one opens it (`PagesModel.films`, `PageNavigation.file`).
+    A version's films are counted on a line over the page that opens them in a Films sheet, and a tapped link of the page to one opens it (`PagesModel.films`, `PageNavigation.file`).
 
     A comment may point at one slide or frame of a version (`CommentPage`; `PagesModel` holds the "Comment on" choice and marks the place by appending `pageMarkStyle` to the page after its hash check, read at the element's fragment).
 
     A conversation’s page chip opens the page there, and so does a kept page's address tapped in any screen's words (`proseLinks` reaches `PageLinks` through the `\.pageLinks` value `TabsView` sets from its `links`, which `DemoTabs` gives the demo's own), and the yard drawer has no Pages button.
 
   - `PageWebView`: the shown version's HTML, in WebKit with a data-only content rule, and scripts off unless the yard sends the page a scripted policy; a tapped HTTP(S) link opens in the browser; a pull at its top opens the page again, `PageHTML.pull` on a `UIRefreshControl`, none while a deck is presented.
+
+    The page's own players play the version's films.
+
+    `PageSchemeHandler` answers a film's name at the page's address with the range asked, from a file `PagesModel.pageFilms` fetches once a view and `dismantleUIView` removes.
+
+    A page with films is served `media-src 'self'`, and the inert one's sandbox then has `allow-scripts`, which WebKit's player needs: `script-src 'none'`, `allowsContentJavaScript` and the delegate still hold the page.
 
   - `BoardFit`: a page the yard names a board: it opens zoomed out to its width, and pans and zooms natively.
 

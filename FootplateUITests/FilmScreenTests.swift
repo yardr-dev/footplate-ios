@@ -7,7 +7,9 @@ import XCTest
 // it turns with the phone, and its Close comes back to where the row was: the
 // letter up the thread, and the note in its sheet over the card. An ask that
 // carries the film has it in a box over its question, over its three pictures,
-// one of which opens the viewer on them all (footplate-ios-taak).
+// one of which opens the viewer on them all (footplate-ios-taak). The demo's
+// page has it in a player of its own, which opens the system's player too
+// (footplate-ios-7syp).
 final class FilmScreenTests: XCTestCase {
     @MainActor
     func testAFilmPlaysFromALetterAndFromANoteAndComesBack() throws {
@@ -76,6 +78,36 @@ final class FilmScreenTests: XCTestCase {
         XCTAssertTrue(app.eventually { place.label == "3 of 3" }, place.label)
         app.buttons["media-close"].tap()
         XCTAssertTrue(app.eventually { !place.exists && play.isHittable }, "back on the card")
+    }
+
+    @MainActor
+    func testAPagesFilmPlaysFromItsPage() throws {
+        let app = try enterTheDemo()
+        app.tabBars.buttons["Pages"].tap()
+        let row = app.buttons.matching(NSPredicate(format: "label CONTAINS %@", "Weekend timetable")).firstMatch
+        XCTAssertTrue(row.waitForExistence(timeout: 10))
+        row.tap()
+        // The page's own player, which tells no length before its film is read.
+        let player = app.webViews.otherElements["indefinite time"]
+        XCTAssertTrue(player.waitForExistence(timeout: 20))
+        shoot("page-film-player")
+
+        player.tap()
+        let shut = app.buttons["Close Button"]
+        // The controls go by themselves while the film plays; a tap off their
+        // buttons has them back.
+        let aside = app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.25))
+        if !shut.waitForExistence(timeout: 3) { aside.tap() }
+        XCTAssertTrue(shut.waitForExistence(timeout: 10), "the system's player: \(app.debugDescription)")
+        XCTAssertEqual(app.buttons["Play/Pause"].label, "Pause", "it plays at once")
+        let elapsed = app.staticTexts["Elapsed Time"]
+        XCTAssertTrue(app.eventually { elapsed.exists && !elapsed.label.hasPrefix("0:00") }, "it plays on")
+        shoot("page-film-playing")
+        if !shut.isHittable { aside.tap() }
+        XCTAssertTrue(app.eventually { shut.isHittable })
+        shut.tap()
+        XCTAssertTrue(app.eventually { !shut.exists && app.buttons["page-films"].isHittable }, "back at the page")
+        shoot("page-film-after")
     }
 
     /// The demo with the film, on Chat.
