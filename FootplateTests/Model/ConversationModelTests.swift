@@ -1191,11 +1191,13 @@ final class ConversationModelTests: XCTestCase {
         XCTAssertEqual(model.state.draft, "", "a cross puts back no word that went")
 
         sending = try await sendThenDictate()
+        try await hear("tonight")
         home.mailRefuse = .away
         home.releaseMail()
         await sending.value
-        try await hear("tonight")
-        XCTAssertEqual(model.state.draft, "Land it. tonight", "a letter refused keeps its words")
+        XCTAssertEqual(model.state.error, "The letter did not go: The yard is away: the edge cannot reach it.", "a refusal is said though words were heard")
+        try await hear("tonight please")
+        XCTAssertEqual(model.state.draft, "Land it. tonight please", "a letter refused keeps its words")
     }
 
     /// A call that takes the microphone, the app going to the background and

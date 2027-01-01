@@ -2310,6 +2310,23 @@ final class InboxModelTests: XCTestCase {
         XCTAssertEqual(conversation.state.attached.map(\.name), ["photo 4.jpg"], "a send in another conversation leaves this row alone")
         XCTAssertFalse(conversation.state.sending)
         XCTAssertNil(conversation.state.error)
+
+        conversation.leave()
+        conversation.open(yard: "", with: "yardmaster")
+        conversation.draft("First visit.")
+        home.holdNextMail = true
+        let calls = home.mailCalls
+        let refused = Task { await conversation.send() }
+        _ = await waitFor("the refused mail held", state: { self.home.mailCalls }) { $0 == calls + 1 }
+        conversation.leave()
+        conversation.open(yard: "", with: "yardmaster")
+        conversation.draft("Back again.")
+        home.mailRefuse = .away
+        home.releaseMail()
+        await refused.value
+        home.mailRefuse = nil
+        XCTAssertEqual(conversation.state.draft, "Back again.", "a refusal from a previous visit leaves the new draft alone")
+        XCTAssertNil(conversation.state.error, "a refusal from a previous visit is not said here")
         conversation.leave()
     }
 
@@ -2344,6 +2361,7 @@ final class InboxModelTests: XCTestCase {
 
         await send("Once more.", meanwhile: "Once more. And more.", refused: true)
         XCTAssertEqual(conversation.state.draft, "Once more. And more.", "a letter refused leaves all of it")
+        XCTAssertEqual(conversation.state.error, "The letter did not go: The yard is away: the edge cannot reach it.", "a refusal is said though the draft was typed on")
         XCTAssertEqual(home.sent.map(\.1), ["Land it.", "Then push.", "Half a mo."])
         conversation.leave()
     }

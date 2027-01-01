@@ -661,7 +661,6 @@ final class ConversationModel {
     private var pageRead: Bool = false
     private(set) var draftText: String = ""
     private var sending: Set<ConversationKey> = []
-    private var draftRevision: UInt64 = 0
     private var draftWrites = 0
     private(set) var reading: Bool = false
     private(set) var sendError: String? = nil
@@ -979,7 +978,6 @@ final class ConversationModel {
             pageRead = false
             namedRefs.removeAll(keepingCapacity: false)
             instants.removeAll(keepingCapacity: false)
-            draftRevision &+= 1
             draftText = ""
             sendError = nil
             picks = []
@@ -1053,7 +1051,6 @@ final class ConversationModel {
         // heard so far are in the text they edited, and a recording that
         // went on would write over it.
         if sitting != nil, text != draftText { concludeRecording() }
-        draftRevision &+= 1
         draftText = text
         sendError = nil
     }
@@ -1400,7 +1397,6 @@ final class ConversationModel {
     /// The draft is written by the model, and the field takes it.
     private func write(_ text: String) {
         guard text != draftText else { return }
-        draftRevision &+= 1
         draftText = text
         draftWrites &+= 1
     }
@@ -1495,9 +1491,11 @@ final class ConversationModel {
     /// even when the screen was left while it went, where the same
     /// conversation's draft and row still stand. What was typed or dictated
     /// while it went stays, without the words that went; a draft rewritten
-    /// meanwhile stays whole. A recording that stands ends first, as Android's
-    /// send does: it stops, its words are inserted, and the letter goes with
-    /// them.
+    /// meanwhile stays whole. A refusal is said whatever was typed or
+    /// dictated meanwhile, else nothing says the letter did not go; a screen
+    /// left, or another conversation open, says nothing of it. A recording
+    /// that stands ends first, as Android's send does: it stops, its words
+    /// are inserted, and the letter goes with them.
     func send() async {
         guard active, let yard = openedYard, let with = openedWith, with != yardRow else { return }
         let key = ConversationKey(yard: yard, with: with)
@@ -1509,7 +1507,6 @@ final class ConversationModel {
         }
         let typed = draftText
         let text = typed.trimmingCharacters(in: .whitespacesAndNewlines)
-        let revision = draftRevision
         let carried = picks.map(\.id)
         guard !text.isEmpty || !carried.isEmpty, let followed = mailroom.followed(yard) else { return }
         let visit = generation
@@ -1570,10 +1567,10 @@ final class ConversationModel {
             if let base = sitting?.base { sitting?.base = unsent(base) }
             picks.removeAll { sent.contains($0.id) }
         } catch let error as ApiError {
-            guard active, openedYard == yard, openedWith == with, draftRevision == revision else { return }
+            guard active, visit == generation, openedYard == yard, openedWith == with else { return }
             sendError = "\(what): \(words(error))"
         } catch {
-            guard active, openedYard == yard, openedWith == with, draftRevision == revision else { return }
+            guard active, visit == generation, openedYard == yard, openedWith == with else { return }
             sendError = "\(what): \(words(ApiError.down(why: "an unexpected error")))"
         }
     }
