@@ -497,6 +497,14 @@ final class FollowTests: XCTestCase {
         XCTAssertEqual(secondLoad.loaded, firstLoad.loaded, "a successful load can read the same board")
     }
 
+    /// The app has one window. Several on an iPad would share one state, so
+    /// one going to the back would stop the stream the other reads, and a
+    /// letter sent and its reply would not show (footplate-ios-nvzj).
+    func testTheBuiltAppHasOneWindow() {
+        let scenes = Bundle.main.object(forInfoDictionaryKey: "UIApplicationSceneManifest") as? [String: Any]
+        XCTAssertEqual(scenes?["UIApplicationSupportsMultipleScenes"] as? Bool, false)
+    }
+
     func testANetworkChangeClosesTheStreamsAndOpensThemAgain() async throws {
         fake.stream(lines: [#"{"seq": 152, "kind": "mail", "actor": "yardmaster", "data": {"to": "jo", "text": "Home first."}}"#], hang: true)
         fake.stream(lines: [], hang: true)

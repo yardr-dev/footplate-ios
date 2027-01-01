@@ -23,6 +23,8 @@ Targets: `Footplate` (SwiftUI app, iOS 18+, iPhone and iPad), `FootplateTests` (
 
 The iPad layout is a readable single column; its simulator run is by hand.
 
+The app has one window (`UIApplicationSupportsMultipleScenes` is false in `Footplate/Info.plist`, and a test reads the built app's): several would share one `AppServices`, so one going to the back would stop the stream the other reads, and a letter sent and its reply would not show.
+
 `.yardr/test` first runs the hermetic `scripts/test-*.py`, named-suite runs too: `scripts/fake-edge` parses `FootplateTests/FakeYard/Canned.swift`'s answer table line by line, and `scripts/test-fake-edge.py` fails a reshaping it cannot read.
 
 A run with no suite name then leaves the simulator out where only documents changed since the merge base with `origin/main` (`scripts/simulator-needed` names the paths); a landing always runs it.
