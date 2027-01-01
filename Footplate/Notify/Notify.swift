@@ -69,19 +69,24 @@ func shownOf(place: Place, chat: ConversationRoute?, decidePath: [DecisionRoute]
     return .elsewhere
 }
 
+/// Whether `target` of `yard` is what `shown` has on the screen: the
+/// open conversation, or for an ask the decisions list or its card. A
+/// row of a yard that is not shown is never on the screen.
+func onScreen(yard: String, target: Target, shown: ScreenShown) -> Bool {
+    switch target {
+    case .conversation(let with):
+        return shown == .conversation(yard: yard, with: with)
+    case .decision(let bead, let ask):
+        return shown == .decisions(yard: yard)
+            || shown == .decision(yard: yard, bead: bead, ask: ask)
+    }
+}
+
 /// Whether `news` is told of with `shown` on the screen: mail to the
 /// person and a new open ask are, but neither when it arrives on the
-/// screen being shown: the open conversation, or the decisions list
-/// for an ask. A letter or a decision in a yard that is not shown is
-/// never on the screen shown, and is told of.
+/// screen being shown.
 func wanted(_ news: News, shown: ScreenShown) -> Bool {
-    switch news.target {
-    case .conversation(let with):
-        return shown != .conversation(yard: news.yard, with: with)
-    case .decision(let bead, let ask):
-        return shown != .decisions(yard: news.yard)
-            && shown != .decision(yard: news.yard, bead: bead, ask: ask)
-    }
+    !onScreen(yard: news.yard, target: news.target, shown: shown)
 }
 
 /// What `after` brings that `before` had not: the mail to the person

@@ -116,10 +116,21 @@ func clearStaleMigratedNotifications(center: UNUserNotificationCenter = .current
     }
 }
 
-/// The center's delegate for the app's tellings: one arrived while
-/// the app is open shows as a banner, and a tap opens the app on that
-/// yard and there. The tap runs on the main actor; nothing else here
-/// touches shared state.
+/// How a notification that comes while the app is open is shown: a
+/// banner, unless what it tells of is on the screen. The extension
+/// fills a push in as if the app were elsewhere, and cannot know
+/// better, so the app asks here. A wake the extension did not fill
+/// names nothing, and is not shown either: the app follows its yards,
+/// and its own notifier tells of what is not on the screen. Nothing
+/// shown is an empty set: no banner, no sound, nothing in the list.
+func presentationOf(_ userInfo: [AnyHashable: Any], shown: ScreenShown) -> UNNotificationPresentationOptions {
+    let banner: UNNotificationPresentationOptions = [.banner, .list, .sound]
+    if let (yard, target) = targetOf(userInfo) {
+        return onScreen(yard: yard, target: target, shown: shown) ? [] : banner
+    }
+    return wakePayloadOf(userInfo) == nil ? banner : []
+}
+
 /// A completion the system waits for, called from the main actor
 /// once the tap has opened where it leads. The system takes it from
 /// any thread, so calling it there races with nothing.
@@ -135,7 +146,27 @@ private struct TapCompletion: @unchecked Sendable {
     }
 }
 
+/// The same for a notification that came while the app is open: the
+/// system's completion and what the notification carries, which
+/// nothing writes to after, taken to the main actor, where what is on
+/// the screen is asked.
+private struct PresentCompletion: @unchecked Sendable {
+    let userInfo: [AnyHashable: Any]
+    let completionHandler: (UNNotificationPresentationOptions) -> Void
+
+    func call(shown: ScreenShown) {
+        completionHandler(presentationOf(userInfo, shown: shown))
+    }
+}
+
+/// The center's delegate for the app's notifications: one that comes
+/// while the app is open shows as a banner where what it tells of is
+/// not on the screen (`presentationOf`), and a tap opens the app on
+/// that yard and there. What is on the screen is asked, and a tap
+/// runs, on the main actor; nothing else here touches shared state.
 final class NotifyDelegate: NSObject, UNUserNotificationCenterDelegate, @unchecked Sendable {
+    /// What the screen shows now, as the notifier holds it.
+    private let shown: @MainActor () -> ScreenShown
     private let onTap: @MainActor (String, Target) -> Void
     /// A tap on a wake the extension could not fill in: it carries
     /// the wake id and kind, and lands where the saved landing says,
@@ -143,9 +174,11 @@ final class NotifyDelegate: NSObject, UNUserNotificationCenterDelegate, @uncheck
     private let onWakeTap: @MainActor (String, Kind) async -> Void
 
     init(
+        shown: @escaping @MainActor () -> ScreenShown,
         onTap: @escaping @MainActor (String, Target) -> Void,
         onWakeTap: @escaping @MainActor (String, Kind) async -> Void = { _, _ in }
     ) {
+        self.shown = shown
         self.onTap = onTap
         self.onWakeTap = onWakeTap
     }
@@ -155,7 +188,19 @@ final class NotifyDelegate: NSObject, UNUserNotificationCenterDelegate, @uncheck
         willPresent notification: UNNotification,
         withCompletionHandler completionHandler: @escaping (UNNotificationPresentationOptions) -> Void
     ) {
-        completionHandler([.banner, .list, .sound])
+        present(notification.request.content.userInfo, completionHandler: completionHandler)
+    }
+
+    /// `willPresent`, over what the notification carries: a
+    /// `UNNotification` is the system's alone to make, so a test
+    /// comes in here.
+    func present(
+        _ userInfo: [AnyHashable: Any],
+        completionHandler: @escaping (UNNotificationPresentationOptions) -> Void
+    ) {
+        let ask = shown
+        let done = PresentCompletion(userInfo: userInfo, completionHandler: completionHandler)
+        Task { @MainActor in done.call(shown: ask()) }
     }
 
     func userNotificationCenter(

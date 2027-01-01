@@ -3,9 +3,10 @@ import UserNotifications
 import XCTest
 
 // How a telling is shown (design 3.5): the request's two lines, its
-// thread per yard and row, and the tap that opens the app on that
-// yard and there. The banner itself, and the tap on a device, are
-// checked by hand.
+// thread per yard and row, whether one that comes while the app is open
+// shows as a banner, and the tap that opens the app on that yard and
+// there. The banner itself, and the tap on a device, are checked by
+// hand.
 @MainActor
 final class ShowTests: XCTestCase {
     func testARequestCarriesTheTwoLinesThreadAndTap() {
@@ -36,12 +37,84 @@ final class ShowTests: XCTestCase {
         XCTAssertEqual(.decision(bead: "footplate-1", ask: 2), tap?.1)
     }
 
-    func testTheDelegateAnswersTheSystemsCalls() {
+    func testTheDelegateAnswersTheSystemsCalls() async throws {
+        // The app's own delegate, which asks the app's own notifier
+        // what is on the screen. No session is kept, so the launch
+        // follows nothing and asks nothing.
+        let fake = FakeYard()
+        let records = Records(secret: MemoryShelf(), plain: MemoryShelf(), origin: fake.origin)
+        let previousDelegate = UNUserNotificationCenter.current().delegate
+        let services = AppServices(edge: try fake.edge(), records: records, secret: MemoryShelf(), checkpoints: MemoryCheckpointStore())
+        addTeardownBlock { @MainActor in
+            UNUserNotificationCenter.current().delegate = previousDelegate
+        }
+        let delegate = try XCTUnwrap(UNUserNotificationCenter.current().delegate as? NotifyDelegate)
         // The names the system calls: a near-miss compiles but is
         // never called, and neither the banner nor the tap happens.
-        let delegate = NotifyDelegate(onTap: { _, _ in })
         XCTAssertTrue(delegate.responds(to: #selector(UNUserNotificationCenterDelegate.userNotificationCenter(_:willPresent:withCompletionHandler:))))
         XCTAssertTrue(delegate.responds(to: #selector(UNUserNotificationCenterDelegate.userNotificationCenter(_:didReceive:withCompletionHandler:))))
+
+        // `willPresent` completes once, with what the screen at that
+        // moment makes of what the notification carries.
+        let letter = userInfoOf(Telling(title: "yardmaster", body: "b", yard: "laptop", target: .conversation(with: "yardmaster")))
+        services.notifier.show(.conversation(yard: "laptop", with: "yardmaster"))
+        let onIt = await presented(delegate, letter)
+        XCTAssertEqual([[]], onIt)
+        services.notifier.show(.elsewhere)
+        let away = await presented(delegate, letter)
+        XCTAssertEqual([[.banner, .list, .sound]], away)
+        withExtendedLifetime(services) {}
+    }
+
+    /// Every completion the delegate answers `willPresent` with.
+    private func presented(_ delegate: NotifyDelegate, _ userInfo: [AnyHashable: Any]) async -> [UNNotificationPresentationOptions] {
+        let done = expectation(description: "willPresent completes")
+        var completed: [UNNotificationPresentationOptions] = []
+        delegate.present(userInfo) { options in
+            completed.append(options)
+            done.fulfill()
+        }
+        await fulfillment(of: [done], timeout: 10)
+        return completed
+    }
+
+    func testWhatIsOnTheScreenShowsNoBannerAndNorDoesABareWake() {
+        let all: UNNotificationPresentationOptions = [.banner, .list, .sound]
+        // As the app's own notification carries it, and as the
+        // extension leaves a push it filled: the wake id beside.
+        func own(_ yard: String, _ target: Target) -> [AnyHashable: Any] {
+            notificationRequest(Telling(title: "t", body: "b", yard: yard, target: target)).content.userInfo
+        }
+        func filled(_ yard: String, _ target: Target) -> [AnyHashable: Any] {
+            var info = own(yard, target)
+            info["id"] = "w-1"
+            return info
+        }
+        // A wake as the relay sends it, left as it is where the
+        // extension cannot fill it: "A letter", "A decision waits".
+        func bare(_ kind: Kind) -> [AnyHashable: Any] {
+            ["aps": ["alert": genericLine(kind)], "id": "w-1", "kind": kind.wakeWord, "count": 1]
+        }
+        let letter = Target.conversation(with: "yardmaster")
+        let ask = Target.decision(bead: "footplate-1", ask: 2)
+        let open = ScreenShown.conversation(yard: "laptop", with: "yardmaster")
+        let rows: [(String, [AnyHashable: Any], ScreenShown, UNNotificationPresentationOptions)] = [
+            ("the open conversation's letter", filled("laptop", letter), open, []),
+            ("the app's own notification of it", own("laptop", letter), open, []),
+            ("another conversation's", filled("laptop", .conversation(with: "signalman")), open, all),
+            ("the same name in another yard", filled("", letter), open, all),
+            ("a letter over the decisions list", own("laptop", letter), .decisions(yard: "laptop"), all),
+            ("a decision over its list", filled("laptop", ask), .decisions(yard: "laptop"), []),
+            ("a decision over its card", own("laptop", ask), .decision(yard: "laptop", bead: "footplate-1", ask: 2), []),
+            ("a decision over another card", filled("laptop", ask), .decision(yard: "laptop", bead: "footplate-1", ask: 3), all),
+            ("a decision over another yard's list", filled("", ask), .decisions(yard: "laptop"), all),
+            ("a letter's bare wake", bare(.mail), .elsewhere, []),
+            ("a decision's bare wake", bare(.decision), open, []),
+            ("nobody's", ["aps": ["alert": "Hello"]], open, all),
+        ]
+        for (what, userInfo, shown, options) in rows {
+            XCTAssertEqual(options, presentationOf(userInfo, shown: shown), what)
+        }
     }
 
     func testATapCarryingNoneOfOursLeadsNowhere() {

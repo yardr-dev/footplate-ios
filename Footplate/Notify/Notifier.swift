@@ -27,7 +27,9 @@ final class Notifier {
     /// extension filled meanwhile is not told of twice, and one the
     /// foreground read is not lost to it.
     private let checkpoints: (any CheckpointStore)?
-    private var shown: ScreenShown = .elsewhere
+    /// What is on the screen, as `show` was last told. The delegate asks
+    /// it of a notification that comes while the app is open.
+    private(set) var shown: ScreenShown = .elsewhere
     private var last: [String: Board] = [:]
     private var bursts: [Kind: Burst] = [:]
     private var timers: [Kind: Task<Void, Never>] = [:]

@@ -181,15 +181,17 @@ final class AppServices {
                 decision?.closeSheet()
             }
         )
-        self.notifier = Notifier(
+        let notifier = Notifier(
             mailroom: mailroom,
             records: records,
             allowed: { await canNotify() },
             tell: { telling in await show(telling) },
             checkpoints: checkpoints
         )
+        self.notifier = notifier
         let wakeTargets = self.wakeTargets
         let delegate = NotifyDelegate(
+            shown: { [weak notifier] in notifier?.shown ?? .elsewhere },
             onTap: { [weak records, weak nav, screens, films] yard, target in
                 guard let records, let nav else { return }
                 // What was tapped would open under the Screen or the film.
