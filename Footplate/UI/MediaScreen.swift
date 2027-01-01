@@ -159,6 +159,7 @@ struct PictureViewer: View {
                 }
             }
             .padding(.horizontal, 20)
+            .clearOfWindowControls()
             // A paging stack, not a paged TabView, which leaves a page it has
             // turned from as it was drawn, whatever that page is told after.
             GeometryReader { screen in

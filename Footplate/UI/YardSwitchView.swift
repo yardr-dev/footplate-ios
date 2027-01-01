@@ -101,6 +101,7 @@ struct YardSwitchView: View {
             .padding(.horizontal, 20)
             .padding(.top, 14)
             .padding(.bottom, 8)
+            .clearOfWindowControls()
             hairline
         }
     }

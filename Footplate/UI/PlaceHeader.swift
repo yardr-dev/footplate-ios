@@ -8,6 +8,23 @@ import SwiftUI
 // cannot hold a left-aligned title over a meta line, draws its buttons on glass
 // on iOS 26, and shows its hairline only while content scrolls under it.
 
+extension View {
+    /// In an iPad window the system's red, yellow and green controls stand over
+    /// the top-left corner of the app, and a tap there is theirs. A row of the
+    /// app's own that reaches into it, with no system bar to step aside for it,
+    /// takes this; at full screen and below iOS 26 nothing moves. A view that
+    /// starts inside the corner, as a scrolled form does, takes `.top`.
+    /// (`SwiftUI.Edge` by name, since the edge has an `Edge` of its own.)
+    @ViewBuilder
+    func clearOfWindowControls(_ edge: SwiftUI.Edge.Set = .leading) -> some View {
+        if #available(iOS 26, *) {
+            containerCornerOffset(edge, sizeToFit: true)
+        } else {
+            self
+        }
+    }
+}
+
 /// The burger: two strokes, the second shorter, 18 and 12 long and 2 thick,
 /// left-aligned with square ends, "6 apart" read as centre to centre, so 4
 /// between them as Lucide's `menu` has it. Lucide has no two-stroke glyph, so
@@ -151,6 +168,7 @@ struct PlaceHeader<Trailing: View>: View {
             .padding(.leading, 5)
             .padding(.trailing, edge)
             .frame(minHeight: 56)
+            .clearOfWindowControls()
             Rectangle()
                 .fill(ThemeColor.borderSubtle.color)
                 .frame(height: 1)

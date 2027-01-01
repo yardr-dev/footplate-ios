@@ -267,6 +267,8 @@ Under `Footplate/`:
 
     - `YardSwitchView`, the yard drawer `YardTabs` puts in it (the file keeps the name of the sheet it replaced): the yards, the current one's row a menu with Rename this yard and Forget this yard, Pair another yard last, and a foot with the Providers entry and the yard's switches, pinned under the list where that leaves the list room for two yards and its last row, and after the rows, in their scroll, elsewhere (a small phone, a large text size).
 
+  A row of the app's own at a screen's top-left, with no system bar over it, takes `clearOfWindowControls` (`PlaceHeader.swift`), else an iPad window's red, yellow and green controls lie over it and take its taps.
+
   `Loading` is the control for a read under way, the system's indicator with its words said to a screen reader alone.
 
   - The shared controls:

@@ -55,6 +55,7 @@ struct SessionScreenView: View {
         .padding(.leading, 20)
         .padding(.trailing, 6)
         .frame(minHeight: 56)
+        .clearOfWindowControls()
     }
 
     private func button(_ label: String, _ glyph: String, action: @escaping () -> Void) -> some View {

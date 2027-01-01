@@ -61,6 +61,7 @@ struct DemoBanner: View {
             }
             .padding(.horizontal, 20)
             .padding(.vertical, 2)
+            .clearOfWindowControls()
             Rectangle()
                 .fill(ThemeColor.borderSubtle.color)
                 .frame(height: 1)

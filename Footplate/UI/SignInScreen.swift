@@ -86,6 +86,7 @@ struct SignInScreen: View {
             .padding(20)
             .frame(maxWidth: .infinity, alignment: .top)
         }
+        .clearOfWindowControls(.top)
         .foregroundStyle(ThemeColor.textPrimary.color)
         .background(ThemeColor.surfaceApp.color.ignoresSafeArea())
         .onAppear { model.opened(again: again) }

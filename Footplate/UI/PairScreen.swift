@@ -54,6 +54,7 @@ struct PairScreen: View {
             .padding(20)
             .frame(maxWidth: .infinity, alignment: .top)
         }
+        .clearOfWindowControls(.top)
         .foregroundStyle(ThemeColor.textPrimary.color)
         .background(ThemeColor.surfaceApp.color.ignoresSafeArea())
         .fullScreenCover(isPresented: $scanning) {
