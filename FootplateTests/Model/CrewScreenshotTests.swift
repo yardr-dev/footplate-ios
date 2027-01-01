@@ -71,6 +71,13 @@ final class CrewScreenshotTests: XCTestCase {
             Letter(seq: 42, at: "2026-10-08T09:20:00Z", from: "ann", to: "jo", text: "Can you cover the Friday shift?", read: true),
             Letter(seq: 43, at: "2026-10-08T08:45:00Z", from: "jo", to: "jo", text: "Order sleepers for the siding.", read: true),
         ]
+        // A crew member with a long name who waits on the person, their
+        // letter from another year: the longest name, state word and date a
+        // row says, at the head of the crew (footplate-ios-ctaa).
+        let longName = "night-relief-signalman"
+        grouped.crew.append(CrewMember(name: longName, enabled: true, state: "running", status: "working", loginScreen: false))
+        grouped.inbox.mail.append(Letter(seq: 44, at: "2025-12-31T23:50:00Z", from: longName, to: "jo", text: "The night turn is handed over."))
+        grouped.asks.open.append(OpenAsk(bead: "yd-night", ask: 9, question: "Lock the shed?", asker: longName, since: "2026-10-08T11:53:00Z"))
         home.up(grouped)
         // A picture the conversation draws: a rust shed wall, as
         // PNG bytes the fake yard holds under its hash.
@@ -140,12 +147,26 @@ final class CrewScreenshotTests: XCTestCase {
         XCTAssertFalse(shut.contains("ledger"), "the linked yards stand shut, with their letter behind them: \(shut)")
         XCTAssertGreaterThanOrEqual(list.adjustedContentInset.bottom, groups.safeAreaInsets.bottom + 2 * 48)
         groups.isHidden = true
+        // At the large size in the panel that carries the sheet, which is
+        // narrower than the screen: what a row cuts or wraps is what a phone
+        // does.
         let large = try await renderWindow(
-            CrewScreen(model: inbox, notifier: notifier)
-                .environment(\.dynamicTypeSize, .accessibility2),
+            SidePanel(edge: .trailing, isPresented: .constant(true)) {
+                CrewScreen(model: inbox, notifier: notifier)
+            }
+            .environment(\.dynamicTypeSize, .accessibility2),
             scene: scene, style: .dark, to: dir.appendingPathComponent("inbox-groups-large-dark.png")
         )
         large.isHidden = true
+        // At an accessibility size a row stands as one column, so the name,
+        // the state word and the date are said whole. The name and the state
+        // word may wrap, so they are read with the breaks taken out; the date
+        // stands on one line.
+        let stacked = try words(in: XCTUnwrap(UIImage(contentsOfFile: dir.appendingPathComponent("inbox-groups-large-dark.png").path)))
+        let unbroken = stacked.filter { !$0.isWhitespace }
+        XCTAssertTrue(unbroken.contains(longName), "the whole name: \(stacked)")
+        XCTAssertTrue(unbroken.contains("waitingonyou"), "the whole state word: \(stacked)")
+        XCTAssertTrue(stacked.contains("31 Dec 2025"), "the whole date: \(stacked)")
         // A long list scrolled: the foot stays in view under it, and so does
         // the head of the group the list is in.
         var long = grouped

@@ -6,9 +6,12 @@ import SwiftUI
 // desktop's chat list has them, each under its head but the linked yards', which
 // stand behind a row that opens and shuts them, newest letter first with the
 // unread as a number; the person's notes and the yard's row stand under the list
-// on a foot of their own. Tapping a row opens its conversation as Chat, and the
-// sheet shuts with it (`InboxModel.open`). It was the Crew tab's root before
-// Chat.
+// on a foot of their own. At the accessibility text sizes a row of the list
+// stands as one column, so that a sheet no wider than 360 points says the whole
+// name, state word and date; the foot's rows keep two columns at every size, as
+// the foot stands outside the list's scroll and taller rows there would take the
+// list's room. Tapping a row opens its conversation as Chat, and the sheet
+// shuts with it (`InboxModel.open`). It was the Crew tab's root before Chat.
 struct CrewScreen: View {
     @Bindable var model: InboxModel
     @Bindable var notifier: Notifier
@@ -21,6 +24,7 @@ struct CrewScreen: View {
     @State private var linkedOpen = false
     /// A row takes its press through this: the sheet's swipe may begin on one.
     @Environment(\.panelPress) private var press
+    @Environment(\.dynamicTypeSize) private var dynamicTypeSize
 
     var body: some View {
         VStack(spacing: 0) {
@@ -115,7 +119,7 @@ struct CrewScreen: View {
 
     private func rows(_ group: CrewGroup) -> some View {
         ForEach(group.rows, id: \.name) { row in
-            listRow(inboxButton(row))
+            listRow(inboxButton(row, mayStack: true))
         }
     }
 
@@ -229,7 +233,7 @@ struct CrewScreen: View {
                 .fill(ThemeColor.borderSubtle.color)
                 .frame(height: 1)
             ForEach(rows, id: \.name) { row in
-                inboxButton(row)
+                inboxButton(row, mayStack: false)
                     .padding(.horizontal, 20)
             }
         }
@@ -238,50 +242,79 @@ struct CrewScreen: View {
         .background(ThemeColor.surfaceSunken.color.ignoresSafeArea(edges: .bottom))
     }
 
-    private func inboxButton(_ row: Row) -> some View {
+    private func inboxButton(_ row: Row, mayStack: Bool) -> some View {
         Button {
             press { model.open(row.name) }
         } label: {
-            inboxRow(row)
+            inboxRow(row, mayStack: mayStack)
         }
         .buttonStyle(.plain)
     }
 
-    private func inboxRow(_ row: Row) -> some View {
-        HStack(alignment: .center, spacing: 12) {
-            VStack(alignment: .leading, spacing: 2) {
-                HStack(alignment: .lastTextBaseline, spacing: 8) {
-                    Text(row.name)
-                        .themeType(.label)
-                        .foregroundStyle(ThemeColor.textPrimary.color)
-                        .lineLimit(1)
-                    if let word = row.listWord {
-                        Text(word)
-                            .themeType(.meta)
-                            .foregroundStyle(row.waiting ? ThemeColor.textAccent.color : ThemeColor.textSecondary.color)
-                            .lineLimit(1)
+    /// The name and state word over the letter's first line, the time over the
+    /// unread at the right; one column where the row may stack and the text is
+    /// at an accessibility size, the name and state word on as many lines as
+    /// they need and the time and unread under the letter.
+    private func inboxRow(_ row: Row, mayStack: Bool) -> some View {
+        let name = Text(row.name)
+            .themeType(.label)
+            .foregroundStyle(ThemeColor.textPrimary.color)
+        let word = row.listWord.map {
+            Text($0)
+                .themeType(.meta)
+                .foregroundStyle(row.waiting ? ThemeColor.textAccent.color : ThemeColor.textSecondary.color)
+        }
+        let line = Group {
+            if !row.line.isEmpty {
+                Text(row.line)
+                    .themeType(.body)
+                    .foregroundStyle(ThemeColor.textSecondary.color)
+                    .lineLimit(1)
+            }
+        }
+        let time = Group {
+            if !row.time.isEmpty {
+                Text(row.time)
+                    .themeType(.meta)
+                    .foregroundStyle(ThemeColor.textSecondary.color)
+            }
+        }
+        let unread = row.unread.map { unreadCount($0) }
+        return Group {
+            if mayStack && dynamicTypeSize.isAccessibilitySize {
+                VStack(alignment: .leading, spacing: 2) {
+                    name
+                    word
+                    line
+                    if !row.time.isEmpty || row.unread != nil {
+                        HStack(alignment: .firstTextBaseline, spacing: 12) {
+                            time
+                            Spacer()
+                            unread
+                        }
                     }
                 }
-                if !row.line.isEmpty {
-                    Text(row.line)
-                        .themeType(.body)
-                        .foregroundStyle(ThemeColor.textSecondary.color)
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .padding(.vertical, 8)
+            } else {
+                HStack(alignment: .center, spacing: 12) {
+                    VStack(alignment: .leading, spacing: 2) {
+                        HStack(alignment: .lastTextBaseline, spacing: 8) {
+                            name
+                            word
+                        }
                         .lineLimit(1)
-                }
-            }
-            Spacer()
-            VStack(alignment: .trailing, spacing: 2) {
-                if !row.time.isEmpty {
-                    Text(row.time)
-                        .themeType(.meta)
-                        .foregroundStyle(ThemeColor.textSecondary.color)
-                }
-                if let unread = row.unread {
-                    unreadCount(unread)
+                        line
+                    }
+                    Spacer()
+                    VStack(alignment: .trailing, spacing: 2) {
+                        time
+                        unread
+                    }
                 }
             }
         }
-        // A row with no letter is one line, and no taller than it must be.
+        // A row with no letter is no taller than it must be.
         .frame(minHeight: row.line.isEmpty ? 48 : 64)
         .contentShape(Rectangle())
     }

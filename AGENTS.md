@@ -75,7 +75,9 @@ Under `Footplate/`:
 
   The linked yards stand behind one row that opens and shuts them, shut at each opening of the sheet (a `@State` of `CrewScreen`), which says their unread together while shut (`CrewGroup.unread`), so that the crew button's dot does not lead to a list that shows none.
 
-  A row of the list says `Row.listWord`, its state word less `idle`, which Chat's header still says, and `Row.unread` as a number; one with no letter is one line, at least 48 points high.
+  A row of the list says `Row.listWord`, its state word less `idle`, which Chat's header still says, and `Row.unread` as a number; one with no letter is at least 48 points high, and one line below the accessibility text sizes.
+
+  From `.accessibility1` up a row of the list stands as one column (name, state word, the letter's first line, then the time with the unread at its right), the name and the state word on as many lines as they need; the foot's two rows keep their two columns at every size, since the foot stands outside the list's scroll.
 
   A linked yard's party has a row only once a letter names it: the phone reads no `Peers`.
 
