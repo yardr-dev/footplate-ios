@@ -71,7 +71,11 @@ Under `Footplate/`:
 
 - `Model/`: screen models and navigation (`Nav`, `PairModel`, `SignInModel`, `InboxModel`, `ConversationModel`, `DecisionsModel`, `DecisionModel`, `LineModel`, `SearchModel`), the inbox board (`Board`) and the boards' keeping (`Mailroom`, which reads each yard's queue open-only, and whole only where the Decide place shows the decided history).
 
-  The crew sheet draws `Board.sections` (`CrewSections`): this yard's crew, linked yards' parties and this yard's people each under a head, newest letter first, and under the list, on a foot, the person's notes and the yard's row.
+  The crew sheet draws `Board.sections` (`CrewSections`): this yard's crew, linked yards' parties and this yard's people, newest letter first, each group under a head but the linked yards' (`CrewGroup.folds`), and under the list, on a foot, the person's notes and the yard's row.
+
+  The linked yards stand behind one row that opens and shuts them, shut at each opening of the sheet (a `@State` of `CrewScreen`), which says their unread together while shut (`CrewGroup.unread`), so that the crew button's dot does not lead to a list that shows none.
+
+  A row of the list says `Row.listWord`, its state word less `idle`, which Chat's header still says, and `Row.unread` as a number; one with no letter is one line, at least 48 points high.
 
   A linked yard's party has a row only once a letter names it: the phone reads no `Peers`.
 
@@ -241,9 +245,11 @@ Under `Footplate/`:
 
     - Sign in.
 
-    - Chat (`ChatScreen`): the first tab's root, the conversation under the header with the crew member's state word and the crew button, `CrewButton`, which has the accent's dot for unread mail elsewhere.
+    - Chat (`ChatScreen`): the first tab's root, the conversation under the header with the crew member's state word and, as its one icon, the crew button, `CrewButton`, which has the accent's dot for unread mail elsewhere.
 
     - Crew (`CrewScreen`): the crew list, the body of the crew sheet, over its own head.
+
+      Its list's first row is Watch screen, which opens the Screen of the crew member Chat stands on, on the operator's device alone (`ChatHead.screen`); `TabsView` hands the sheet the act, since the sheet stands outside what the tabs set in the environment.
 
     - Decide.
 
@@ -277,7 +283,7 @@ Under `Footplate/`:
 
   - the chrome the places share:
 
-    - `YardPlace` stands the one header (`PlaceHeader`, with the `BurgerShape` burger, a word beside the title where Chat has one, and icon buttons at the end: Chat's crew and Screen buttons, the magnifier on the others) over each place's root and hides that root's navigation bar, since a system bar cannot hold the title over the yard line (a view pushed on a place keeps its own bar and back button), and whose `LeftOutWhileTypingSideways` leaves that header, and the demo's banner, out while a phone held sideways has its on-screen keyboard up.
+    - `YardPlace` stands the one header (`PlaceHeader`, with the `BurgerShape` burger, a word beside the title where Chat has one, and one icon button at the end: Chat's crew button, the magnifier on the others) over each place's root and hides that root's navigation bar, since a system bar cannot hold the title over the yard line (a view pushed on a place keeps its own bar and back button), and whose `LeftOutWhileTypingSideways` leaves that header, and the demo's banner, out while a phone held sideways has its on-screen keyboard up.
 
     - `SidePanel`, one overlay over the tabs that takes the edge it comes from (leading for the yard drawer, trailing for the crew sheet Chat's crew button opens, `CrewScreen`), at 85 per cent of the width and at most 360 points over a scrim, which a scrim tap, Back (Escape or the accessibility escape) or a swipe toward its edge shuts and nothing opens from the screen's edge, where the system's back is.
 

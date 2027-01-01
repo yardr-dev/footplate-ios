@@ -87,7 +87,7 @@ extension View {
         }
     }
 
-    /// The header with buttons of its own at the end, and the state word beside
+    /// The header with a button of its own at the end, and the state word beside
     /// the title where there is one: Chat's, the crew member's name.
     func yardPlace<Trailing: View>(
         inbox: InboxModel, nav: Nav, title: String, word: String?, waiting: Bool,

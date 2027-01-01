@@ -2,10 +2,11 @@ import XCTest
 
 // Run by hand, outside .yardr/test, on a fresh install with no yard paired; no
 // stand-in edge, since the demo answers in the app. A session's Screen in the
-// demo, whose device is its operator's: from the header of a crew member's
-// conversation, upright and turned, scrolled, left for the home screen and back;
-// then from the bead sheet over that conversation and from the bead's card in
-// Lines, each of which stands again once the Screen is shut.
+// demo, whose device is its operator's: from Watch screen in the crew sheet of a
+// crew member's conversation, upright and turned, scrolled, left for the home
+// screen and back, with the draft as it was and the sheet shut once the Screen
+// is; then from the bead sheet over that conversation and from the bead's card
+// in Lines, each of which stands again once the Screen is shut.
 final class SessionScreenTests: XCTestCase {
     @MainActor
     func testASessionsScreenFromEachOfItsEntries() {
@@ -20,9 +21,21 @@ final class SessionScreenTests: XCTestCase {
         XCTAssertTrue(app.buttons["Try a demo"].waitForExistence(timeout: 10), "run on a simulator with no yard paired")
         app.buttons["Try a demo"].tap()
 
-        let entry = app.buttons["screen-button"]
+        // Half a thought in the field, its keyboard shut by a drag down from
+        // the thread.
+        let field = app.descendants(matching: .any)["conversation-field"]
+        XCTAssertTrue(field.waitForExistence(timeout: 10))
+        field.tap()
+        field.typeText("Half a thought")
+        app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.3))
+            .press(forDuration: 0.05, thenDragTo: app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.95)))
+        XCTAssertTrue(app.eventually { !app.keyboards.firstMatch.exists })
+
+        XCTAssertFalse(app.buttons["screen-button"].exists, "the header has the crew button alone")
+        app.openCrewSheet()
+        let entry = app.buttons["watch-screen"]
         XCTAssertTrue(entry.waitForExistence(timeout: 10))
-        attach(app, "Chat with the Screen button")
+        attach(app, "The crew sheet with Watch screen")
         entry.tap()
         let pane = app.descendants(matching: .any)["pane"]
         let standing = app.staticTexts["screen-standing"]
@@ -56,7 +69,10 @@ final class SessionScreenTests: XCTestCase {
         let live = expectation(for: NSPredicate(format: "label BEGINSWITH 'Watching live'"), evaluatedWith: standing)
         wait(for: [live], timeout: 10)
         app.buttons["screen-close"].tap()
-        XCTAssertTrue(entry.waitForExistence(timeout: 5))
+        XCTAssertTrue(app.crewButton.waitForExistence(timeout: 5))
+        XCTAssertTrue(app.placeTitle("yardmaster").exists)
+        XCTAssertTrue(app.eventually { !app.crewSheet.exists }, "the sheet is shut once the Screen is")
+        XCTAssertEqual(field.value as? String, "Half a thought", "the draft stands as it was")
 
         // From the bead sheet over the conversation, which stands after it.
         let link = app.links["yd-7h9q"].firstMatch

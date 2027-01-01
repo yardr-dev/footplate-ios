@@ -93,26 +93,6 @@ struct SessionScreenView: View {
     }
 }
 
-/// The button that opens a crew member's Screen, in Chat's header: the
-/// terminal's glyph in its 48 point target.
-struct ScreenButton: View {
-    var action: () -> Void
-
-    var body: some View {
-        Button(action: action) {
-            Image(systemName: "terminal")
-                .font(.system(size: 20))
-                .foregroundStyle(ThemeColor.textPrimary.color)
-                .frame(width: 48, height: 48)
-                .contentShape(Rectangle())
-        }
-        .buttonStyle(.plain)
-        .accessibilityLabel("Screen")
-        .accessibilityHint("Shows what their session shows")
-        .accessibilityIdentifier("screen-button")
-    }
-}
-
 extension View {
     /// Hangs the open Screen over this view: over the tabs, and over the bead
     /// sheet of a conversation, since a view under a sheet can cover nothing.

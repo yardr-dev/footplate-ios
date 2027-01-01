@@ -108,7 +108,7 @@ final class InboxModelTests: XCTestCase {
         return fake.acks
     }
 
-    func testRowsOrderedByNewestLetterAndUnreadCountedInWords() async throws {
+    func testRowsOrderedByNewestLetterAndUnreadCounted() async throws {
         home.up(loaded())
         let model = inbox()
         let state = await waitFor("the rows", state: { model.state }) { !$0.rows.isEmpty }
@@ -129,7 +129,7 @@ final class InboxModelTests: XCTestCase {
         XCTAssertEqual(state.rows.map(\.name), ["signalman", "yardmaster", "relief", "jo", "yard"])
         let yard = try XCTUnwrap(sections.yard)
         XCTAssertEqual(yard.line, "yd-shed noted (all) by yardmaster note=1")
-        XCTAssertEqual(yard.unread, "1 unread")
+        XCTAssertEqual(yard.unread, 1)
         let signalman = sections.crew[0]
         XCTAssertEqual(signalman.line, "Read the diff when you can.")
         XCTAssertNil(signalman.unread)
@@ -137,11 +137,17 @@ final class InboxModelTests: XCTestCase {
         let yardmaster = sections.crew[1]
         XCTAssertEqual(yardmaster.line, "Or after Friday?")
         XCTAssertEqual(yardmaster.time, "09:30")
-        XCTAssertEqual(yardmaster.unread, "2 unread")
+        XCTAssertEqual(yardmaster.unread, 2)
         XCTAssertEqual(yardmaster.state, waitingOnYou)
         XCTAssertTrue(yardmaster.waiting)
-        XCTAssertEqual(sections.crew[2].state, "idle")
         XCTAssertFalse(try XCTUnwrap(sections.notes).waiting)
+        // The list says each state word but `idle`, which goes unsaid there
+        // while the header says it still.
+        XCTAssertEqual(sections.crew.map(\.listWord), ["not logged in", waitingOnYou, nil])
+        XCTAssertEqual(sections.notes?.listWord, "notes to self")
+        XCTAssertEqual(sections.crew[2].state, "idle")
+        model.open("relief")
+        XCTAssertEqual(model.state.chat?.state, "idle")
     }
 
     func testLinkedYardsPartiesAndThisYardsPeopleStandUnderHeadsOfTheirOwn() {
@@ -176,6 +182,17 @@ final class InboxModelTests: XCTestCase {
             sections.rows.map(\.name),
             ["signalman", "yardmaster", "relief", "clerk@north", "locum", "bea", "ann", "jo", "yard"]
         )
+        // The linked yards alone fold behind a row, which says their unread
+        // together while it is shut, and nothing where there is none.
+        XCTAssertEqual(sections.groups.map(\.folds), [false, true, false])
+        XCTAssertNil(sections.groups[1].unread)
+        for (seq, from) in [(41, "clerk@north"), (44, "yardmaster@north"), (45, "yardmaster@north")] {
+            board.letters[Int64(seq)] = letter(Int64(seq), from, "jo", "Unread.")
+            board.unread[Int64(seq)] = from
+        }
+        let unread = board.sections { _ in "" }
+        XCTAssertEqual(unread.groups[1].rows.map(\.unread), [2, 1])
+        XCTAssertEqual(unread.groups[1].unread, 3)
     }
 
     func testAGroupWithNoRowsStandsWithoutItsHead() {
@@ -246,7 +263,7 @@ final class InboxModelTests: XCTestCase {
         // Another client's acknowledgement clears the rest.
         home.event(event(160, "mail", "signalman", ["to": .string("jo"), "to_user": .bool(true), "text": .string("One more.")]))
         _ = await waitFor("signalman unread", state: { model.state }) {
-            $0.rows.first { $0.name == "signalman" }?.unread == "1 unread"
+            $0.rows.first { $0.name == "signalman" }?.unread == 1
         }
         home.event(event(161, "mail_read", "jo", ["reader": .string("jo"), "through": .int(160)]))
         _ = await waitFor("signalman read", state: { model.state }) {
@@ -416,7 +433,7 @@ final class InboxModelTests: XCTestCase {
         conversation.leave(yard: "", with: "signalman")
         home.event(event(161, "mail", "signalman", ["to": .string("jo"), "to_user": .bool(true), "text": .string("After.")]))
         _ = await waitFor("signalman unread", state: { model.state }) {
-            $0.rows.first { $0.name == "signalman" }?.unread == "1 unread"
+            $0.rows.first { $0.name == "signalman" }?.unread == 1
         }
         XCTAssertFalse(home.acks.contains(161))
     }
@@ -466,7 +483,7 @@ final class InboxModelTests: XCTestCase {
         let rows = await waitFor("yardmaster seen", state: { model.state }) {
             $0.rows.first { $0.name == "yardmaster" }?.unread == nil
         }
-        XCTAssertEqual(rows.rows.first { $0.name == "signalman" }?.unread, "1 unread")
+        XCTAssertEqual(rows.rows.first { $0.name == "signalman" }?.unread, 1)
         XCTAssertEqual(home.acks, [])
         conversation.open(yard: "", with: "signalman")
         let acks = await waitAcks(home, 1)
@@ -483,14 +500,14 @@ final class InboxModelTests: XCTestCase {
         let state = await waitFor("relief on top", state: { model.state }) { $0.sections.crew.first?.name == "relief" }
         XCTAssertEqual(state.sections.crew.map(\.name), ["relief", "signalman", "yardmaster"])
         XCTAssertEqual(state.sections.crew[0].line, "Back at four.")
-        XCTAssertEqual(state.sections.crew[0].unread, "1 unread")
+        XCTAssertEqual(state.sections.crew[0].unread, 1)
         // A letter the person sent moves its row too, and counts no
         // unread.
         home.event(event(156, "mail", "jo", ["to": .string("yardmaster"), "text": .string("Land it.")]))
         let again = await waitFor("yardmaster on top", state: { model.state }) { $0.sections.crew.first?.name == "yardmaster" }
         XCTAssertEqual(again.sections.crew.map(\.name), ["yardmaster", "relief", "signalman"])
         XCTAssertEqual(again.sections.crew[0].line, "Land it.")
-        XCTAssertEqual(again.sections.crew[0].unread, "2 unread")
+        XCTAssertEqual(again.sections.crew[0].unread, 2)
 
         // Mail to a party of a linked yard has `to_peer`. Another's is
         // none of this inbox's: no letter, no row.
@@ -513,7 +530,7 @@ final class InboxModelTests: XCTestCase {
         XCTAssertNil(party.unread)
         XCTAssertNil(party.state)
         XCTAssertEqual(peer.sections.crew[0].line, "Land it.")
-        XCTAssertEqual(peer.sections.crew[0].unread, "2 unread")
+        XCTAssertEqual(peer.sections.crew[0].unread, 2)
         let board = try XCTUnwrap(mailroom.boards[""])
         XCTAssertEqual(board.lettersWith("yardmaster@yardr").map { "\($0.seq)|\($0.from)|\($0.to)" }, ["158|jo|yardmaster@yardr"])
         XCTAssertEqual(board.lettersWith("yardmaster").map(\.seq), [13, 14, 156])
@@ -1020,13 +1037,13 @@ final class InboxModelTests: XCTestCase {
         XCTAssertEqual(model.state.head, "laptop · jo")
     }
 
-    /// A crew member's Screen has its button on the operator's device alone,
-    /// and no one but a member of this yard's crew has one.
+    /// A crew member's Screen is watched from the crew sheet on the operator's
+    /// device alone, and no one but a member of this yard's crew has one.
     func testAScreenIsOfferedForACrewMemberOnTheOperatorsDevice() {
         let model = inbox()
         for (operatorName, with, offered) in [
             ("jo", "yardmaster", true), ("alice", "yardmaster", false), ("", "yardmaster", false),
-            ("jo", "jo", false), ("jo", "mia/yardmaster", false),
+            ("jo", "jo", false), ("jo", "mia/yardmaster", false), ("jo", "yardmaster@north", false),
         ] {
             home.up(loaded(operator: operatorName))
             model.open(with)

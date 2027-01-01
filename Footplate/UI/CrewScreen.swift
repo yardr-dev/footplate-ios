@@ -1,14 +1,24 @@
 import SwiftUI
 
 // The crew sheet (the one-header design, 3.4), which `SidePanel` carries from
-// the trailing edge over Chat: the inbox's rows in the groups the desktop's
-// chat list has them, each under its head, newest letter first with unread as
-// words; the person's notes and the yard's row stand under the list on a foot
-// of their own. Tapping a row opens its conversation as Chat, and the sheet
-// shuts with it (`InboxModel.open`). It was the Crew tab's root before Chat.
+// the trailing edge over Chat: first Watch screen, where Chat stands on a crew
+// member whose Screen may be watched, then the inbox's rows in the groups the
+// desktop's chat list has them, each under its head but the linked yards', which
+// stand behind a row that opens and shuts them, newest letter first with the
+// unread as a number; the person's notes and the yard's row stand under the list
+// on a foot of their own. Tapping a row opens its conversation as Chat, and the
+// sheet shuts with it (`InboxModel.open`). It was the Crew tab's root before
+// Chat.
 struct CrewScreen: View {
     @Bindable var model: InboxModel
     @Bindable var notifier: Notifier
+    /// Watches the Screen of the crew member Chat stands on, shutting the sheet;
+    /// nil where there is none to open. The sheet stands outside what the tabs
+    /// set in the environment, so the act is handed in (`TabsView`).
+    var watch: (@MainActor (ConversationRoute) -> Void)? = nil
+    /// Whether the linked yards stand open: shut each time the sheet opens, as
+    /// the panel drops its content when it shuts.
+    @State private var linkedOpen = false
     /// A row takes its press through this: the sheet's swipe may begin on one.
     @Environment(\.panelPress) private var press
 
@@ -73,16 +83,21 @@ struct CrewScreen: View {
             Spacer()
         } else {
             List {
+                if let watch, let chat = state.chat, chat.screen {
+                    listRow(watchRow(chat.route, watch))
+                }
                 ForEach(state.sections.groups, id: \.title) { group in
-                    Section {
-                        ForEach(group.rows, id: \.name) { row in
-                            inboxButton(row)
-                                .listRowBackground(ThemeColor.surfaceApp.color)
-                                .listRowInsets(EdgeInsets(top: 0, leading: 20, bottom: 0, trailing: 20))
-                                .listRowSeparatorTint(ThemeColor.borderSubtle.color)
+                    if group.folds {
+                        Section {
+                            listRow(foldRow(group))
+                            if linkedOpen { rows(group) }
                         }
-                    } header: {
-                        groupHead(group)
+                    } else {
+                        Section {
+                            rows(group)
+                        } header: {
+                            groupHead(group)
+                        }
                     }
                 }
             }
@@ -96,6 +111,98 @@ struct CrewScreen: View {
                 foot(state.sections.foot)
             }
         }
+    }
+
+    private func rows(_ group: CrewGroup) -> some View {
+        ForEach(group.rows, id: \.name) { row in
+            listRow(inboxButton(row))
+        }
+    }
+
+    /// A row of the list on its ground, at the screen's margin, with a hairline.
+    private func listRow(_ row: some View) -> some View {
+        row
+            .listRowBackground(ThemeColor.surfaceApp.color)
+            .listRowInsets(EdgeInsets(top: 0, leading: 20, bottom: 0, trailing: 20))
+            .listRowSeparatorTint(ThemeColor.borderSubtle.color)
+    }
+
+    /// Watch screen, the list's first item: the terminal's glyph, the words over
+    /// the member's name and a chevron.
+    private func watchRow(_ route: ConversationRoute, _ watch: @escaping @MainActor (ConversationRoute) -> Void) -> some View {
+        Button {
+            press { watch(route) }
+        } label: {
+            HStack(spacing: 12) {
+                Image(systemName: "terminal")
+                    .font(.system(size: 20))
+                    .foregroundStyle(ThemeColor.textPrimary.color)
+                    .accessibilityHidden(true)
+                VStack(alignment: .leading, spacing: 2) {
+                    Text("Watch screen")
+                        .themeType(.label)
+                        .foregroundStyle(ThemeColor.textPrimary.color)
+                    Text(route.with)
+                        .themeType(.meta)
+                        .foregroundStyle(ThemeColor.textSecondary.color)
+                        .lineLimit(1)
+                }
+                Spacer()
+                Image(systemName: "chevron.right")
+                    .font(.system(size: 13, weight: .semibold))
+                    .foregroundStyle(ThemeColor.textSecondary.color)
+                    .accessibilityHidden(true)
+            }
+            .frame(minHeight: 64)
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        // The hairline under it starts at the margin as every other row's, not
+        // at the words past the glyph, where the list would start it.
+        .alignmentGuide(.listRowSeparatorLeading) { $0[.leading] }
+        .accessibilityHint("Shows what their session shows")
+        .accessibilityIdentifier("watch-screen")
+    }
+
+    /// The linked yards' one row, in place of a head: their title and how many
+    /// they are, the unread among them while it is shut, and a chevron that
+    /// turns as it opens.
+    private func foldRow(_ group: CrewGroup) -> some View {
+        Button {
+            press { linkedOpen.toggle() }
+        } label: {
+            HStack(spacing: 8) {
+                Text(group.title)
+                    .themeType(.label)
+                    .foregroundStyle(ThemeColor.textPrimary.color)
+                Text("\(group.rows.count)")
+                    .themeType(.meta)
+                    .foregroundStyle(ThemeColor.textSecondary.color)
+                Spacer()
+                if !linkedOpen, let unread = group.unread {
+                    unreadCount(unread)
+                }
+                Image(systemName: "chevron.down")
+                    .font(.system(size: 13, weight: .semibold))
+                    .foregroundStyle(ThemeColor.textSecondary.color)
+                    .rotationEffect(.degrees(linkedOpen ? 180 : 0))
+                    .accessibilityHidden(true)
+            }
+            .frame(minHeight: 48)
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .accessibilityAddTraits(.isHeader)
+        .accessibilityValue(linkedOpen ? "expanded" : "collapsed")
+        .accessibilityIdentifier("crew-linked")
+    }
+
+    /// Unread as a number alone, which VoiceOver says with its word.
+    private func unreadCount(_ count: Int) -> some View {
+        Text(String(count))
+            .themeType(.meta)
+            .foregroundStyle(ThemeColor.textPrimary.color)
+            .accessibilityLabel("\(count) unread")
     }
 
     /// A group's head: its title and how many rows it holds, quiet at the
@@ -148,8 +255,8 @@ struct CrewScreen: View {
                         .themeType(.label)
                         .foregroundStyle(ThemeColor.textPrimary.color)
                         .lineLimit(1)
-                    if let state = row.state {
-                        Text(state)
+                    if let word = row.listWord {
+                        Text(word)
                             .themeType(.meta)
                             .foregroundStyle(row.waiting ? ThemeColor.textAccent.color : ThemeColor.textSecondary.color)
                             .lineLimit(1)
@@ -170,13 +277,12 @@ struct CrewScreen: View {
                         .foregroundStyle(ThemeColor.textSecondary.color)
                 }
                 if let unread = row.unread {
-                    Text(unread)
-                        .themeType(.meta)
-                        .foregroundStyle(ThemeColor.textPrimary.color)
+                    unreadCount(unread)
                 }
             }
         }
-        .frame(minHeight: 64)
+        // A row with no letter is one line, and no taller than it must be.
+        .frame(minHeight: row.line.isEmpty ? 48 : 64)
         .contentShape(Rectangle())
     }
 }

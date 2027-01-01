@@ -2,12 +2,13 @@ import Foundation
 
 // The inbox's model (design 3.5, after Android's model/InboxModel.kt): the
 // head line with the selected yard's follow, the selected yard's rows from its
-// `Board` (the crew sheet's list), the conversation Chat stands on and what its
-// header says of it, and the yard drawer's rows, each with its waiting count or
-// its follow's word, with Pair another yard, Rename this yard and Forget this
-// yard, and on its foot, for a device that is the yard's operator's, the
-// Providers entry and the rows of the yard's switches (yardr-dstz,
-// yardr-06wz). The selection is the records', so the app opens on it.
+// `Board` (the crew sheet's list), the conversation Chat stands on and what is
+// said of it (its header, the sheet's Watch screen), and the yard drawer's
+// rows, each with its waiting count or its follow's word, with Pair another
+// yard, Rename this yard and Forget this yard, and on its foot, for a device
+// that is the yard's operator's, the Providers entry and the rows of the yard's
+// switches (yardr-dstz, yardr-06wz). The selection is the records', so the app
+// opens on it.
 
 /// What tapping the head line's word does, where it does anything.
 enum HeadAction: Equatable, Sendable {
@@ -74,7 +75,7 @@ struct ChatHead: Equatable, Sendable {
     var state: String? = nil
     /// The state word is `waiting on you`, drawn in the accent.
     var waiting: Bool = false
-    /// The header has the button that opens their Screen
+    /// Their Screen may be watched, from the crew sheet's first row
     /// (`Board.opensScreen`).
     var screen: Bool = false
 }

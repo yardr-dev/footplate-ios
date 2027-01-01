@@ -10,9 +10,9 @@ import XCTest
 //
 // The first tab is Chat (footplate-ios-ky81): its root is a conversation, the
 // yard's coordinator on a first visit, with the crew member's name and state
-// in the header and, at the header's end, the crew button that opens the crew
-// list from the right. A row of the list makes that conversation Chat's root
-// and shuts the sheet, and the root stays when another tab is visited and
+// in the header and, at the header's end, the crew button alone, which opens the
+// crew sheet from the right, with Watch screen first. A row of its list makes
+// that conversation Chat's root and shuts the sheet, and the root stays when another tab is visited and
 // Chat is come back to. These are the things the models' tests cannot say of
 // the real tab view: whether the root's screen is shown again, and its
 // letters and field with it, on the tab's return.
@@ -80,6 +80,15 @@ final class ChatScreenTests: XCTestCase {
         row.press(forDuration: 0.05, thenDragTo: row.withOffset(CGVector(dx: 220, dy: 0)))
         XCTAssertTrue(waitFor { !app.crewSheet.exists }, "a swipe toward the edge shuts the sheet")
         XCTAssertFalse(app.placeTitle("shunter").waitForExistence(timeout: 2), "the swipe pressed the shunter's row")
+        XCTAssertTrue(app.placeTitle("signalman").exists)
+        // Nor of Watch screen, the list's first row: no Screen opens.
+        app.openCrewSheet()
+        let watch = app.buttons["watch-screen"]
+        XCTAssertTrue(watch.waitForExistence(timeout: 5))
+        let first = watch.coordinate(withNormalizedOffset: CGVector(dx: 0.08, dy: 0.5))
+        first.press(forDuration: 0.05, thenDragTo: first.withOffset(CGVector(dx: 220, dy: 0)))
+        XCTAssertTrue(waitFor { !app.crewSheet.exists }, "a swipe toward the edge shuts the sheet")
+        XCTAssertFalse(app.descendants(matching: .any)["pane"].waitForExistence(timeout: 2), "the swipe pressed Watch screen")
         XCTAssertTrue(app.placeTitle("signalman").exists)
 
         // The yardmaster's row brings the first conversation back.

@@ -100,7 +100,7 @@ struct CrewButton: View {
 
 /// The search button, at the trailing end of the header of Decide, Lines and
 /// Pages: the magnifier in its 48 point target, labelled `Search`. Chat's header
-/// has no room for it.
+/// has the crew button there instead.
 struct SearchButton: View {
     var action: () -> Void
 
@@ -128,7 +128,7 @@ struct PlaceHeader<Trailing: View>: View {
     var onYards: () -> Void
     /// What the follow's word does, where it does anything.
     var onAct: () -> Void
-    /// The icon buttons at the trailing end, at most two.
+    /// The icon button at the trailing end.
     private var trailing: Trailing
     /// How far in from the screen's edge the row ends: the screens' own 20
     /// points where nothing is at the end, and 6 where a button's 48 point

@@ -116,11 +116,13 @@ final class DemoTests: XCTestCase {
         XCTAssertEqual(crew.rows.map(\.name), ["yardmaster", "signalman", "shunter", "guest", "yard"])
         XCTAssertEqual(crew.sections.notes?.name, "guest")
         let master = crew.rows.first { $0.name == "yardmaster" }
-        XCTAssertEqual(master?.unread, "2 unread")
+        XCTAssertEqual(master?.unread, 2)
         XCTAssertEqual(master?.state, "waiting on you")
-        XCTAssertEqual(crew.rows.first { $0.name == "signalman" }?.state, "idle")
+        let signalman = crew.rows.first { $0.name == "signalman" }
+        XCTAssertEqual(signalman?.state, "idle")
+        XCTAssertNil(signalman?.listWord, "`idle` goes unsaid in the list")
         XCTAssertEqual(crew.rows.first { $0.name == "shunter" }?.state, "not running")
-        XCTAssertEqual(crew.rows.first { $0.name == "yard" }?.unread, "1 unread")
+        XCTAssertEqual(crew.rows.first { $0.name == "yard" }?.unread, 1)
         XCTAssertEqual(crew.waiting, 1)
         // No permission is asked for a yard that is not paired, and the
         // crew sheet says nothing of notifications being off.

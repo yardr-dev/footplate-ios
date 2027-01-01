@@ -62,16 +62,21 @@ Chat, the first tab, is one conversation: the one the person last opened in
 the selected yard, kept for each yard on the phone, and the yard's coordinator
 on a first visit (the yardmaster, where the yard names none). Its header's name
 is the crew member's, with their state word beside it (`waiting on you`, in the
-accent), and at the right a crew button, dotted in the accent when mail is
-unread in another conversation. The crew button opens the crew list from the
-right, over the tabs as the drawer comes from the left, and only one of the
-two stands at a time: the groups (`This yard's crew`, `Linked yards`, `People`)
-under their heads, newest letter first, and on a foot the person's notes and
-the yard's row. A tap on a row makes that conversation Chat's and shuts the
-sheet, as does a notification's tap, a decision's Ask about this and a bead
-card's Ask. Switching yards in the drawer shows that yard's own conversation.
-Until a yard is read, and where none was opened in it, Chat says so and opens
-none.
+accent), and at the right one icon, the crew button, dotted in the accent when
+mail is unread in another conversation. It opens the crew sheet from the right,
+over the tabs as the drawer comes from the left, and only one of the two stands
+at a time. The sheet lists the crew, newest letter first, in groups
+(`This yard's crew`, `Linked yards`, `People`), with the person's notes and the
+yard's row on a foot. The linked yards stand behind one row that opens
+and shuts them, shut each time the sheet opens and saying their unread while
+shut. A row says a crew member's state word, though not `idle`, which the
+header still says, and the unread as a number; one with no letter is a single
+line. On the operator's device, Watch screen stands first in the list for the
+crew member Chat is with. A tap on a row makes that conversation Chat's and
+shuts the sheet, as does a notification's tap, a decision's Ask about this and
+a bead card's Ask. Switching yards in the drawer shows that yard's own
+conversation. Until a yard is read, and where none was opened in it, Chat says
+so and opens none.
 
 A person has one account, and a yard another person owns and made them a
 member of pairs beside their own, signed in as themselves: from a scanned
@@ -164,8 +169,8 @@ yard's channel key from its fourth field and redeeming the code sealed, or
 types the code.
 
 On the device of the yard's operator, a session's Screen opens over the app:
-from the header of a crew member's conversation (the terminal button beside the
-crew button), and from the card of a bead that a session works. It shows what
+from Watch screen, first in the crew sheet of a crew member's conversation, and
+from the card of a bead that a session works. It shows what
 the session's pane shows, read only and with no keyboard, and each change as it
 happens. Its head has the session's name and how the screen stands to the
 pane's now: `Watching live. Keys go nowhere`; `Read every 2 s`, where the yard
@@ -582,6 +587,8 @@ conversation's picture, its swipes, its Share and Save Image, enters the
 demo instead, so it wants an app with no yard paired, and skips where one
 is: run it by itself,
 `.yardr/ui-test MediaScreenTests/testADemoConversationsPicturesSwipeShareAndShut`.
+`CrewSheetScreenTests` opens and shuts the crew sheet's Linked yards row, for
+which the demo has no linked yard, so it runs after `AAPairForHand`.
 
 The shell trap stops the edge by its pid and removes its files when the
 shell exits, including after an interrupted test run.

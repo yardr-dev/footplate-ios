@@ -121,7 +121,7 @@ struct TabsView: View {
             // A row's tap opens its conversation as Chat and shuts the sheet
             // (`Nav.openConversation`).
             SidePanel(edge: .trailing, isPresented: $nav.crewShown) {
-                CrewScreen(model: inbox, notifier: notifier)
+                CrewScreen(model: inbox, notifier: notifier, watch: watch)
             }
         }
         .sheet(isPresented: $nav.providersShown) {
@@ -189,6 +189,16 @@ struct TabsView: View {
             if !records.notificationsAsked {
                 askingNotifications = true
             }
+        }
+    }
+
+    /// What the crew sheet's Watch screen does: the sheet shuts and the Screen
+    /// of the crew member opens over the tabs; nil where there is no Screen.
+    private var watch: (@MainActor (ConversationRoute) -> Void)? {
+        guard let screens else { return nil }
+        return { route in
+            nav.crewShown = false
+            screens.open(yard: route.yard, session: route.with, crew: true)
         }
     }
 

@@ -22,8 +22,8 @@ struct Row: Equatable, Sendable {
     var line: String = ""
     /// When the newest letter came, in meta.
     var time: String = ""
-    /// `3 unread`, or nil when nothing is.
-    var unread: String? = nil
+    /// How many letters or notices are unread, or nil when none is.
+    var unread: Int? = nil
     /// A crew member's state word under the name, `notes to self` on the
     /// person's own row; nil for anyone else.
     var state: String? = nil
@@ -31,6 +31,10 @@ struct Row: Equatable, Sendable {
     var waiting: Bool = false
 
     var isYard: Bool { name == yardRow }
+
+    /// The state word as the Crew list says it: every one but `idle`, which is
+    /// the usual and goes unsaid there. The header says it still.
+    var listWord: String? { state == "idle" ? nil : state }
 }
 
 /// The yard's row: its notices, not a conversation.
@@ -47,11 +51,23 @@ struct CrewGroup: Equatable, Sendable {
     /// The head's words, the desktop chat list's.
     var title: String
     var rows: [Row]
+    /// The list draws it behind one row that opens and shuts it, in place of
+    /// its head: the linked yards', which stand shut.
+    var folds: Bool = false
+
+    /// The unread of its rows together, or nil when none is: what a shut group
+    /// says, so that the crew button's dot does not lead to a list that shows
+    /// none.
+    var unread: Int? {
+        let sum = rows.compactMap(\.unread).reduce(0, +)
+        return sum > 0 ? sum : nil
+    }
 }
 
 /// The inbox's rows in the groups the Crew list draws them in, as the
 /// desktop's chat list has them (`Footplate::list_chat`): this yard's crew,
-/// the linked yards' people and this yard's people, each under its head,
+/// the linked yards' people and this yard's people, each under its head (the
+/// linked yards' behind a row that opens and shuts them, `CrewGroup.folds`),
 /// and under the list, on a foot of their own, the person's notes and the
 /// yard's row. Within a group the rows come newest letter first, those with
 /// no letter after them in the order the crew and the users have them.
@@ -75,7 +91,7 @@ struct CrewSections: Equatable, Sendable {
     var groups: [CrewGroup] {
         [
             CrewGroup(title: "This yard's crew", rows: crew),
-            CrewGroup(title: "Linked yards", rows: linked),
+            CrewGroup(title: "Linked yards", rows: linked, folds: true),
             CrewGroup(title: "People", rows: people),
         ].filter { !$0.rows.isEmpty }
     }
@@ -413,11 +429,12 @@ struct Board: Equatable, Sendable {
         let ordered = names.enumerated().map { (index, name) -> (index: Int, row: Row) in
             let letter = newest[name]
             let state = stateOf(name)
+            let count = unreadOf(name)
             return (index, Row(
                 name: name,
                 line: letter.map { firstLine($0.text, $0.files.count) } ?? "",
                 time: letter.map { stamp($0.at) } ?? "",
-                unread: unreadOf(name) > 0 ? "\(unreadOf(name)) unread" : nil,
+                unread: count > 0 ? count : nil,
                 state: state,
                 waiting: state == waitingOnYou
             ))
@@ -447,7 +464,7 @@ struct Board: Equatable, Sendable {
             name: yardRow,
             line: notice.map { firstLine($0.text, 0) } ?? "",
             time: notice.map { stamp($0.at) } ?? "",
-            unread: unreadNotices > 0 ? "\(unreadNotices) unread" : nil
+            unread: unreadNotices > 0 ? unreadNotices : nil
         )
         return sections
     }

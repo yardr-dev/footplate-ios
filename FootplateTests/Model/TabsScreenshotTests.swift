@@ -135,7 +135,8 @@ final class TabsScreenshotTests: XCTestCase {
         let largeWords = try words(in: chatLarge)
         XCTAssertTrue(largeWords.contains("waiting on you"), "the state word is lost at an accessibility size: \(largeWords)")
         // At the largest one the word shrinks before it cuts, in the room
-        // that the operator's two buttons, Screen and crew, leave it.
+        // that the one button at the end, the crew's, leaves it. The Screen an
+        // operator watches is in the crew sheet, not here.
         var operators = loaded()
         operators.settings = Settings(operator: "jo", shellCards: "false", generalCards: "true", autoUpgrade: "off")
         home.up(operators)
@@ -167,6 +168,22 @@ final class TabsScreenshotTests: XCTestCase {
             tabs(), scene: scene, size: phone, style: .dark, to: dir.appendingPathComponent("crew-sheet-iphone-dark.png")
         )
         try await render(tabs(), scene: scene, size: pad, to: dir.appendingPathComponent("crew-sheet-ipad.png"))
+        // Watch screen stands first in the list for the yard's operator, on
+        // the crew member Chat stands on, and on no other device.
+        home.up(operators)
+        let watching = try await renderScreenshot(
+            tabs(screens: ScreenModel()), scene: scene, size: phone, style: .light,
+            to: dir.appendingPathComponent("crew-sheet-watch-iphone.png")
+        )
+        let offered = try words(in: watching)
+        XCTAssertTrue(offered.contains("Watch screen"), "the operator's sheet offers it: \(offered)")
+        home.up(loaded())
+        let member = try await renderScreenshot(
+            tabs(screens: ScreenModel()), scene: scene, size: phone, style: .light,
+            to: dir.appendingPathComponent("crew-sheet-member-iphone.png")
+        )
+        let unoffered = try words(in: member)
+        XCTAssertFalse(unoffered.contains("Watch screen"), "a member's sheet offers none: \(unoffered)")
         // A row's tap makes it Chat's conversation and shuts the sheet.
         inbox.open("signalman")
         XCTAssertFalse(nav.crewShown)

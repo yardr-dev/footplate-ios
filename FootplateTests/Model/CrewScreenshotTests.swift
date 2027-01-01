@@ -5,9 +5,9 @@ import XCTest
 
 // The crew screens rendered in the simulator against fake-followed
 // state (design 3.5, the bead's screenshots): the inbox with unread
-// rows, and in its three groups under their heads with the notes and the
-// yard's row on the foot (light, dark, at a large text size, and a long
-// list scrolled: footplate-ios-d7se), one conversation and its composer
+// rows, and in its three groups, the linked yards' shut behind their row,
+// with the notes and the yard's row on the foot (light, dark, at a large
+// text size, and a long list scrolled: footplate-ios-d7se), one conversation and its composer
 // (one box) empty, with a
 // picture picked, with three and with words, with a recording standing
 // and with the speech consent refused (footplate-ios-tedd; the microphone
@@ -127,13 +127,17 @@ final class CrewScreenshotTests: XCTestCase {
             scene: scene, to: dir.appendingPathComponent("inbox-groups.png")
         )
         try await shootAppearances(of: groups, named: "inbox-groups", in: dir)
-        // One head to a group, and the foot outside the list's scroll: SwiftUI's
+        // One head to a group but the linked yards', which stand shut behind a
+        // row of their own, and the foot outside the list's scroll: SwiftUI's
         // list is a collection view, whose section headers are the heads, and
         // the foot's two rows (a touch target each at the least) are an inset
         // under what it scrolls.
         let list = try XCTUnwrap(verticalScroll(in: groups) as? UICollectionView, "the list's collection view")
         XCTAssertNotNil(list.refreshControl, "the crew list can be pulled to refresh")
-        XCTAssertEqual(list.visibleSupplementaryViews(ofKind: UICollectionView.elementKindSectionHeader).count, 3)
+        XCTAssertEqual(list.visibleSupplementaryViews(ofKind: UICollectionView.elementKindSectionHeader).count, 2)
+        let shut = try words(in: XCTUnwrap(UIImage(contentsOfFile: dir.appendingPathComponent("inbox-groups.png").path)))
+        XCTAssertTrue(shut.contains("Linked yards"), "the linked yards' row: \(shut)")
+        XCTAssertFalse(shut.contains("ledger"), "the linked yards stand shut, with their letter behind them: \(shut)")
         XCTAssertGreaterThanOrEqual(list.adjustedContentInset.bottom, groups.safeAreaInsets.bottom + 2 * 48)
         groups.isHidden = true
         let large = try await renderWindow(
