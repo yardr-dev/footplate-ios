@@ -1107,13 +1107,23 @@ private struct ConversationComposer: View {
                     if text != model.draftText { model.draft(text) }
                 }
                 .onChange(of: state.draft) { _, draft in
-                    if draft.isEmpty { field = "" }
+                    // Not what a sent letter left, which is taken off below.
+                    if draft.isEmpty, state.went == nil { field = "" }
                 }
-                // What the model writes to the draft (words heard, what a sent
-                // letter leaves), the field, which keeps its own text, takes
-                // from it.
-                .onChange(of: state.written) { _, _ in
-                    field = model.draftText
+                // What the model writes to the draft (words heard), the field,
+                // which keeps its own text, takes from it. A sent letter's
+                // words it takes off its own text instead: a key may have
+                // landed in it that the draft has not heard of yet, and neither
+                // the draft without that key nor the old text with the words
+                // may stand. Once only: a field that holds the draft already (a
+                // screen come back to is given it as it appears), or that
+                // missed a write, takes the draft.
+                .onChange(of: state.written) { before, now in
+                    if let went = state.went, now == before &+ 1, field != state.draft {
+                        field = unsent(field, went: went)
+                    } else {
+                        field = model.draftText
+                    }
                 }
             HStack(spacing: 0) {
                 if let recording = state.dictation.recording {

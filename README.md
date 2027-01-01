@@ -608,7 +608,12 @@ first screen and out again, and needs no stand-in edge: the demo answers
 in the app (`.yardr/ui-test DemoScreenTests`). `SessionScreenTests` opens a
 session's Screen in the demo the same way, `SearchScreenTests` searches the
 demo, and `LiveAnswerScreenTests` writes to its yardmaster and reads the answer
-as it grows, at the foot and scrolled up. Nothing runs the stand-in from the gate: the UI tests stay by hand.
+as it grows, at the foot and scrolled up. `ComposerScreenTests` taps the demo's
+software keyboard, takes a word from its suggestion bar and types a comma while
+the demo holds the letter's answer (`DEMO_MAIL_HELD`), so it wants a simulator
+with no hardware keyboard connected; one that has only seen one, as the gate's
+has, will do. Nothing runs the stand-in from the gate: the UI tests stay by
+hand.
 
 The build settings live in `Config/`. The default edge is
 `https://my.yardr.dev`; overriding `EDGE_URL` automatically changes the app's

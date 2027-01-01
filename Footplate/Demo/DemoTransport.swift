@@ -27,6 +27,9 @@ final class DemoTransport: HTTPTransport, @unchecked Sendable {
     private var listeners: [UUID: AsyncThrowingStream<UInt8, Error>.Continuation] = [:]
     private var served: [String] = []
     private let heartbeat: Duration
+    /// How long a letter waits for its answer, which a UI test sets in
+    /// milliseconds (`DEMO_MAIL_HELD`); not at all where unset.
+    private let mailHeld = Duration.milliseconds(Int(ProcessInfo.processInfo.environment["DEMO_MAIL_HELD"] ?? "") ?? 0)
     /// What the yardmaster's live text holds, whole: none before the first
     /// letter to them.
     private var written: WritingLine?
@@ -74,6 +77,7 @@ final class DemoTransport: HTTPTransport, @unchecked Sendable {
     // MARK: - HTTPTransport
 
     func data(for request: URLRequest) async throws -> (Data, HTTPHead) {
+        if mailHeld > .zero, request.url?.path == "/user/call/Mail" { try await Task.sleep(for: mailHeld) }
         let reply = serve(request)
         return (reply.body, reply.head)
     }

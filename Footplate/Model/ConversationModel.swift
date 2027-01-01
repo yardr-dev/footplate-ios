@@ -433,6 +433,10 @@ struct ComposerShown: Equatable, Sendable {
     /// heard, the draft a cancel puts back, what a sent letter leaves), so
     /// that the field, which keeps its own text, follows it.
     var written: Int = 0
+    /// The words of the letter that went, where the last write took them off
+    /// the front of the draft, else nil. The field takes them off its own text,
+    /// which may hold a key the draft has not heard of.
+    var went: String? = nil
     var sending: Bool = false
     var attached: [Attached] = []
     var attaching: Int = 0
@@ -485,6 +489,12 @@ func askDraft(_ draft: String, bead: String) -> String {
     if draft.hasPrefix("\(bead) ") { return draft }
     if draft == bead { return "\(bead) " }
     return "\(bead) \(draft)"
+}
+
+/// `text` without `went`, the words of a letter that has gone, and the white
+/// space that then leads; a text rewritten since keeps all of it.
+func unsent(_ text: String, went: String) -> String {
+    text.hasPrefix(went) ? String(text.dropFirst(went.count).drop(while: \.isWhitespace)) : text
 }
 
 /// One id the yard was asked about, in one yard's mail.
@@ -664,6 +674,8 @@ final class ConversationModel {
     private(set) var draftText: String = ""
     private var sending: Set<ConversationKey> = []
     private var draftWrites = 0
+    /// `ComposerShown.went`, as the last write left it.
+    private var draftWent: String?
     private(set) var reading: Bool = false
     private(set) var sendError: String? = nil
     /// The letter's row of pictures, in the order they were picked. A pick
@@ -828,6 +840,7 @@ final class ConversationModel {
         return ComposerShown(
             draft: draftText,
             written: draftWrites,
+            went: draftWent,
             sending: sending.contains(ConversationKey(yard: yard, with: with)),
             attached: picks.compactMap(\.picture),
             attaching: picks.filter { $0.picture == nil }.count,
@@ -994,6 +1007,7 @@ final class ConversationModel {
             namedRefs.removeAll(keepingCapacity: false)
             instants.removeAll(keepingCapacity: false)
             draftText = ""
+            draftWent = nil
             sendError = nil
             picks = []
             seenOpenAsks = []
@@ -1472,11 +1486,13 @@ final class ConversationModel {
         concludeRecording()
     }
 
-    /// The draft is written by the model, and the field takes it.
-    private func write(_ text: String) {
+    /// The draft is written by the model, and the field takes it; `went` is
+    /// what a sent letter took off its front.
+    private func write(_ text: String, went: String? = nil) {
         guard text != draftText else { return }
         draftText = text
         draftWrites &+= 1
+        draftWent = went
     }
 
     /// A recording ends, whatever ended it. Its run is cancelled, so that
@@ -1634,15 +1650,15 @@ final class ConversationModel {
             // so its new draft and row are untouched.
             guard openedYard == yard, openedWith == with else { return }
             // What was sent leaves the front of a text, and what came after
-            // it stays; a text rewritten meanwhile stays whole. The field
-            // loses it, and so does the draft a recording begun meanwhile
-            // holds from its tap, else the recording's next words, or its
-            // cross, write it back.
-            func unsent(_ text: String) -> String {
-                text.hasPrefix(typed) ? String(text.dropFirst(typed.count).drop(while: \.isWhitespace)) : text
-            }
-            write(unsent(draftText))
-            if let base = sitting?.base { sitting?.base = unsent(base) }
+            // it stays; a text rewritten meanwhile stays whole. The white
+            // space at the end of what was sent is not held against it: the
+            // keyboard takes the space behind a word away where punctuation
+            // follows. The field loses the words, and so does the draft a
+            // recording begun meanwhile holds from its tap, else the
+            // recording's next words, or its cross, write them back.
+            let went = String(typed.reversed().drop(while: \.isWhitespace).reversed())
+            write(unsent(draftText, went: went), went: went)
+            if let base = sitting?.base { sitting?.base = unsent(base, went: went) }
             picks.removeAll { sent.contains($0.id) }
         } catch let error as ApiError {
             guard active, visit == generation, openedYard == yard, openedWith == with else { return }

@@ -1145,14 +1145,15 @@ final class ConversationModelTests: XCTestCase {
         try await openConversation([])
         model.readDictationGate()
 
-        /// "Land it." sent with the mail held, and the microphone tapped
-        /// while it is.
-        func sendThenDictate() async throws -> Task<Void, Never> {
-            model.draft("Land it.")
+        /// `draft` sent with the mail held, and the microphone tapped while
+        /// it is, the draft by then `meanwhile`.
+        func sendThenDictate(_ draft: String = "Land it.", meanwhile: String? = nil) async throws -> Task<Void, Never> {
+            model.draft(draft)
             home.holdNextMail = true
             let calls = home.mailCalls
             let sending = Task { await model.send() }
             try await waitFor("the mail held") { [home] in home?.mailCalls == calls + 1 }
+            if let meanwhile { model.draft(meanwhile) }
             await model.dictate()
             XCTAssertEqual(model.state.dictation.recording, .listening)
             return sending
@@ -1189,6 +1190,17 @@ final class ConversationModelTests: XCTestCase {
         await sending.value
         model.cancelDictation()
         XCTAssertEqual(model.state.draft, "", "a cross puts back no word that went")
+
+        // The keyboard took the space behind the last word for the comma that
+        // followed: the recording's base goes by the draft's rule.
+        sending = try await sendThenDictate("Land it. ", meanwhile: "Land it., then push.")
+        home.releaseMail()
+        await sending.value
+        XCTAssertEqual(model.state.draft, ", then push.")
+        try await hear("tonight")
+        XCTAssertEqual(model.state.draft, ", then push. tonight", "heard behind the rest")
+        model.cancelDictation()
+        XCTAssertEqual(model.state.draft, ", then push.", "a cross puts back no word that went")
 
         sending = try await sendThenDictate()
         try await hear("tonight")

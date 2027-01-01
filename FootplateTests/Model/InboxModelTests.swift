@@ -70,11 +70,13 @@ final class InboxModelTests: XCTestCase {
         )
     }
 
-    private func conversation(shrink: @escaping @Sendable (Data) async -> Data? = { $0 }) -> ConversationModel {
+    private func conversation(
+        shrink: @escaping @Sendable (Data) async -> Data? = { $0 }, dictation: (any Dictation)? = nil
+    ) -> ConversationModel {
         let now = fixedNow
         return ConversationModel(
             mailroom: mailroom, pictures: Pictures(directory: picturesDir), shrink: shrink,
-            now: { now }, zone: { TimeZone(secondsFromGMT: 0)! }
+            now: { now }, zone: { TimeZone(secondsFromGMT: 0)! }, dictation: dictation
         )
     }
 
@@ -2399,14 +2401,21 @@ final class InboxModelTests: XCTestCase {
         XCTAssertEqual(conversation.state.draft, "Once more. And more.", "a letter refused leaves all of it")
         XCTAssertEqual(conversation.state.error, "The letter did not go: The yard is away: the edge cannot reach it.", "a refusal is said though the draft was typed on")
         XCTAssertEqual(home.sent.map(\.1), ["Land it.", "Then push.", "Half a mo."])
+
+        // The keyboard takes away the space behind a word it offered where
+        // punctuation follows.
+        await send("Land it. ", meanwhile: "Land it., then push.")
+        XCTAssertEqual(conversation.state.draft, ", then push.", "the letter leaves the field though the space behind it did not stay")
         conversation.leave()
     }
 
     /// The same through the composer's field, which keeps its own text: what
-    /// went leaves it, and what is typed next goes behind what stayed.
+    /// went leaves it, and what is typed next goes behind what stayed. A key
+    /// that lands before the field has drawn the cut stays, alone.
     func testTheFieldLosesWhatWentAndKeepsTheCursorBehindTheRest() async throws {
         home.up(loaded())
-        let conversation = conversation()
+        let dictation = FakeDictation()
+        let conversation = conversation(dictation: dictation)
         let line = LineModel(
             followers: { ["": self.home] }, records: records, pairer: pairer, nav: nav,
             conversation: conversation, origins: { _ in "" }
@@ -2439,6 +2448,61 @@ final class InboxModelTests: XCTestCase {
         field.insertText(" Now.")
         _ = await waitFor("the words behind the rest", state: { conversation.state.draft }) { $0 == "Then push. Now." }
         XCTAssertEqual(field.text, "Then push. Now.")
+
+        /// What the field holds and what the model's draft is, side by side.
+        func both() -> String { "\(field.text ?? "")|\(conversation.state.draft)" }
+
+        await conversation.send()
+        _ = await waitFor("the field empty", state: both) { $0 == "|" }
+        field.insertText("Land it.")
+        _ = await waitFor("the words", state: both) { $0 == "Land it.|Land it." }
+        home.holdNextMail = true
+        let calls = home.mailCalls
+        let releasing = Task {
+            _ = await waitFor("the mail held", state: { self.home.mailCalls }) { $0 == calls + 1 }
+            home.releaseMail()
+        }
+        // Sent from here, not from a task of its own, so that the cut and the
+        // key are in one turn of the run loop, with nothing drawn between.
+        await conversation.send()
+        XCTAssertEqual(field.text, "Land it.", "the field has not drawn the cut yet")
+        field.insertText(",")
+        _ = await waitFor("the key alone", state: both) { $0 == ",|," }
+        await releasing.value
+
+        field.deleteBackward()
+        _ = await waitFor("the field empty", state: both) { $0 == "|" }
+        field.insertText("Land it.")
+        _ = await waitFor("the same words again", state: both) { $0 == "Land it.|Land it." }
+        // Words heard are the model's writing, which the field takes whole.
+        await conversation.dictate()
+        dictation.run.say("Land it.")
+        _ = await waitFor("the words heard", state: both) { $0 == "Land it. Land it.|Land it. Land it." }
+
+        // The screen left while a letter went, and come back to: the field,
+        // given the draft again as it appears, is not cut a second time.
+        conversation.cancelDictation()
+        await conversation.send()
+        _ = await waitFor("the field empty", state: both) { $0 == "|" }
+        field.insertText("go")
+        _ = await waitFor("the words", state: both) { $0 == "go|go" }
+        home.holdNextMail = true
+        let last = home.mailCalls
+        let away = Task { await conversation.send() }
+        _ = await waitFor("the mail held", state: { self.home.mailCalls }) { $0 == last + 1 }
+        field.insertText(" go")
+        _ = await waitFor("the words typed on", state: both) { $0 == "go go|go go" }
+        let cover = UIViewController()
+        cover.modalPresentationStyle = .fullScreen
+        host.present(cover, animated: false)
+        _ = await waitFor("the screen left", state: { conversation.attachmentVisit(yard: "", with: "yardmaster") }) { $0 == nil }
+        home.releaseMail()
+        await away.value
+        host.dismiss(animated: false)
+        _ = await waitFor("the screen back", state: { conversation.attachmentVisit(yard: "", with: "yardmaster") }) { $0 != nil }
+        _ = await waitFor("the words left", state: both) { $0 == "go|go" }
+        field.insertText("!")
+        _ = await waitFor("the words behind them", state: both) { $0 == "go!|go!" }
     }
 
     /// The text views of `view` a person types into: the composer's field.

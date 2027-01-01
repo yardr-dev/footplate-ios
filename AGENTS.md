@@ -149,6 +149,8 @@ Under `Footplate/`:
 
   `ConversationScreen` draws letters and rows from `ConversationModel.thread`, and the composer, a view of its own, from `composing`.
 
+  A letter that went leaves the front of the draft, and the composer's field takes the same off its own text (`ComposerShown.went`), which may hold a key the draft has not heard of yet.
+
   `Model/LiveTurn.swift`, after footplate-android's `LiveTurn.kt`, is what the person may do about the turn on show: answer the card the member waits for, where two buttons say all that is asked, and Stop the turn (`InterruptSession`, the operator's alone).
 
   `quickQuestion` says which card that is: the bead says `open`, two options stand beside "You decide", neither needs words, one pick, and there is no file, weight, run, secret, follow-on, identity, depot push or code, in the queue's row and on the bead; any other card is today's row.
@@ -396,6 +398,8 @@ Under `Footplate/`:
     - `DEMO_FILM`, an MP4 in base64, stands on a letter, a note and an ask for `FilmScreenTests`.
 
   - `DemoTransport` the `HTTPTransport` that serves it in memory (no `URLSession`, no request leaves the phone).
+
+  - `DEMO_MAIL_HELD`, a UI test's, is how many milliseconds `DemoTransport` takes to answer each letter, so that the app is typed on while one goes (`ComposerScreenTests`).
 
   - `DemoScreen` the recorded screen its running sessions show.
 
