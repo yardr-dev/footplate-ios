@@ -179,7 +179,8 @@ Screen is and the app is in front. A member's device has neither entry.
 A phone with no yard to pair can look around in a made-up one: the Pair
 screen's Try a demo opens a demo yard with some crew, mail, a few beads, a
 recorded Screen for each session that runs and one question to answer, under a banner that says it is made up and has Pair
-a real yard to leave by. The demo lives in the app: no request leaves the
+a real yard to leave by. Its yardmaster answers each letter as it is written,
+with the same words each time. The demo lives in the app: no request leaves the
 phone in it, what is sent or answered in it stays in memory, and leaving it
 leaves nothing behind (no token in the Keychain, no yard in the saved list,
 no push registration).
@@ -400,6 +401,20 @@ the phone. The row says why a film did not come (`not played: …`), or `The fil
 does not play on this phone.` There is no picture-in-picture, and nothing plays
 on in the back. Any other video is a file like the rest.
 
+While a crew member writes an answer to a letter of yours, the answer grows
+under the last letter as it is written, and becomes the letter when that comes,
+in the same place. Under the words stands what they are doing: `Writing`, or
+`Working` while a tool runs. Where they wait on a question, it is `Waiting on
+you` when the ask is yours to answer in Decide, `Waits for the operator` when it
+is the operator's, and `Asks at its own chat` when it stands only on their own
+screen. The line that says how long they have been working is not drawn
+meanwhile. Only an answer to a letter in this conversation is shown, and only
+while the conversation is on the screen. One that no letter follows goes 20
+seconds after it was finished. At the foot of the thread you stay at the foot as
+it grows; scrolled up, you stay where you are. VoiceOver reads the words once,
+in the letter. A yard that does not send the text as it is written shows the
+conversation as before.
+
 An ask stands in the conversation of the agent that asked it, once, open or
 decided: under the first letter that names it, as `ask 3` or `ask 3 on
 yd-links`, or, where no letter does, by itself between the letters at the time
@@ -571,8 +586,9 @@ simulator in dark appearance, as the gate sets it.
 `AAPairForHand`. So does `DemoScreenTests`, which walks the demo from the
 first screen and out again, and needs no stand-in edge: the demo answers
 in the app (`.yardr/ui-test DemoScreenTests`). `SessionScreenTests` opens a
-session's Screen in the demo the same way, and `SearchScreenTests` searches the
-demo. Nothing runs the stand-in from the gate: the UI tests stay by hand.
+session's Screen in the demo the same way, `SearchScreenTests` searches the
+demo, and `LiveAnswerScreenTests` writes to its yardmaster and reads the answer
+as it grows, at the foot and scrolled up. Nothing runs the stand-in from the gate: the UI tests stay by hand.
 
 The build settings live in `Config/`. The default edge is
 `https://my.yardr.dev`; overriding `EDGE_URL` automatically changes the app's

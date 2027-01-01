@@ -1300,6 +1300,25 @@ final class YardClientTests: XCTestCase {
         let request = fake.taken()
         XCTAssertEqual(request.path, "/user/screen?session=exec%20pid%201%262%2B3")
         assertHeaders(request, token: f.laptopToken, yard: "laptop", session: f.session)
+        // A crew member's text is the same stream asked for by another name:
+        // each field read, the beat beside them, and nothing of it printed.
+        fake.stream(lines: [
+            #"{"at":0,"state":"writing","answers":4711,"text":"The three beads"}"#, #"{"at":110,"more":" that wait are"}"#,
+            #"{"at":900,"state":"working","tool":"Bash"}"#, #"{"at":1500,"state":"asking","ask":5230}"#, #"{"at":5000}"#,
+            #"{"at":7300,"state":"ready","answers":4711,"text":""}"#, #"{"ended":"the crew member's session ended"}"#,
+        ])
+        var written: [WritingLine] = []
+        for try await line in try await f.laptop.writing(member: "yardmaster") { written.append(line) }
+        XCTAssertEqual(written, [
+            WritingLine(at: 0, state: "writing", answers: 4711, text: "The three beads"),
+            WritingLine(at: 110, more: " that wait are"), WritingLine(at: 900, state: "working", tool: "Bash"),
+            WritingLine(at: 1500, state: "asking", ask: 5230), WritingLine(at: 5000),
+            WritingLine(at: 7300, state: "ready", answers: 4711, text: ""), WritingLine(ended: "the crew member's session ended"),
+        ])
+        XCTAssertEqual(fake.taken().path, "/user/screen?text=yardmaster")
+        var dumped = "\(written) \(String(reflecting: written))"
+        dump(written, to: &dumped)
+        XCTAssertFalse(dumped.contains("beads") || dumped.contains("that wait"), dumped)
         // A line whose frame is unreadable is an error, not a frame lost.
         fake.stream(lines: [#"{"at":0,"full":true,"frame":"%%"}"#])
         let error = await raisedApiError {

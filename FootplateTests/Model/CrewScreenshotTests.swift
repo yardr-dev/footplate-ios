@@ -1316,6 +1316,179 @@ final class CrewScreenshotTests: XCTestCase {
         conversation.leave()
     }
 
+    /// The answer a crew member writes grows under the last letter and becomes
+    /// the letter with nothing moving, at the default and at the largest text
+    /// size (footplate-ios-fqqy). A reader at the foot is at the foot in every
+    /// frame, one up the thread stays where they are, and a hundred lines of the
+    /// stream read the thread no more often than none.
+    func testALiveAnswerGrowsAtTheFootAndBecomesItsLetterInPlace() async throws {
+        let scene = try XCTUnwrap(
+            UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }.first,
+            "no window scene to render in"
+        )
+        let letters = (0..<15).map { number -> Letter in
+            let mine = number % 3 == 2
+            return Letter(
+                seq: 13 + Int64(number), at: "2026-10-08T09:30:00Z",
+                from: mine ? "jo" : "yardmaster", to: mine ? "yardmaster" : "jo",
+                text: "Letter \(number + 1): the shed is painted and the run is green."
+            )
+        }
+        let dir = try shotsDirectory()
+        for (size, word) in [(DynamicTypeSize.large, "default"), (.accessibility5, "largest")] {
+            var home: FakeFollowed?
+            let reads = LockedBox(0)
+            let (lines, stream) = AsyncThrowingStream<WritingLine, Error>.makeStream()
+            let (conversation, line) = try await openConversation(letters, boardAsks: false, prepare: { fake in
+                home = fake
+                fake.writingAnswers = [.success(lines)]
+            }, threadRead: { reads.update { $0 += 1 } })
+            let followed = try XCTUnwrap(home)
+            conversation.leave()
+            if word == "default" {
+                // Chat stays mounted under the other tabs and its panels. Its
+                // stream follows only while that place is in front.
+                let hidden = try await renderWindow(
+                    ConversationScreen(
+                        model: conversation, line: line, yard: "", with: "yardmaster", workLineVisible: false
+                    ).environment(\.dynamicTypeSize, size).environment(\.scenePhase, .active),
+                    scene: scene, to: dir.appendingPathComponent("live-hidden-chat.png")
+                )
+                XCTAssertTrue(followed.writingAsked.isEmpty, "a covered Chat must not open the writing stream")
+                hidden.isHidden = true
+                conversation.leave()
+            }
+            let window = try await renderWindow(
+                VStack(spacing: 0) {
+                    Text("yardmaster").frame(maxWidth: .infinity, minHeight: 48)
+                    ConversationScreen(model: conversation, line: line, yard: "", with: "yardmaster")
+                }
+                .environment(\.dynamicTypeSize, size).environment(\.scenePhase, .active),
+                scene: scene, to: dir.appendingPathComponent("live-before-\(word).png")
+            )
+            defer { window.isHidden = true }
+            let scroll = try XCTUnwrap(verticalScroll(in: window), "the conversation's scroll view")
+            let frames = Frames(scroll)
+            defer { frames.stop() }
+            /// How far the reader is from the foot, where the last row rests on
+            /// the composer with the thread's 16 points of padding below.
+            func gap() -> CGFloat { scroll.contentSize.height - scroll.bounds.height + scroll.adjustedContentInset.bottom - scroll.contentOffset.y }
+            func live() -> LiveLetter? { conversation.growing(under: conversation.thread.letters).letter }
+            func says(_ line: WritingLine, _ doing: Doing?) async throws {
+                stream.yield(line)
+                try await waitFor("\(doing?.rawValue ?? "nothing said")") { live()?.doing == doing && live() != nil }
+                try await Task.sleep(for: .milliseconds(300))
+            }
+            try await waitFor("the foot") { gap() <= 17 }
+            XCTAssertEqual(followed.writingAsked, ["yardmaster"])
+
+            try await says(WritingLine(state: "working", answers: 27, text: ""), .working)
+            XCTAssertLessThanOrEqual(gap(), 17, "\(word): the live letter begins at the foot")
+            try await says(WritingLine(state: "writing", answers: 27, text: "The lamps **are** lit:"), .writing)
+            try await Task.sleep(for: .milliseconds(300))
+            func readsIn(_ body: () async throws -> Void) async rethrows -> Int {
+                let before = reads.value
+                try await body()
+                return reads.value - before
+            }
+            let idle = await readsIn { try? await Task.sleep(for: .milliseconds(1500)) }
+            frames.begin()
+            let busy = try await readsIn {
+                for number in 1...100 {
+                    stream.yield(WritingLine(more: number % 12 == 0 ? "\n- lamp \(number)" : " lamp \(number)"))
+                    try await Task.sleep(for: .milliseconds(15))
+                }
+                try await Task.sleep(for: .milliseconds(300))
+            }
+            XCTAssertEqual(busy, idle, "\(word): lines of the stream read the thread")
+            XCTAssertGreaterThan(frames.heights.count, 5, "\(word): it grew in \(frames.heights)")
+            XCTAssertLessThanOrEqual(frames.furthest, 17, "\(word): at the foot in every frame")
+            try await shootAppearances(of: window, named: "live-writing-\(word)", in: dir)
+            try await says(WritingLine(state: "working", tool: "Bash"), .working)
+            // The next message in its place, first empty and so shorter: they
+            // are as far from the foot as they were.
+            let (from, long) = (gap(), scroll.contentSize.height)
+            let whole = try XCTUnwrap(live()?.text)
+            try await says(WritingLine(state: "writing", answers: 27, text: ""), .writing)
+            XCTAssertLessThan(scroll.contentSize.height, long)
+            XCTAssertEqual(gap(), from, accuracy: 1, "\(word): a shorter message moves them from the foot")
+            try await says(WritingLine(state: "working", answers: 27, text: whole), .working)
+            XCTAssertEqual(gap(), from, accuracy: 1, "\(word): and the next one's words")
+            try await shootAppearances(of: window, named: "live-working-\(word)", in: dir)
+            try await says(WritingLine(state: "asking"), .asksAtItsChat)
+            try await shootAppearances(of: window, named: "live-asking-\(word)", in: dir)
+            try await says(WritingLine(state: "ready"), nil)
+
+            // The letter takes its place: nothing is taller, and nothing moves.
+            let text = try XCTUnwrap(live()?.text)
+            func arrives(_ seq: Int64, _ text: String, answering: Int64) {
+                followed.event(Event(seq: seq, kind: "mail", actor: "yardmaster", at: "2026-10-08T11:00:00Z", bead: "", data: [
+                    "to": .string("jo"), "to_user": .bool(true), "text": .string(text), "answered": .int(answering),
+                ]))
+            }
+            let (offset, height) = (scroll.contentOffset.y, scroll.contentSize.height)
+            frames.begin()
+            arrives(152, text, answering: 27)
+            try await waitFor("the letter") { live() == nil && conversation.thread.letters.last?.seq == 152 }
+            try await Task.sleep(for: .milliseconds(900))
+            XCTAssertEqual(scroll.contentSize.height, height, accuracy: 1, "\(word): the letter is as tall as the live one")
+            XCTAssertEqual(scroll.contentOffset.y, offset, accuracy: 1, "\(word): the letter does not rise")
+            XCTAssertTrue(frames.offsets.allSatisfy { abs($0 - offset) <= 1 }, "\(word): \(frames.offsets)")
+            try await shootAppearances(of: window, named: "live-letter-\(word)", in: dir)
+
+            // The next answer grows under a reader who went up the thread.
+            followed.event(Event(seq: 153, kind: "mail", actor: "jo", at: "2026-10-08T11:01:00Z", bead: "", data: [
+                "to": .string("yardmaster"), "to_user": .bool(false), "text": .string("And the gate?"),
+            ]))
+            try await waitFor("the person's letter") { conversation.thread.letters.last?.seq == 153 }
+            try await Task.sleep(for: .milliseconds(900))
+            try await says(WritingLine(state: "writing", answers: 153, text: "It"), .writing)
+            scroll.contentOffset.y -= 200
+            try await Task.sleep(for: .milliseconds(300))
+            let up = scroll.contentOffset.y
+            frames.begin()
+            for number in 1...30 {
+                stream.yield(WritingLine(more: " is shut and shut again \(number)"))
+                try await Task.sleep(for: .milliseconds(15))
+            }
+            try await Task.sleep(for: .milliseconds(300))
+            XCTAssertGreaterThan(frames.heights.count, 2, "\(word): it grew below them")
+            arrives(154, try XCTUnwrap(live()?.text), answering: 153)
+            try await waitFor("the second letter") { live() == nil }
+            try await Task.sleep(for: .milliseconds(900))
+            XCTAssertTrue(frames.offsets.allSatisfy { abs($0 - up) <= 1 }, "\(word): a reader up the thread at \(up) was moved: \(frames.offsets)")
+            conversation.leave()
+        }
+    }
+
+    /// Where a scroll view stands in each frame it is drawn in.
+    private final class Frames: NSObject {
+        private let scroll: UIScrollView
+        private var link: CADisplayLink?
+        private(set) var offsets: Set<CGFloat> = []
+        private(set) var heights: Set<CGFloat> = []
+        /// The most it was from its foot.
+        private(set) var furthest: CGFloat = 0
+
+        init(_ scroll: UIScrollView) {
+            self.scroll = scroll
+            super.init()
+            link = CADisplayLink(target: self, selector: #selector(frame))
+            link?.add(to: .main, forMode: .common)
+        }
+
+        func begin() { (offsets, heights, furthest) = ([], [], 0) }
+
+        func stop() { link?.invalidate() }
+
+        @objc private func frame() {
+            // What the last pass laid out and the screen now shows.
+            offsets.insert(scroll.contentOffset.y)
+            heights.insert(scroll.contentSize.height)
+            furthest = max(furthest, scroll.contentSize.height - scroll.bounds.height + scroll.adjustedContentInset.bottom - scroll.contentOffset.y)
+        }
+    }
+
     /// An older page stands above the reader, who stays on the letters they
     /// were reading (footplate-ios-sc5e): with the offset at the top, the
     /// distance from there to the end of the content is what it was once the
@@ -1567,7 +1740,8 @@ final class CrewScreenshotTests: XCTestCase {
     private func openConversation(
         _ letters: [Letter], moreAsks: [OpenAsk] = [], moreDecided: [DecidedAsk] = [], boardAsks: Bool = true,
         prepare: (FakeFollowed) -> Void = { _ in }, seenAt: @escaping @Sendable () -> Date = { Date() },
-        wait: @escaping @Sendable (Duration) async throws -> Void = { try await Task.sleep(for: $0) }
+        wait: @escaping @Sendable (Duration) async throws -> Void = { try await Task.sleep(for: $0) },
+        threadRead: @escaping @Sendable () -> Void = {}
     ) async throws -> (ConversationModel, LineModel) {
         let fake = FakeYard()
         let records = Records(secret: MemoryShelf(), plain: MemoryShelf(), origin: fake.origin)
@@ -1593,7 +1767,15 @@ final class CrewScreenshotTests: XCTestCase {
         prepare(home)
         let picturesDir = FileManager.default.temporaryDirectory.appendingPathComponent("crew-ask-pics-\(UUID().uuidString)")
         let pictures = Pictures(directory: picturesDir)
-        let conversation = ConversationModel(mailroom: mailroom, pictures: pictures, now: { now }, zone: { TimeZone(secondsFromGMT: 0)! }, wait: wait)
+        // The thread asks the time once a reading, and nothing else here does.
+        let conversation = ConversationModel(
+            mailroom: mailroom, pictures: pictures,
+            now: {
+                threadRead()
+                return now
+            },
+            zone: { TimeZone(secondsFromGMT: 0)! }, wait: wait
+        )
         let line = LineModel(
             followers: { ["": home] }, records: records, pairer: Pairer(edge: try fake.edge(), records: records),
             nav: Nav(), conversation: conversation, origins: { _ in "https://edge.example" },

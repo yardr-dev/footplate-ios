@@ -252,7 +252,8 @@ struct Board: Equatable, Sendable {
         if !toMe, event.actor != me { return self }
         let letter = Letter(
             seq: event.seq, at: event.at, from: event.actor, to: to,
-            text: event.text("text"), read: false, reactions: [], files: blobRefs(event.data["files"])
+            text: event.text("text"), read: false, reactions: [], files: blobRefs(event.data["files"]),
+            answered: event.number("answered")
         )
         var copy = self
         copy.letters[event.seq] = letter

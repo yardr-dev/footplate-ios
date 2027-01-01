@@ -53,6 +53,8 @@ Under `Footplate/`:
 
     - `ScreenLine` is a line of a session's screen stream, `YardClient.screen`, which `openLines` opens plain or sealed as it does the events stream.
 
+    - `WritingLine` is a line of a crew member's text as they write it, `YardClient.writing`: the screen's path and stream under another query, and nothing prints its text.
+
     - `Found` is what `Search` answers, `YardClient.search`.
 
   - the refusal reading.
@@ -132,6 +134,12 @@ Under `Footplate/`:
   It writes `crewAct`, which `thread` does not read.
 
   An act done more than 30 seconds before the spell of work began is not said (`actWords`; `Board.workingFrom`, the `at` of the event that began the spell, which a yard read anew keeps), and a yard that says no is not asked again until it is read anew.
+
+  The answer a crew member writes stands last in their conversation, in that line's place, until its letter comes: `Model/Writing.swift`, after footplate-android's `Writing.kt`.
+
+  `WritingFollower` holds the stream while `ConversationModel.followWriting` runs, which the screen does while it is shown and the app is not in the back; a yard's no is asked again only by a letter sent or another visit.
+
+  `ConversationModel.growing(under:)` is what of it stands under the letters drawn: an answer to a letter of the person's in this conversation that no letter's `answered` names yet; the view hands it the letters, so that no line of the stream reads `thread`.
 
   `ConversationScreen` draws letters and rows from `ConversationModel.thread`, and the composer, a view of its own, from `composing`.
 
@@ -287,6 +295,12 @@ Under `Footplate/`:
 
       `FullPicture` stands that preview where the whole one will, until `byPreparingForDisplay` has decoded it.
 
+    - `ConversationScreen`'s `ConversationTail` is what stands under the last letter, the live answer or the line of work, and alone reads what the stream writes.
+
+    - `LiveLetterView` draws the live answer as the letter it becomes, its state's words in the room of a hidden `LetterFoot`, so that nothing moves as the letter takes its place.
+
+    - `KeepingPlace`, in `ConversationScreen`, keeps the reader's place on the scroll view itself, in the pass that lays the new height out: over an older page, and at the foot while the live answer grows or is replaced, where an animated scroll would trail it.
+
   - `PagesScreen`: the Pages place, the fourth tab: the selected yard's pages list as the root of its own stack, and the page viewer pushed over it, its versions and comments.
 
     A version's films are counted on a line over the page that opens them in a Films sheet, and a tapped link of the page to one opens it (`PagesModel.films`, `PageNavigation.file`).
@@ -360,6 +374,8 @@ Under `Footplate/`:
   - `DemoTransport` the `HTTPTransport` that serves it in memory (no `URLSession`, no request leaves the phone).
 
   - `DemoScreen` the recorded screen its running sessions show.
+
+  - `DemoWriter` the answer its yardmaster writes live to each letter, with a tool run in the middle, which `DemoTransport` streams and then posts.
 
   - `Demo` the app's models over it, on records in memory, with no registrar, so leaving it leaves no token, saved yard or push registration.
 

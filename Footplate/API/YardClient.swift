@@ -583,9 +583,24 @@ final class YardClient: Sendable {
     /// in the way before that is thrown, `ApiError.down` where `quiet` passed.
     /// The lines are read as they are asked for, and a stream let go is closed.
     func screen(session: String, quiet: Duration = YardClient.screenQuiet) async throws -> AsyncThrowingStream<ScreenLine, Error> {
+        try await live("a line of the screen", URLQueryItem(name: "session", value: session), quiet: quiet)
+    }
+
+    /// What the crew member `member` writes, as they write it: the whole of it,
+    /// then what is new, opened, read and closed as `screen` is. The yard
+    /// decides who may follow whom, and has a live text only of some.
+    func writing(member: String, quiet: Duration = YardClient.screenQuiet) async throws -> AsyncThrowingStream<WritingLine, Error> {
+        try await live("a line of the text", URLQueryItem(name: "text", value: member), quiet: quiet)
+    }
+
+    /// The lines of `/user/screen` asked for with `query`, each called `what`
+    /// in an error.
+    private func live<Line: Decodable & Sendable>(
+        _ what: String, _ query: URLQueryItem, quiet: Duration
+    ) async throws -> AsyncThrowingStream<Line, Error> {
         let reader = try await withThrowingTaskGroup(of: LineReader.self) { group in
             defer { group.cancelAll() }
-            group.addTask { try await self.openLines(path: "/user/screen", query: URLQueryItem(name: "session", value: session)) }
+            group.addTask { try await self.openLines(path: "/user/screen", query: query) }
             group.addTask {
                 try await Task.sleep(for: quiet)
                 throw ApiError.down(why: "no answer in time")
@@ -594,7 +609,7 @@ final class YardClient: Sendable {
         }
         return AsyncThrowingStream(unfolding: { [self] in
             guard let line = try await reader.nextFilledLine(quiet: quiet) else { return nil }
-            return try decode("a line of the screen", ScreenLine.self, from: Data(line.utf8))
+            return try decode(what, Line.self, from: Data(line.utf8))
         })
     }
 

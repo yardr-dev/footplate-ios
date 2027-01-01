@@ -3,22 +3,17 @@ import SwiftUI
 import UIKit
 
 /// The foot of a conversation, which it follows: the last letter and the last
-/// row, where an ask may stand under the letter or by itself after it, and the
-/// line that says the member is at work, under them.
+/// row, where an ask may stand under the letter or by itself after it. What
+/// stands under them, `ConversationTail`, is followed by itself.
 struct ConversationFoot: Equatable {
     var letter: Int64?
     var row: ConversationRow.ID?
     var mine = false
-    var work = false
-
-    /// What a scroll to the foot names.
-    var target: ConversationRow.ID? { work ? .work : row }
 
     init(_ state: ConversationState, rows: [ConversationRow]) {
         letter = state.letters.last?.seq
         row = rows.last?.id
         mine = rows.last?.mine ?? false
-        work = state.work != nil
     }
 }
 
@@ -77,6 +72,12 @@ struct ConversationScrollTracking: Equatable {
     }
 }
 
+/// What the scrolling tracks, by reference: nearly every pass writes it while
+/// a live letter grows, and none of them is to draw the thread again.
+private final class ScrollTracker {
+    var tracking = ConversationScrollTracking()
+}
+
 /// Keeps the reader on their letters when an older page lands above them
 /// (footplate-ios-sc5e). The offset stays where it was, which would leave them
 /// at the top of the page just put over them, so it moves down by what the
@@ -85,8 +86,16 @@ struct ConversationScrollTracking: Equatable {
 /// was written over by the drag, and an offset moved ahead of the size was
 /// pulled back by UIKit's pan. Keyed on the oldest letter, not the first row: a
 /// row standing first by itself can move under an older letter that names it.
+///
+/// It keeps a reader at the foot there too while the live letter grows, and as
+/// the finished one takes its place (footplate-ios-fqqy), in the pass that
+/// brings the new height: they stay as far from the foot as they were, so a
+/// finger that drags them up is not held back. One higher up is not moved.
 private struct KeepingPlace: UIViewRepresentable {
     var oldest: Int64?
+    var newest: Int64?
+    /// Whether the live letter stands under the letters this was made with.
+    var lives: () -> Bool
 
     func makeUIView(context: Context) -> Keeper {
         let keeper = Keeper()
@@ -96,6 +105,7 @@ private struct KeepingPlace: UIViewRepresentable {
 
     func updateUIView(_ keeper: Keeper, context: Context) {
         keeper.oldest = oldest
+        keeper.stands(newest: newest, lives: lives)
     }
 
     final class Keeper: UIView {
@@ -106,22 +116,59 @@ private struct KeepingPlace: UIViewRepresentable {
             }
         }
         private var pageAbove = false
+        private var newest: Int64?
+        private var lives: () -> Bool = { false }
+        /// A letter came where the live one stood, and is not laid out yet.
+        private var replaced = false
+        /// The offset before the height changed. Under a height that shrinks,
+        /// as where a new message takes the last one's place, UIKit has moved
+        /// it by the time the change is told.
+        private var offset: CGFloat = 0
         private var observation: NSKeyValueObservation?
+
+        func stands(newest: Int64?, lives: @escaping () -> Bool) {
+            if newest != self.newest, self.lives() {
+                replaced = true
+                // The layout of this update is done by then.
+                DispatchQueue.main.async { [weak self] in self?.replaced = false }
+            }
+            (self.newest, self.lives) = (newest, lives)
+        }
 
         override func didMoveToWindow() {
             super.didMoveToWindow()
             var above = superview
             while let view = above, !(view is UIScrollView) { above = view.superview }
-            observation = (above as? UIScrollView)?.observe(\.contentSize, options: [.old, .new]) { [weak self] scroll, change in
+            observation = (above as? UIScrollView)?.observe(\.contentSize, options: [.old, .new, .prior]) { [weak self] scroll, change in
                 MainActor.assumeIsolated {
-                    guard let self, self.pageAbove, let was = change.oldValue?.height, let now = change.newValue?.height, now > was else { return }
-                    self.pageAbove = false
-                    scroll.contentOffset.y += now - was
+                    guard let self else { return }
+                    guard !change.isPrior else {
+                        self.offset = scroll.contentOffset.y
+                        return
+                    }
+                    guard let was = change.oldValue?.height, let now = change.newValue?.height, now != was else { return }
+                    if self.pageAbove, now > was {
+                        self.pageAbove = false
+                        scroll.contentOffset.y += now - was
+                    } else if self.replaced || self.lives() {
+                        self.keepFoot(scroll, from: was, to: now)
+                    }
                 }
             }
         }
+
+        private func keepFoot(_ scroll: UIScrollView, from was: CGFloat, to now: CGFloat) {
+            let insets = scroll.adjustedContentInset
+            func foot(_ height: CGFloat) -> CGFloat { max(-insets.top, height - scroll.bounds.height + insets.bottom) }
+            let short = max(0, foot(was) - offset)
+            guard short <= footSlop else { return }
+            scroll.contentOffset.y = max(-insets.top, foot(now) - short)
+        }
     }
 }
+
+/// How far from the foot a reader still stands at it.
+private let footSlop: CGFloat = 64
 
 // One conversation (design 3.5), the root of the Chat tab: the name and its
 // state word stand in the place's header (`ChatScreen`), over the tabs; the
@@ -176,7 +223,9 @@ struct ConversationScreen: View {
     /// Lines place keeps it when Open on the line hands off there.
     var beadSheetDismissed: () -> Void = {}
     @State private var field: String = ""
-    @State private var scrollTracking = ConversationScrollTracking()
+    @State private var scroll = ScrollTracker()
+    /// The reader stands at the foot: the one thing of `scroll` that is drawn.
+    @State private var atFoot = true
     @State private var showGallery = false
     @State private var pickerItems: [PhotosPickerItem] = []
     @State private var showCamera = false
@@ -233,7 +282,7 @@ struct ConversationScreen: View {
                     // is not read again (MessageText above), so
                     // laying out the pages read costs the parse of
                     // each letter once.
-                    VStack(alignment: .leading, spacing: 12) {
+                    VStack(alignment: .leading, spacing: 0) {
                         VStack(alignment: .leading, spacing: letterRoom) {
                             ForEach(rows) { row in
                                 // The beads of the one reading above, not
@@ -251,20 +300,23 @@ struct ConversationScreen: View {
                                 }
                             }
                         }
-                        // It takes its room only while it is shown.
-                        if let work = state.work {
-                            CrewWorkLine(
-                                work: work, yard: yard, name: with, model: model,
-                                isVisible: workLineVisible && scrollTracking.atFoot
-                                    && !showGallery && !showCamera && !moving
-                            )
-                                .id(ConversationRow.ID.work)
+                        ConversationTail(
+                            letters: state.letters, work: state.work, yard: yard, name: with, model: model,
+                            beads: state.knownBeads, reactable: state.reactable, links: letterLinks,
+                            isVisible: workLineVisible && atFoot && !showGallery && !showCamera && !moving
+                        ) {
+                            if scroll.tracking.follows(mine: false) { scrollToFoot(proxy, animated: true) }
                         }
+                        .id(ConversationRow.ID.tail)
                     }
                     .padding(.horizontal, 16)
                     .padding(.vertical, 16)
                     .background(alignment: .top) {
-                        KeepingPlace(oldest: state.letters.first?.seq).frame(width: 0, height: 0)
+                        KeepingPlace(
+                            oldest: state.letters.first?.seq, newest: state.letters.last?.seq,
+                            lives: { [model, letters = state.letters] in model.growing(under: letters).letter != nil }
+                        )
+                        .frame(width: 0, height: 0)
                     }
                 }
                 // Over the empty thread, which takes no touch from it.
@@ -278,25 +330,29 @@ struct ConversationScreen: View {
                 // for the stack's first layout, when every letter
                 // of the page stands in it to be named.
                 .onAppear {
-                    scrollTracking.reset()
+                    scroll.tracking.reset()
+                    atFoot = true
                     scrollToFoot(proxy, animated: false)
                 }
                 .onChange(of: foot) { before, foot in
                     // The first page to land opens at the foot,
                     // whatever the geometry of the empty screen
-                    // said a moment before; a later letter, ask or
-                    // line of work is followed only as the tracking
-                    // allows.
-                    guard let last = foot.target else { return }
+                    // said a moment before; a later letter or ask is
+                    // followed only as the tracking allows.
+                    guard foot.row != nil else { return }
                     if before.row == nil {
                         scrollToFoot(proxy, animated: false)
-                    } else if scrollTracking.follows(mine: foot.mine && foot.letter != before.letter) {
+                    } else if foot.letter != before.letter, tookLivePlace(state.letters) {
+                        // It stands where the live one stood, and whoever
+                        // read that at the foot is at the foot of this.
+                        return
+                    } else if scroll.tracking.follows(mine: foot.mine && foot.letter != before.letter) {
                         // A letter just sent is scrolled to at once, so
                         // that it is seen to grow; the scroll below, which
                         // waits, then has nothing left to do.
                         if let letter = foot.letter, letter != before.letter, !reduceMotion, model.sentLetters.contains(letter) {
                             Task { @MainActor in
-                                withAnimation(.easeOut(duration: sentMotion)) { proxy.scrollTo(last, anchor: .bottom) }
+                                withAnimation(.easeOut(duration: sentMotion)) { proxy.scrollTo(ConversationRow.ID.tail, anchor: .bottom) }
                             }
                         }
                         scrollToFoot(proxy, animated: true)
@@ -309,7 +365,7 @@ struct ConversationScreen: View {
                     let bottom = max(top, geometry.contentSize.height - geometry.containerSize.height - geometry.contentInsets.top)
                     return ConversationScrollEdges(
                         atTop: geometry.contentOffset.y <= top + 1,
-                        atFoot: geometry.contentOffset.y >= bottom - 64,
+                        atFoot: geometry.contentOffset.y >= bottom - footSlop,
                         hasOlder: state.more,
                         container: geometry.containerSize,
                         height: geometry.contentSize.height
@@ -318,13 +374,16 @@ struct ConversationScreen: View {
                     // Written only where the edges changed, so a
                     // geometry pass that changes nothing redraws
                     // nothing (footplate-ios-g0jx).
-                    var tracked = scrollTracking
                     // A turn, the keyboard or a composer that grew
                     // changes the room: a reader at its foot stays
                     // there (footplate-ios-w0sw).
-                    let stays = tracked.staysAtFoot(from: old.container, to: edges.container)
-                    let older = tracked.update(edges, staying: stays, grew: edges.height > old.height)
-                    if tracked != scrollTracking { scrollTracking = tracked }
+                    let stays = scroll.tracking.staysAtFoot(from: old.container, to: edges.container)
+                    let grew = edges.height > old.height
+                    // Kept there by `KeepingPlace` as the live letter
+                    // grows, whichever of height and offset is told first.
+                    let kept = grew && scroll.tracking.atFoot && model.growing(under: state.letters).letter != nil
+                    let older = scroll.tracking.update(edges, staying: stays || kept, grew: grew)
+                    if atFoot != scroll.tracking.atFoot { atFoot = scroll.tracking.atFoot }
                     if stays { scrollToFoot(proxy, animated: false) }
                     if older {
                         Task { await model.older() }
@@ -352,6 +411,15 @@ struct ConversationScreen: View {
             saveTask?.cancel()
             // Only its own conversation: Chat's next one may have opened.
             model.leave(yard: yard, with: with)
+        }
+        // A crew member alone has a state word. Not ended on `.inactive`, which
+        // a swipe for Control Center is too.
+        .task(id: WritingVisit(
+            yard: yard, with: with,
+            follows: workLineVisible && state.state != nil && scenePhase != .background
+        )) {
+            guard workLineVisible, state.state != nil, scenePhase != .background else { return }
+            await model.followWriting(yard: yard, with: with)
         }
         .onChange(of: scenePhase) { _, phase in
             switch phase {
@@ -456,14 +524,19 @@ struct ConversationScreen: View {
     private func scrollToFoot(_ proxy: ScrollViewProxy, animated: Bool) {
         Task { @MainActor in
             try? await Task.sleep(for: .milliseconds(300))
-            let state = model.thread
-            guard let row = ConversationFoot(state, rows: state.rows).target else { return }
             if animated {
-                withAnimation { proxy.scrollTo(row, anchor: .bottom) }
+                withAnimation { proxy.scrollTo(ConversationRow.ID.tail, anchor: .bottom) }
             } else {
-                proxy.scrollTo(row, anchor: .bottom)
+                proxy.scrollTo(ConversationRow.ID.tail, anchor: .bottom)
             }
         }
+    }
+
+    /// Whether the last of `letters` is the one that the live letter became:
+    /// without it that one would stand.
+    private func tookLivePlace(_ letters: [Shown]) -> Bool {
+        guard let last = letters.last, !last.mine, last.answered != 0 else { return false }
+        return model.growing(under: letters.dropLast()).letter?.answers == last.answered
     }
 
     /// The chip's bead as a sheet, shut on a swipe down.
@@ -549,7 +622,7 @@ struct ConversationScreen: View {
 /// another's letter the icons are pulled over the margin, so that the first
 /// glyph and the words share an edge; at the person's right the row ends where
 /// the bubble's words do.
-private struct LetterFoot: View {
+struct LetterFoot: View {
     var row: LetterRow
     /// The person's own, at the right.
     var mine: Bool
@@ -689,6 +762,62 @@ private struct GrowFromComposer: ViewModifier {
     }
 }
 
+/// What stands under the last row of a conversation: the answer its member is
+/// writing, where the yard streams it, or else the line that says they are at
+/// work, or nothing. A view of its own, which alone reads what the stream says,
+/// so that a line of it draws this and no letter above.
+private struct ConversationTail: View {
+    /// The thread's, as they are drawn over this.
+    var letters: [Shown]
+    var work: CrewWork?
+    var yard: String
+    var name: String
+    var model: ConversationModel
+    var beads: Set<String>
+    var reactable: Bool
+    var links: OpenURLAction
+    /// Whether the line of work is in sight.
+    var isVisible: Bool
+    /// The line of work came or went.
+    var workMoved: () -> Void
+
+    var body: some View {
+        let growing = model.growing(under: letters)
+        let working = growing.letter == nil && !growing.quiet ? work : nil
+        VStack(alignment: .leading, spacing: 0) {
+            if let letter = growing.letter {
+                LiveLetterView(letter: letter, beads: beads, reactable: reactable, links: links)
+                    .padding(.top, letterRoom)
+            } else if let working {
+                CrewWorkLine(work: working, yard: yard, name: name, model: model, isVisible: isVisible)
+                    .padding(.top, 12)
+            }
+        }
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .onChange(of: working != nil) { if growing.letter == nil { workMoved() } }
+    }
+}
+
+/// What the following of a member's writing lasts as long as.
+private struct WritingVisit: Equatable {
+    var yard: String
+    var with: String
+    var follows: Bool
+}
+
+/// Three dots that move while somebody is at work, still where the system asks
+/// for less motion.
+struct WorkingDots: View {
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+
+    var body: some View {
+        Image(systemName: "ellipsis")
+            .font(.system(.body, weight: .bold))
+            .symbolEffect(.variableColor.iterative, options: .repeating, isActive: !reduceMotion)
+            .accessibilityHidden(true)
+    }
+}
+
 /// The line under a crew member's last letter (footplate-ios-rpk6): while
 /// their session works, three dots that move, the word, the seconds since the
 /// app first saw them working and, on the operator's device, what they did last
@@ -705,7 +834,6 @@ private struct CrewWorkLine: View {
     /// Read for the act alone, which is no part of the thread.
     var model: ConversationModel
     var isVisible: Bool
-    @Environment(\.accessibilityReduceMotion) private var reduceMotion
     /// The session's Screen, which stands over the line while it is open.
     @Environment(ScreenModel.self) private var screens: ScreenModel?
 
@@ -724,10 +852,7 @@ private struct CrewWorkLine: View {
             case .working(let since):
                 let act = model.act(yard: yard, with: name, since: since)
                 HStack(spacing: 8) {
-                    Image(systemName: "ellipsis")
-                        .font(.system(.body, weight: .bold))
-                        .symbolEffect(.variableColor.iterative, options: .repeating, isActive: !reduceMotion)
-                        .accessibilityHidden(true)
+                    WorkingDots()
                     TimelineView(.periodic(from: since, by: 1)) { context in
                         HStack(spacing: 0) {
                             // The word and the seconds stand whole: the act alone is cut.

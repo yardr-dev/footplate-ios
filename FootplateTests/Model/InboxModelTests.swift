@@ -2440,6 +2440,20 @@ final class FakeFollowed: Followed {
         return try screenAnswers.removeFirst().get()
     }
 
+    /// The live texts asked for, by member, and what each is answered with in
+    /// turn: past the last, a yard that has none.
+    var writingAsked: [String] = []
+    var writingAnswers: [Result<AsyncThrowingStream<WritingLine, Error>, ApiError>] = []
+    /// Answers in their place, where set: a client's own stream.
+    var writes: ((String) async throws -> AsyncThrowingStream<WritingLine, Error>)? = nil
+
+    func writing(member: String) async throws -> AsyncThrowingStream<WritingLine, Error> {
+        writingAsked.append(member)
+        if let writes { return try await writes(member) }
+        guard !writingAnswers.isEmpty else { throw ApiError.noDevice }
+        return try writingAnswers.removeFirst().get()
+    }
+
     func sessionScreen(session: String) async throws -> SessionScreen {
         screenReads.append(session)
         guard let answer = screenTexts.first else { throw ApiError.refused(code: "error", message: "no such session") }

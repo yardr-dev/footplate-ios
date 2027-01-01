@@ -40,6 +40,8 @@ struct Shown: Equatable, Sendable {
     var reactions: [Reaction] = []
     /// The person's own of them.
     var ownReaction: String? = nil
+    /// The seq of the letter it answers, 0 where it answers none.
+    var answered: Int64 = 0
 }
 
 /// The whole text the letter's Copy takes, or nil where the letter has
@@ -316,9 +318,10 @@ enum ConversationRow: Equatable, Sendable, Identifiable {
     enum ID: Hashable, Sendable {
         case letter(Int64)
         case ask(String)
-        /// The line under the last row that says the member is at work,
-        /// which is no row of the thread's own but is scrolled to as one.
-        case work
+        /// What stands under the last row, the live letter or the line that
+        /// says the member is at work, which is no row of the thread's own but
+        /// is scrolled to as one.
+        case tail
     }
 
     var id: ID {
@@ -698,6 +701,10 @@ final class ConversationModel {
     /// with the line it was asked for. Apart from `thread`, so that a new answer
     /// draws the line and no letter (footplate-ios-v8xe).
     private(set) var crewAct: CrewAct? = nil
+    /// What the member of the open conversation is writing. Apart from
+    /// `thread`, so that a line of the stream draws the live letter and no
+    /// other (footplate-ios-fqqy).
+    @ObservationIgnored private let writing: WritingFollower
     /// The yards that said no to `SessionAction`, by name.
     private var actRefusals: [String: ActRefusal] = [:]
 
@@ -787,6 +794,7 @@ final class ConversationModel {
         self.finalWait = finalWait
         self.quietWait = quietWait
         self.wait = wait
+        writing = WritingFollower(wait: wait)
         boardsObserver = mailroom.observeBoards { [weak self] in
             self?.boardChanged()
         }
@@ -877,7 +885,8 @@ final class ConversationModel {
                 },
                 asks: (placed.named[letter.seq] ?? []).map { askPreview(of: $0, now: now, zone: zone) },
                 reactions: letter.reactions,
-                ownReaction: board.flatMap { board in letter.reactions.first { $0.from == board.me }?.emoji }
+                ownReaction: board.flatMap { board in letter.reactions.first { $0.from == board.me }?.emoji },
+                answered: letter.answered
             )
         }
         return ConversationState(
@@ -974,6 +983,7 @@ final class ConversationModel {
             picks = []
             seenOpenAsks = []
             openedAsk = nil
+            writing.forget()
         }
         // What was missed is asked for again; what is here stays.
         fetched = fetched.filter { _, picture in
@@ -1024,6 +1034,7 @@ final class ConversationModel {
         shownPicture = nil
         sheetBead = nil
         for task in fetching.values { task.cancel() }
+        writing.forget()
         mailroom.show(nil)
     }
 
@@ -1194,6 +1205,25 @@ final class ConversationModel {
     /// is back, its card is the one drawn selected.
     func askOpened(bead: String, ask: Int64) {
         openedAsk = AskPreview.id(bead: bead, ask: ask)
+    }
+
+    /// Follows what `with` writes, while the task of the screen that shows
+    /// their conversation stands. Any member of the crew is asked for, on any
+    /// person's phone: the yard decides who may read.
+    func followWriting(yard: String, with: String) async {
+        guard active, openedYard == yard, openedWith == with else { return }
+        await writing.follow(ConversationRoute(yard: yard, with: with)) { [mailroom] in mailroom.followed(yard) }
+    }
+
+    /// What of the member's writing stands under `letters`, the thread's as it
+    /// is drawn. It is given them, and reads no `thread`: each line of the
+    /// stream asks this again.
+    func growing(under letters: [Shown]) -> Growing {
+        guard let written = writing.written, let yard = openedYard, let with = openedWith,
+              written.route == ConversationRoute(yard: yard, with: with) else { return Growing() }
+        return Footplate.growing(
+            written, under: letters, board: mailroom.boards[yard], away: mailroom.followed(yard)?.state.status != .up
+        )
     }
 
     /// The words the line of work of `with` in `yard`, counting from `since`,
@@ -1514,6 +1544,7 @@ final class ConversationModel {
                 awaitedSends.removeAll { $0.id == awaited }
                 throw error
             }
+            if openedYard == yard, openedWith == with { writing.sent() }
             for (picture, file) in zip(attached, files) {
                 await pictures.keep(hash: file.hash, bytes: picture.bytes)
             }

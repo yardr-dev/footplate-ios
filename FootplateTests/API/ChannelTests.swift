@@ -186,6 +186,11 @@ extension ChannelTests {
         XCTAssertEqual(lines, [ScreenLine(at: 0, frame: whole, full: true, cols: 400, rows: 120), ScreenLine(ended: "the pane closed")])
         XCTAssertEqual(fake.sealedStreamPaths, ["/user/screen?session=exec%20pid%201%262"])
         XCTAssertEqual(fake.allRequests.last?.header("X-Edge-E2E-Stream"), "long-lived")
+        fake.stream(lines: [#"{"at":0,"state":"writing","answers":36,"text":"The gate"}"#, #"{"at":90,"more":" is open."}"#])
+        var written = ""
+        for try await line in try await client.writing(member: "yardmaster") { written += (line.text ?? "") + line.more }
+        XCTAssertEqual(written, "The gate is open.")
+        XCTAssertEqual(fake.sealedStreamPaths.last, "/user/screen?text=yardmaster")
         XCTAssertTrue(fake.requests(carrying: "/user/screen").isEmpty, "the edge read what was asked for")
         // Cut with no end of its own, it is a drop, and let go it is closed.
         fake.stream(lines: [#"{"at":0}"#], hang: true)

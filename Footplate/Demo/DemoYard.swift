@@ -817,6 +817,15 @@ struct DemoYard: Sendable {
         letters.append(Letter(seq: event.seq, at: event.at, from: Self.user, to: to, text: text, files: carried))
     }
 
+    /// The coordinator's answer to the user's letter `letter`, as it comes on a
+    /// real yard: mail to the user that says which it answers.
+    mutating func answer(letter: Int64, text: String) {
+        let event = emit(kind: "mail", by: Self.coordinator, data: [
+            "to": .string(Self.user), "text": .string(text), "to_user": .bool(true), "answered": .int(letter),
+        ])
+        letters.append(Letter(seq: event.seq, at: event.at, from: Self.coordinator, to: Self.user, text: text, answered: letter))
+    }
+
     /// The user's reaction on a letter, taken away where `emoji` is empty: one
     /// party holds one, and the event says what changed. False where the yard
     /// holds no such letter.
@@ -1053,9 +1062,9 @@ struct DemoYard: Sendable {
     // MARK: - Inside
 
     @discardableResult
-    private mutating func emit(kind: String, bead: String = "", data: [String: JSONValue]) -> Event {
+    private mutating func emit(kind: String, by actor: String = Self.user, bead: String = "", data: [String: JSONValue]) -> Event {
         head += 1
-        let event = Event(seq: head, kind: kind, actor: Self.user, at: stamped(clock()), bead: bead, data: data)
+        let event = Event(seq: head, kind: kind, actor: actor, at: stamped(clock()), bead: bead, data: data)
         events.append(event)
         return event
     }

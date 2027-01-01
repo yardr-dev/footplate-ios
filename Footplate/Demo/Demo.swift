@@ -131,6 +131,7 @@ final class Demo {
         films.close()
         yards.close()
         mailroom.setFollowers([:])
+        transport.close()
         try? FileManager.default.removeItem(at: folder)
     }
 }

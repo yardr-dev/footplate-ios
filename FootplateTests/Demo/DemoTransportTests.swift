@@ -173,6 +173,48 @@ final class DemoTransportTests: XCTestCase {
         }
     }
 
+    /// The yardmaster has no live text before the first letter to them. Each
+    /// is then answered live, with a tool run in the middle, and by the letter
+    /// whose words were the last that grew; nobody else answers.
+    func testTheYardmasterAnswersEachLetterLive() async throws {
+        let client = try client(DemoTransport(wait: { _ in await Task.yield() }))
+        let early = await raisedApiError { _ = try await client.writing(member: "yardmaster") }
+        XCTAssertEqual(early, .noDevice)
+        try await within("two answers") {
+            var events = client.events(after: 295).makeAsyncIterator()
+            try await client.mail(to: "signalman", text: "All well?", actor: "guest")
+            _ = try await events.next()
+            for _ in 1...2 {
+                try await client.mail(to: "yardmaster", text: "How is the yard?", actor: "guest")
+                let sent = try await events.next()
+                let answer = try await events.next()
+                XCTAssertEqual(answer?.actor, "yardmaster")
+                XCTAssertEqual(answer?.number("answered"), sent?.seq)
+                XCTAssertEqual(answer?.text("text"), DemoWriter.answer)
+            }
+            // Who comes late has the whole of it at once.
+            var late = try await client.writing(member: "yardmaster").makeAsyncIterator()
+            let whole = try await late.next()
+            XCTAssertEqual([whole?.state, whole?.text], ["ready", DemoWriter.answer])
+        }
+        let page = try await client.conversation(a: "guest", b: "yardmaster", limit: 1)
+        XCTAssertEqual(page.letters.first?.answered, 299)
+
+        // The lines of one answer, as its writer tells them.
+        let said = LockedBox<[WritingLine]>([])
+        let writer = DemoWriter(wait: { _ in }, say: { line in said.update { $0.append(line) } }, post: { _, _ in said.update { $0.append(WritingLine(ended: "")) } })
+        writer.answer(7)
+        try await within("the letter") { while said.value.last?.ended == nil { await Task.yield() } }
+        writer.close()
+        var texts: [String] = []
+        for line in said.value {
+            if let text = line.text { texts.append(text) }
+            texts[texts.count - 1] += line.more
+        }
+        XCTAssertEqual(texts, ["", DemoWriter.first, DemoWriter.answer])
+        XCTAssertEqual(said.value.map(\.state).filter { !$0.isEmpty }, ["working", "writing", "working", "writing", "ready"])
+    }
+
     func testAnAnswerIsInTheQueueTheClientReadsAgain() async throws {
         let client = try client(DemoTransport())
         try await client.answerAsk(bead: "yd-4k2m", ask: 3, option: 2, words: "after the release", actor: "guest")

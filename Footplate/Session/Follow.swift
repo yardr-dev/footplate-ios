@@ -658,6 +658,10 @@ extension Follower: Followed {
         try await client.screen(session: session)
     }
 
+    func writing(member: String) async throws -> AsyncThrowingStream<WritingLine, Error> {
+        try await client.writing(member: member)
+    }
+
     func sessionScreen(session: String) async throws -> SessionScreen {
         try await client.sessionScreen(session: session)
     }

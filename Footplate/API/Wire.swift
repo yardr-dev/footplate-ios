@@ -517,6 +517,8 @@ struct Letter: Equatable, Sendable {
     var read: Bool = false
     var reactions: [Reaction] = []
     var files: [BlobRef] = []
+    /// The seq of the mail this answers, 0 where it starts a conversation.
+    var answered: Int64 = 0
 }
 
 struct Inbox: Equatable, Sendable {
@@ -1081,6 +1083,41 @@ struct ScreenLine: Equatable, Sendable {
     var ended: String? = nil
 }
 
+/// One line of the stream of what a crew member writes (docs/api.md, "A crew
+/// member's text, live"): what changed, the beat, which is `at` alone, or
+/// `ended`, alone too. What they write is mail, so nothing prints it.
+struct WritingLine: Equatable, Sendable {
+    /// Milliseconds since the stream's first line.
+    var at: Int64? = nil
+    /// `writing`, `working` (a tool runs), `asking` (it waits for a yes) or
+    /// `ready`; empty where it is as it was.
+    var state: String = ""
+    /// Beside `state`: the tool that runs.
+    var tool: String = ""
+    /// Beside `state`: the seq of the card it waits for, 0 where none is named.
+    /// It is the program's word, so what is shown of a card is the yard's.
+    var ask: Int64 = 0
+    /// Beside `text`: the seq of the mail the message answers, 0 where none.
+    var answers: Int64 = 0
+    /// The whole message, in place of what was told before, empty for one just
+    /// begun; nil on a line that replaces nothing.
+    var text: String? = nil
+    /// What was added to the end of the message.
+    var more: String = ""
+    /// Why the stream ended, in words for a person.
+    var ended: String? = nil
+}
+
+extension WritingLine: CustomStringConvertible, CustomDebugStringConvertible, CustomReflectable {
+    var description: String { "WritingLine(state: \(state), ask: \(ask), answers: \(answers))" }
+
+    var debugDescription: String { description }
+
+    var customMirror: Mirror {
+        Mirror(self, children: [:])
+    }
+}
+
 /// What a session shows now, as `SessionScreen` reads it: text with the
 /// terminal's ANSI styling.
 struct SessionScreen: Equatable, Sendable {
@@ -1295,6 +1332,24 @@ extension ScreenLine: Decodable {
         full = box.bool(.full)
         cols = Int(box.int64(.cols))
         rows = Int(box.int64(.rows))
+        ended = box.optional(.ended, of: String.self)
+    }
+}
+
+extension WritingLine: Codable {
+    enum CodingKeys: String, CodingKey {
+        case at, state, tool, ask, answers, text, more, ended
+    }
+
+    init(from decoder: any Decoder) throws {
+        let box = try decoder.container(keyedBy: CodingKeys.self)
+        at = box.optional(.at, of: Int64.self)
+        state = box.string(.state)
+        tool = box.string(.tool)
+        ask = box.int64(.ask)
+        answers = box.int64(.answers)
+        text = box.optional(.text, of: String.self)
+        more = box.string(.more)
         ended = box.optional(.ended, of: String.self)
     }
 }
@@ -1529,7 +1584,7 @@ extension Reaction: Codable {
 }
 
 extension Letter: Codable {
-    enum CodingKeys: String, CodingKey { case seq, at, from, to, text, read, reactions, files }
+    enum CodingKeys: String, CodingKey { case seq, at, from, to, text, read, reactions, files, answered }
     init(from decoder: Decoder) throws {
         let box = try decoder.container(keyedBy: CodingKeys.self)
         seq = box.int64(.seq)
@@ -1540,6 +1595,7 @@ extension Letter: Codable {
         read = box.bool(.read)
         reactions = box.list(.reactions, of: Reaction.self)
         files = box.list(.files, of: BlobRef.self)
+        answered = box.int64(.answered)
     }
 }
 

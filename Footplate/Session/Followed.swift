@@ -109,6 +109,10 @@ protocol Followed: AnyObject {
     /// answered: anything else is thrown. The operator's to watch.
     func screen(session: String) async throws -> AsyncThrowingStream<ScreenLine, Error>
 
+    /// What a crew member writes as they write it, open once the yard has
+    /// answered: anything else is thrown, a yard with no live text among it.
+    func writing(member: String) async throws -> AsyncThrowingStream<WritingLine, Error>
+
     /// What a session shows now, read once.
     func sessionScreen(session: String) async throws -> SessionScreen
 
@@ -160,6 +164,7 @@ protocol Followed: AnyObject {
 }
 
 extension Followed {
+    func writing(member: String) async throws -> AsyncThrowingStream<WritingLine, Error> { throw ApiError.noDevice }
     func providers() async throws -> ProvidersBoard { ProvidersBoard() }
     func providerStatus() async throws -> ProviderStatusBoard { ProviderStatusBoard() }
     func providerStep(kind: String, step: String) async throws -> ProviderStepResult { ProviderStepResult() }

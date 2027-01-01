@@ -7,7 +7,8 @@ import Foundation
 // `/user/blobs/`) in the shapes docs/api.md has, and nothing else: it opens no socket and
 // holds no `URLSession`, so no request leaves the phone. A write changes
 // the yard and leaves its event on every open stream, as a real yard's
-// stream tells every device of it.
+// stream tells every device of it. The yardmaster answers each letter, live
+// (`DemoWriter`).
 
 final class DemoTransport: HTTPTransport, @unchecked Sendable {
     /// The origin the demo's edge is made with. `.invalid` is reserved to
@@ -25,12 +26,34 @@ final class DemoTransport: HTTPTransport, @unchecked Sendable {
     private var listeners: [UUID: AsyncThrowingStream<UInt8, Error>.Continuation] = [:]
     private var served: [String] = []
     private let heartbeat: Duration
+    /// What the yardmaster's live text holds, whole: none before the first
+    /// letter to them.
+    private var written: WritingLine?
+    /// Who follows it, and since when.
+    private var readers: [UUID: (told: AsyncThrowingStream<UInt8, Error>.Continuation, since: ContinuousClock.Instant)] = [:]
+    private var writer: DemoWriter!
 
     /// `demoAsks` is the extra cards of `DemoYard`, its own reading of the
-    /// launch environment where nil.
-    init(heartbeat: Duration = DemoTransport.heartbeat, now: @escaping @Sendable () -> Date = { Date() }, demoAsks: String? = nil) {
+    /// launch environment where nil. `wait` is what the yardmaster takes to
+    /// write.
+    init(
+        heartbeat: Duration = DemoTransport.heartbeat, now: @escaping @Sendable () -> Date = { Date() }, demoAsks: String? = nil,
+        wait: @escaping @Sendable (Duration) async throws -> Void = { try await Task.sleep(for: $0) }
+    ) {
         self.heartbeat = heartbeat
         yard = demoAsks.map { DemoYard(now: now, demoAsks: $0) } ?? DemoYard(now: now)
+        writer = DemoWriter(
+            wait: wait,
+            say: { [weak self] in self?.say($0) },
+            post: { [weak self] letter, text in self?.withYard { $0.answer(letter: letter, text: text) } }
+        )
+    }
+
+    deinit { writer.close() }
+
+    /// The demo is left: nothing more is written.
+    func close() {
+        writer.close()
     }
 
     /// Every request this transport answered, as `POST /user/call/Mail`,
@@ -41,7 +64,7 @@ final class DemoTransport: HTTPTransport, @unchecked Sendable {
 
     /// How many streams are open now: none once the demo is left.
     var streams: Int {
-        lock.withLock { listeners.count }
+        lock.withLock { listeners.count + readers.count }
     }
 
     // MARK: - HTTPTransport
@@ -55,6 +78,7 @@ final class DemoTransport: HTTPTransport, @unchecked Sendable {
         let query = request.url.flatMap { URLComponents(url: $0, resolvingAgainstBaseURL: false) }?.queryItems
         if request.url?.path == "/user/screen" {
             note("\(request.httpMethod ?? "GET") /user/screen")
+            if let member = query?.first(where: { $0.name == "text" })?.value { return writing(of: member) }
             let session = query?.first { $0.name == "session" }?.value ?? ""
             guard withYard({ $0.runs(session) }) else {
                 let refused = Reply(status: 409, headers: ["Content-Type": "text/plain"], body: Data("\(noSession(session))\n".utf8))
@@ -112,6 +136,61 @@ final class DemoTransport: HTTPTransport, @unchecked Sendable {
                 }
             }
             continuation.onTermination = { _ in beat.cancel() }
+        }
+    }
+
+    /// What `member` writes, as the yard streams it: the whole of it, then what
+    /// is new, and the beat. The yardmaster alone has a live text.
+    private func writing(of member: String) -> (AsyncThrowingStream<UInt8, Error>, HTTPHead) {
+        guard member == DemoYard.coordinator, lock.withLock({ written != nil }) else {
+            return (
+                finite(Data("no crew member of that name has a live text\n".utf8)),
+                HTTPHead(status: 404, headers: ["Content-Type": "text/plain"])
+            )
+        }
+        let stream = AsyncThrowingStream<UInt8, Error> { continuation in
+            let id = UUID()
+            // In one hold of the lock, so that no line falls between the whole
+            // and what is told after it.
+            lock.withLock {
+                readers[id] = (continuation, .now)
+                if let written { tell(written, to: id) }
+            }
+            let beat = Task { [weak self] in
+                while !Task.isCancelled {
+                    try? await Task.sleep(for: .seconds(5))
+                    if Task.isCancelled { return }
+                    self?.lock.withLock { self?.tell(WritingLine(), to: id) }
+                }
+            }
+            continuation.onTermination = { [weak self] _ in
+                beat.cancel()
+                self?.lock.withLock { _ = self?.readers.removeValue(forKey: id) }
+            }
+        }
+        return (stream, HTTPHead(status: 200, headers: ["Content-Type": "application/x-ndjson"]))
+    }
+
+    /// The yardmaster wrote on: told to who follows, and kept whole for who
+    /// comes.
+    private func say(_ line: WritingLine) {
+        lock.withLock {
+            var whole = written ?? WritingLine()
+            if !line.state.isEmpty { (whole.state, whole.tool) = (line.state, line.tool) }
+            if let text = line.text { (whole.text, whole.answers) = (text, line.answers) }
+            whole.text = (whole.text ?? "") + line.more
+            written = whole
+            for id in readers.keys { tell(line, to: id) }
+        }
+    }
+
+    /// One line of the live text, with its time. Called with the lock held.
+    private func tell(_ line: WritingLine, to id: UUID) {
+        guard let reader = readers[id] else { return }
+        var line = line
+        line.at = Int64((.now - reader.since) / .milliseconds(1))
+        for byte in encoded(line) + [0x0A] {
+            reader.told.yield(byte)
         }
     }
 
@@ -174,7 +253,17 @@ final class DemoTransport: HTTPTransport, @unchecked Sendable {
             let files = (args["files"] as? [[String: Any]] ?? []).map {
                 MailFile(hash: $0.text("hash"), name: $0.text("name"))
             }
-            withYard { $0.mail(to: args.text("to"), text: args.text("text"), files: files) }
+            let to = args.text("to")
+            let letter = withYard { yard in
+                yard.mail(to: to, text: args.text("text"), files: files)
+                return yard.head
+            }
+            if to == DemoYard.coordinator {
+                // It stands before the call is answered, so that who asks for
+                // it then is not refused.
+                lock.withLock { if written == nil { written = DemoWriter.opening(letter) } }
+                writer.answer(letter)
+            }
             return done
         case "React":
             return withYard({ $0.react(seq: args.number("seq"), emoji: args.text("emoji")) })
