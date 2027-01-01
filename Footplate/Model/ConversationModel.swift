@@ -14,12 +14,14 @@ import Foundation
 // that names it (`ask 3`, `ask 3 on yd-x`), else at the time it was asked in
 // its asker's conversation (`placement`, footplate-ios-317k). Open or
 // decided, its row is made from the queue's row alone (footplate-ios-x2y5):
-// nothing is answered here and no bead is read for it. An ask the yard does
-// not list stays plain words. The composer's microphone writes what the
-// person says into the draft, heard on the phone (footplate-ios-tedd): a
-// recording is the model's, from the tap to its stop, its cross, a send, a
-// call, the app leaving or the screen leaving, and the recognizer and the
-// microphone stand behind `Dictation`.
+// nothing is answered at a row and no bead is read for one. An ask the yard
+// does not list stays plain words. The one exception is the card a member
+// waits for while their answer grows (footplate-ios-81sz): it is answered
+// under the words, and its bead is read for that (`LiveTurn`).
+// The composer's microphone writes what the person says into the draft, heard
+// on the phone (footplate-ios-tedd): a recording is the model's, from the tap
+// to its stop, its cross, a send, a call, the app leaving or the screen
+// leaving, and the recognizer and the microphone stand behind `Dictation`.
 
 /// One letter as the conversation shows it.
 struct Shown: Equatable, Sendable {
@@ -706,6 +708,9 @@ final class ConversationModel {
     /// `thread`, so that a line of the stream draws the live letter and no
     /// other (footplate-ios-fqqy).
     @ObservationIgnored private let writing: WritingFollower
+    /// What the person may do about the turn on show: answer the card it waits
+    /// for, and stop it.
+    @ObservationIgnored private let liveTurn = LiveTurn()
     /// The yards that said no to `SessionAction`, by name.
     private var actRefusals: [String: ActRefusal] = [:]
 
@@ -795,6 +800,7 @@ final class ConversationModel {
         self.quietWait = quietWait
         self.wait = wait
         writing = WritingFollower(wait: wait)
+        writing.askedCardChanged = { [weak self] in self?.readAskedCard() }
         boardsObserver = mailroom.observeBoards { [weak self] in
             self?.boardChanged()
         }
@@ -867,8 +873,8 @@ final class ConversationModel {
         let stateWord = board?.stateOf(with)
         let merged = mergedLetters(board)
         let placed = board.map { placement(merged, board: $0, with: with) } ?? Placement()
-        let put = placed.put.map { PutAsk(ask: askPreview(of: $0.ask, now: now, zone: zone), before: $0.before) }
-        let letters = merged.map { letter in
+        var put = placed.put.map { PutAsk(ask: askPreview(of: $0.ask, now: now, zone: zone), before: $0.before) }
+        var letters = merged.map { letter in
             let images = letter.files.filter(isImage)
             let others = letter.files.filter { !isImage($0) }
             return Shown(
@@ -889,6 +895,14 @@ final class ConversationModel {
                 ownReaction: board.flatMap { board in letter.reactions.first { $0.from == board.me }?.emoji },
                 answered: letter.answered
             )
+        }
+        // A card that is answered under the live letter has no row of its own.
+        // Only here: `readWholeQueueIfNeeded` reads `placement` too, and would
+        // take an ask missing there for a decided one.
+        if let card = question(under: letters)?.card {
+            let id = AskPreview.id(bead: card.bead, ask: card.ask)
+            for at in letters.indices { letters[at].asks.removeAll { $0.id == id } }
+            put.removeAll { $0.ask.id == id }
         }
         return ConversationState(
             title: with,
@@ -960,6 +974,7 @@ final class ConversationModel {
             return
         }
         generation += 1
+        liveTurn.newVisit()
         concludeRecording()
         readTask?.cancel()
         readTask = nil
@@ -1021,6 +1036,7 @@ final class ConversationModel {
     func leave() {
         active = false
         generation += 1
+        liveTurn.newVisit()
         // The microphone is shut with the screen; the words heard stand in
         // the draft the conversation keeps.
         concludeRecording()
@@ -1220,9 +1236,71 @@ final class ConversationModel {
     func growing(under letters: [Shown]) -> Growing {
         guard let written = writing.written, let yard = openedYard, let with = openedWith,
               written.route == ConversationRoute(yard: yard, with: with) else { return Growing() }
-        return Footplate.growing(
-            written, under: letters, board: mailroom.boards[yard], away: mailroom.followed(yard)?.state.status != .up
+        let board = mailroom.boards[yard]
+        var growing = Footplate.growing(
+            written, under: letters, board: board, away: mailroom.followed(yard)?.state.status != .up,
+            decided: written.ask != 0 && liveTurn.knows(yard: yard, ask: written.ask)
         )
+        guard let letter = growing.letter else { return growing }
+        growing.letter?.spell = writing.spell
+        growing.letter?.question = question(under: letters)
+        // Stop is the operator's, and none stands where nothing is said of the
+        // turn, as while the yard is away.
+        if letter.doing != nil, board?.isOperators == true, !liveTurn.noStop.contains(yard) {
+            growing.letter?.stop = liveTurn.stopShown(written.route, spell: writing.spell)
+        }
+        return growing
+    }
+
+    /// The question that stands under the live letter among `letters`: the card
+    /// the member waits for, where the queue has it open from them and its bead
+    /// says that two buttons answer it. It reads no `written`, as `thread`
+    /// takes the card's row out by it.
+    private func question(under letters: [Shown]) -> LiveQuestion? {
+        guard let asked = writing.askedCard, asked.route.yard == openedYard, asked.route.with == openedWith,
+              liveStands(answers: asked.answers, over: false, under: letters),
+              let open = openCard(asked) else { return nil }
+        return liveTurn.question(DecisionRoute(yard: asked.route.yard, bead: open.bead, ask: open.ask), open: open)
+    }
+
+    /// The open card of `asked` in its yard's queue, from that member: the
+    /// stream names a number and no asker.
+    private func openCard(_ asked: AskedCard) -> OpenAsk? {
+        mailroom.boards[asked.route.yard]?.open.first { $0.ask == asked.ask && $0.asker == asked.route.with }
+    }
+
+    /// Reads the bead of the card the member waits for, once the queue has it
+    /// from them: its buttons are drawn from it.
+    private func readAskedCard() {
+        guard active, let asked = writing.askedCard, asked.route.yard == openedYard, asked.route.with == openedWith,
+              let open = openCard(asked), let followed = mailroom.followed(asked.route.yard) else { return }
+        liveTurn.read(DecisionRoute(yard: asked.route.yard, bead: open.bead, ask: open.ask), from: followed)
+    }
+
+    /// The person's tap on an option of the question under the live letter.
+    func answerLive(_ card: DecisionRoute, option: Int64, in route: ConversationRoute) async {
+        guard active, route.yard == card.yard, openedYard == route.yard, openedWith == route.with,
+              let asked = writing.askedCard, asked.route == route, asked.ask == card.ask,
+              let open = openCard(asked), open.bead == card.bead,
+              let question = liveTurn.question(card, open: open), !question.sending,
+              option > 0, option <= Int64(question.options.count),
+              let followed = mailroom.followed(card.yard) else { return }
+        let mailroom = self.mailroom
+        await liveTurn.pick(card, option: option, on: followed) {
+            // Decided, so the whole queue is read now, as after Decide's pick.
+            await mailroom.fetchWhole(card.yard)
+        }
+    }
+
+    /// The person's tap on Stop under the live letter.
+    func stopTurn(in route: ConversationRoute, spell: Int) async {
+        guard active, openedYard == route.yard, openedWith == route.with,
+              writing.written?.route == route, writing.spell == spell,
+              writing.written?.state != .ready,
+              mailroom.boards[route.yard]?.isOperators == true,
+              !liveTurn.noStop.contains(route.yard), let followed = mailroom.followed(route.yard),
+              followed.state.status == .up else { return }
+        await liveTurn.stop(route, spell: spell, on: followed)
     }
 
     /// The words the line of work of `with` in `yard`, counting from `since`,
@@ -1738,6 +1816,7 @@ final class ConversationModel {
         }
         guard let board = mailroom.boards[yard] else { return }
         pageLetters = withEvents(board.lettersWith(with))
+        readAskedCard()
         markSent()
         showVisible()
         fetchShown()

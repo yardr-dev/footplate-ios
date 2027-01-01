@@ -302,7 +302,7 @@ struct ConversationScreen: View {
                         }
                         ConversationTail(
                             letters: state.letters, work: state.work, yard: yard, name: with, model: model,
-                            beads: state.knownBeads, reactable: state.reactable, links: letterLinks,
+                            beads: state.knownBeads, reactable: state.reactable, links: letterLinks, openAsk: openAsk,
                             isVisible: workLineVisible && atFoot && !showGallery && !showCamera && !moving
                         ) {
                             if scroll.tracking.follows(mine: false) { scrollToFoot(proxy, animated: true) }
@@ -763,9 +763,10 @@ private struct GrowFromComposer: ViewModifier {
 }
 
 /// What stands under the last row of a conversation: the answer its member is
-/// writing, where the yard streams it, or else the line that says they are at
-/// work, or nothing. A view of its own, which alone reads what the stream says,
-/// so that a line of it draws this and no letter above.
+/// writing, where the yard streams it, with the card they wait for and the Stop
+/// of their turn, or else the line that says they are at work, or nothing. A
+/// view of its own, which alone reads what the stream says, so that a line of
+/// it draws this and no letter above.
 private struct ConversationTail: View {
     /// The thread's, as they are drawn over this.
     var letters: [Shown]
@@ -776,18 +777,29 @@ private struct ConversationTail: View {
     var beads: Set<String>
     var reactable: Bool
     var links: OpenURLAction
+    /// Opens the card of a question under the live letter, as a card's row does.
+    var openAsk: (String, Int64) -> Void
     /// Whether the line of work is in sight.
     var isVisible: Bool
     /// The line of work came or went.
     var workMoved: () -> Void
 
     var body: some View {
+        let route = ConversationRoute(yard: yard, with: name)
         let growing = model.growing(under: letters)
         let working = growing.letter == nil && !growing.quiet ? work : nil
         VStack(alignment: .leading, spacing: 0) {
             if let letter = growing.letter {
-                LiveLetterView(letter: letter, beads: beads, reactable: reactable, links: links)
-                    .padding(.top, letterRoom)
+                LiveLetterView(
+                    letter: letter, route: route,
+                    member: name, beads: beads, reactable: reactable, links: links,
+                    answer: { card, option in
+                        Task { await model.answerLive(card, option: option, in: route) }
+                    },
+                    openCard: { openAsk($0.bead, $0.ask) },
+                    stop: { route, spell in Task { await model.stopTurn(in: route, spell: spell) } }
+                )
+                .padding(.top, letterRoom)
             } else if let working {
                 CrewWorkLine(work: working, yard: yard, name: name, model: model, isVisible: isVisible)
                     .padding(.top, 12)

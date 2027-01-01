@@ -2,11 +2,13 @@ import XCTest
 
 // Run by hand, outside .yardr/test: `.yardr/ui-test LiveAnswerScreenTests`. In
 // the demo, on an app with no yard paired: its yardmaster answers each letter
-// live, with a tool run in the middle, some fifteen seconds in all. A reader at
-// the foot is at the foot from the first word to the letter, and one who
-// scrolled up stays on the letter they were reading (footplate-ios-fqqy). The
+// live, with a tool run in the middle, some fifteen seconds in all, and in the
+// first of those answers asks for a command. A reader at the foot is at the
+// foot from the first word to the letter, and one who scrolled up stays on the
+// letter they were reading (footplate-ios-fqqy). The question stands under the
+// words with its two buttons, and Stop ends the turn (footplate-ios-81sz). The
 // hosted test of the same (CrewScreenshotTests) writes the scroll view's offset
-// itself; here the scrolling is a finger's.
+// itself; here the scrolling and the taps are a finger's.
 final class LiveAnswerScreenTests: XCTestCase {
     /// The answer's last words: in the tree once the letter has come, since a
     /// screen reader is told nothing of the words before.
@@ -22,16 +24,23 @@ final class LiveAnswerScreenTests: XCTestCase {
         var seen: Set<String> = []
         var lowest: CGFloat = 0, highest = CGFloat.greatestFiniteMagnitude
         let letter = app.staticTexts.matching(NSPredicate(format: "label CONTAINS %@", last)).firstMatch
+        var allowed = false
         while !letter.exists {
             // One reading of both: the state may go between two.
             guard let now = try? state.snapshot() else { continue }
             XCTAssertTrue(letter.exists || now.frame.maxY < composer.frame.minY, "what is said stands over the composer")
             seen.insert(now.label)
             // From the first words on: the letter just sent has risen by then.
-            if seen.contains("Writing") { (lowest, highest) = (max(lowest, now.frame.minY), min(highest, now.frame.minY)) }
+            // By its middle: the line is taller with the dots that move than with
+            // the still one of a wait, about the same words.
+            if seen.contains("Writing") { (lowest, highest) = (max(lowest, now.frame.midY), min(highest, now.frame.midY)) }
             if seen.count == 2, shots.insert(now.label).inserted { shoot(app, "live-\(now.label)") }
+            if now.label == "Waiting on you", !allowed {
+                allowed = true
+                allow(in: app)
+            }
         }
-        XCTAssertEqual(seen.subtracting([""]), ["Writing", "Working"])
+        XCTAssertEqual(seen.subtracting([""]), ["Writing", "Working", "Waiting on you"])
         XCTAssertEqual(lowest, highest, accuracy: 2, "what is said stays where it is as the words grow over it")
         XCTAssertTrue(letter.isHittable)
         XCTAssertLessThan(letter.frame.maxY, composer.frame.minY, "the letter's foot is over the composer")
@@ -42,6 +51,7 @@ final class LiveAnswerScreenTests: XCTestCase {
     func testAReaderWhoScrolledUpStaysWhereTheyAre() {
         let app = enterTheDemo()
         send("How is the yard?", in: app)
+        allow(in: app)
         let letter = app.staticTexts.matching(NSPredicate(format: "label CONTAINS %@", last))
         XCTAssertTrue(letter.firstMatch.waitForExistence(timeout: 40), "the first answer")
         send("And the lamps?", in: app)
@@ -66,7 +76,47 @@ final class LiveAnswerScreenTests: XCTestCase {
         shoot(app, "live-scrolled-up-letter")
     }
 
+    @MainActor
+    func testTheQuestionOpensTheCardAndStopEndsTheTurn() {
+        let app = enterTheDemo()
+        send("How is the yard?", in: app)
+        let allow = app.buttons["live-answer-1"]
+        XCTAssertTrue(allow.waitForExistence(timeout: 20), "the question")
+        XCTAssertEqual(allow.label, "Answer yardmaster: Allow once")
+        XCTAssertEqual(app.buttons["live-answer-2"].label, "Answer yardmaster: No")
+        let stop = app.buttons["live-stop"]
+        XCTAssertEqual(stop.label, "Stop yardmaster")
+        shoot(app, "live-question")
+        // A tap beside the buttons opens the card in Decide.
+        app.descendants(matching: .any)["live-question"].tap()
+        XCTAssertTrue(app.navigationBars["Decision"].waitForExistence(timeout: 10))
+        // The card's screen has no tabs: back, and over to Chat.
+        app.navigationBars.buttons.element(boundBy: 0).tap()
+        app.tabBars.buttons["Chat"].tap()
+        XCTAssertTrue(allow.waitForExistence(timeout: 10), "still asked")
+        stop.tap()
+        let stopped = app.staticTexts.matching(
+            NSPredicate(format: "label CONTAINS %@", "This turn was stopped before it ended.")
+        ).firstMatch
+        XCTAssertTrue(stopped.waitForExistence(timeout: 10), "what was written is posted, saying so")
+        XCTAssertFalse(allow.exists)
+        XCTAssertFalse(stop.exists)
+        shoot(app, "live-stopped")
+    }
+
     private var shots: Set<String> = []
+
+    /// Picks `Allow once` on the question under the live letter, once it has
+    /// stood still long enough to take a tap.
+    @MainActor
+    private func allow(in app: XCUIApplication) {
+        let button = app.buttons["live-answer-1"]
+        XCTAssertTrue(button.waitForExistence(timeout: 20), "the question")
+        Thread.sleep(forTimeInterval: 1)
+        shoot(app, "live-question")
+        button.tap()
+        XCTAssertTrue(app.eventually { !button.exists }, "the question goes once it is answered")
+    }
 
     @MainActor
     private func enterTheDemo() -> XCUIApplication {

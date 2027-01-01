@@ -89,6 +89,24 @@ struct LiveLetter: Equatable, Sendable {
     /// Nil where there is nothing to say: it is written and its letter on the
     /// way, or the yard is away.
     var doing: Doing?
+    /// The question of the card it waits for, where two buttons answer it.
+    var question: LiveQuestion? = nil
+    /// Nil where no Stop stands: on a phone that is not the operator's, at a
+    /// yard from before the call, and where nothing is said.
+    var stop: LiveStop? = nil
+    /// The state spell this view belongs to, so a late Stop tap cannot stop the
+    /// next one.
+    var spell: Int = 0
+}
+
+/// The card a member waits for, by what of a line of the stream rarely
+/// changes: the thread reads this and never `written`, whose words come line by
+/// line.
+struct AskedCard: Equatable, Sendable {
+    var route: ConversationRoute
+    /// The seq of the person's letter that the words answer.
+    var answers: Int64
+    var ask: Int64
 }
 
 extension LiveLetter: CustomStringConvertible, CustomDebugStringConvertible, CustomReflectable {
@@ -109,20 +127,41 @@ struct Growing: Equatable, Sendable {
     var quiet = false
 }
 
+/// Whether the person's letter `answers` is among `letters`, and whether an
+/// answer to it has come.
+private func answering(_ answers: Int64, among letters: [Shown]) -> (asked: Bool, come: Bool) {
+    let asked = answers != 0 && letters.contains { $0.mine && $0.seq == answers }
+    return (asked, asked && letters.contains { !$0.mine && $0.answered == answers })
+}
+
+/// Whether a live letter for `answers` stands among `letters`: it answers a
+/// letter of the person's there, no answer to that has come, and the words are
+/// not `over`. The card its member asks stands only where this does, so that an
+/// ask never has neither row nor question.
+func liveStands(answers: Int64, over: Bool, under letters: [Shown]) -> Bool {
+    let (asked, come) = answering(answers, among: letters)
+    return asked && !come && !over
+}
+
 /// What of `written` stands under `letters`, the thread's, oldest first. Only an
 /// answer to a letter of the person's among them does: the stream is the
 /// member's and not the conversation's, and what they write to someone else, or
 /// to nobody, would grow here and never become a letter here. Once a letter of
 /// the member's answers the same one, the answer is that letter. While the yard
-/// is `away` the words stand, and nothing is said of who is at them.
-func growing(_ written: Written?, under letters: [Shown], board: Board?, away: Bool) -> Growing {
+/// is `away` the words stand, and nothing is said of who is at them. `decided`
+/// says that the card the stream names was on show here or answered here, so
+/// that one no longer open is done with.
+func growing(_ written: Written?, under letters: [Shown], board: Board?, away: Bool, decided: Bool = false) -> Growing {
     guard let written else { return Growing() }
-    let asked = written.answers != 0 && letters.contains { $0.mine && $0.seq == written.answers }
-    let come = asked && letters.contains { !$0.mine && $0.answered == written.answers }
+    let come = answering(written.answers, among: letters).come
     let ready = written.state == .ready
     var letter: LiveLetter? = nil
-    if asked, !come, !written.over, !(ready && written.text.allSatisfy(\.isWhitespace)) {
-        letter = LiveLetter(answers: written.answers, text: written.text, doing: away ? nil : doing(written, board: board))
+    if liveStands(answers: written.answers, over: written.over, under: letters),
+       !(ready && written.text.allSatisfy(\.isWhitespace)) {
+        letter = LiveLetter(
+            answers: written.answers, text: written.text,
+            doing: away ? nil : doing(written, board: board, decided: decided)
+        )
     }
     // The letter can come a moment before the stream says that it is written.
     return Growing(letter: letter, quiet: letter != nil || ready || (come && written.state == .writing))
@@ -130,15 +169,21 @@ func growing(_ written: Written?, under letters: [Shown], board: Board?, away: B
 
 /// What the member of `written` is doing, in words. The card is the program's
 /// word, so the person is called only where the yard's own queue has it, from
-/// this member and waiting on them.
-private func doing(_ written: Written, board: Board?) -> Doing? {
+/// this member and waiting on them. A card decided is waited for no longer,
+/// whatever the stream still says: its member asks at no chat of their own.
+private func doing(_ written: Written, board: Board?, decided: Bool) -> Doing? {
     switch written.state {
     case .writing: return .writing
     case .working: return .working
     case .ready: return nil
     case .asking:
         guard written.ask != 0, let board else { return .asksAtItsChat }
-        if board.waitingAsks.contains(where: { $0.ask == written.ask && $0.asker == written.route.with }) { return .waitingOnYou }
+        func named(_ ask: Int64, _ asker: String) -> Bool { ask == written.ask && asker == written.route.with }
+        if board.waitingAsks.contains(where: { named($0.ask, $0.asker) }) { return .waitingOnYou }
+        if !board.open.contains(where: { named($0.ask, $0.asker) }),
+           decided || board.decided.contains(where: { named($0.ask, $0.asker) }) {
+            return .working
+        }
         return board.isOperators ? .asksAtItsChat : .waitsForOperator
     }
 }
@@ -148,8 +193,26 @@ private func doing(_ written: Written, board: Board?) -> Doing? {
 @Observable
 final class WritingFollower {
     private(set) var written: Written? = nil {
-        didSet { awaitLetter() }
+        didSet {
+            awaitLetter()
+            if written?.state != oldValue?.state { spell += 1 }
+            let asked = written.flatMap { written in
+                written.state == .asking && written.ask != 0 && !written.over
+                    ? AskedCard(route: written.route, answers: written.answers, ask: written.ask) : nil
+            }
+            if asked != askedCard {
+                askedCard = asked
+                askedCardChanged?()
+            }
+        }
     }
+    /// The card the member waits for, set only where it changes.
+    private(set) var askedCard: AskedCard? = nil
+    /// Counts the states the stream has stood in: a Stop tapped in one stays
+    /// off until the next.
+    @ObservationIgnored private(set) var spell = 0
+    /// Told as `askedCard` changes.
+    @ObservationIgnored var askedCardChanged: (() -> Void)? = nil
 
     /// Each follow's own number: one that another took over from writes nothing.
     @ObservationIgnored private var turn = 0

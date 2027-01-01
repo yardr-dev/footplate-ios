@@ -625,6 +625,13 @@ final class YardClient: Sendable {
         try await answer(method: "SessionAction", args: ["session": session], as: SessionAction.self)
     }
 
+    /// Cancels the turn a running agent is in (`InterruptSession`), the
+    /// operator's to call: the yard says the interrupt was sent, not that the
+    /// turn has ended. A yard from before it has no such method.
+    func interrupt(session: String) async throws {
+        _ = try await call(method: "InterruptSession", args: ["session": session])
+    }
+
     /// Opens the stream of lines at `path`, plain or sealed as this yard
     /// stands, once it is answered 200. A refusal is thrown.
     private func openLines(path: String, query: URLQueryItem) async throws -> LineReader {

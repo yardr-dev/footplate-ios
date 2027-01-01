@@ -1321,6 +1321,101 @@ final class CrewScreenshotTests: XCTestCase {
     /// size (footplate-ios-fqqy). A reader at the foot is at the foot in every
     /// frame, one up the thread stays where they are, and a hundred lines of the
     /// stream read the thread no more often than none.
+    /// The question of the card a live answer waits for, with Stop at the end
+    /// of the words' line, and a card with a file, which two buttons cannot
+    /// answer, as its row: light and dark, at the default and the largest text
+    /// size (footplate-ios-81sz). The question of a one-line command is drawn
+    /// no taller than about six lines of text at the default size.
+    func testAQuestionAndStopUnderALiveAnswer() async throws {
+        let scene = try XCTUnwrap(
+            UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }.first,
+            "no window scene to render in"
+        )
+        let letters = (0..<6).map { number -> Letter in
+            let mine = number % 3 == 2
+            return Letter(
+                seq: 13 + Int64(number), at: "2026-10-08T09:30:00Z",
+                from: mine ? "jo" : "yardmaster", to: mine ? "yardmaster" : "jo",
+                text: mine ? "Run the tests before you land it." : "The shed is painted and the run is green."
+            )
+        }
+        let dir = try shotsDirectory()
+        let file = BlobRef(hash: String(repeating: "ab", count: 32), kind: "text/plain", bytes: 1204, name: "permission.txt")
+        for (size, word) in [(DynamicTypeSize.large, "default"), (.accessibility5, "largest")] {
+            for (name, files) in [("question", [BlobRef]()), ("file-card", [file])] {
+                let card = OpenAsk(
+                    bead: "yardmaster-journal", beadTitle: "Journal of yardmaster", ask: 41,
+                    question: "yardmaster wants to use Bash, which needs a permission: may it?", asker: "yardmaster",
+                    since: "2026-10-08T11:20:00Z", files: files
+                )
+                let bead = Bead(id: card.bead, title: card.beadTitle, asks: [BeadAsk(
+                    ask: card.ask, to: "jo", asker: card.asker, since: card.since, question: card.question,
+                    context: ["It is to run: `go test ./...`", "\"You decide\" counts as No."],
+                    options: [AskOption(label: "Allow once"), AskOption(label: "No"), AskOption(label: youDecide)],
+                    state: "open", files: files
+                )])
+                let (lines, stream) = AsyncThrowingStream<WritingLine, Error>.makeStream()
+                var home: FakeFollowed?
+                let (conversation, line) = try await openConversation(
+                    letters, boardAsks: false,
+                    prepare: { fake in
+                        home = fake
+                        fake.writingAnswers = [.success(lines)]
+                        fake.beadRefuse = nil
+                        fake.beads[card.bead] = bead
+                        // Stop is the operator's.
+                        if var read = fake.state.loaded {
+                            read.settings.operator = "jo"
+                            fake.up(read)
+                        }
+                    }
+                )
+                let followed = try XCTUnwrap(home)
+                conversation.leave()
+                let window = try await renderWindow(
+                    VStack(spacing: 0) {
+                        Text("yardmaster").frame(maxWidth: .infinity, minHeight: 48)
+                        ConversationScreen(model: conversation, line: line, yard: "", with: "yardmaster")
+                    }
+                    .environment(\.dynamicTypeSize, size).environment(\.scenePhase, .active),
+                    scene: scene, to: dir.appendingPathComponent("\(name)-before-\(word).png")
+                )
+                defer {
+                    window.isHidden = true
+                    conversation.leave()
+                }
+                let scroll = try XCTUnwrap(verticalScroll(in: window), "the conversation's scroll view")
+                func live() -> LiveLetter? { conversation.growing(under: conversation.thread.letters).letter }
+                stream.yield(WritingLine(state: "writing", answers: 18, text: "I will run them now."))
+                try await waitFor("the words") { live()?.stop != nil }
+                try await Task.sleep(for: .milliseconds(600))
+                let before = scroll.contentSize.height
+                if files.isEmpty { try await shootAppearances(of: window, named: "stop-\(word)", in: dir) }
+                // The card is filed, as the yard tells it, and they wait for it.
+                followed.openAsksAgain = OpenQueue(open: [card])
+                followed.event(Event(
+                    seq: 152, kind: "noted", actor: "yardmaster", at: card.since, bead: card.bead, data: ["ask": .int(41)]
+                ))
+                stream.yield(WritingLine(state: "asking", ask: 41))
+                try await waitFor("the wait") {
+                    live()?.doing == .waitingOnYou && (live()?.question != nil) == files.isEmpty
+                }
+                try await Task.sleep(for: .milliseconds(600))
+                if files.isEmpty, word == "default" {
+                    // The box, without the 8 points over it: the card has no
+                    // row meanwhile.
+                    let box = scroll.contentSize.height - before - 8
+                    XCTAssertLessThanOrEqual(box, 6 * 24, "no taller than six lines of text")
+                }
+                XCTAssertLessThanOrEqual(
+                    scroll.contentSize.height - scroll.bounds.height + scroll.adjustedContentInset.bottom - scroll.contentOffset.y, 17,
+                    "\(word): the reader stays at the foot"
+                )
+                try await shootAppearances(of: window, named: "\(name)-\(word)", in: dir)
+            }
+        }
+    }
+
     func testALiveAnswerGrowsAtTheFootAndBecomesItsLetterInPlace() async throws {
         let scene = try XCTUnwrap(
             UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }.first,
@@ -1342,6 +1437,11 @@ final class CrewScreenshotTests: XCTestCase {
             let (conversation, line) = try await openConversation(letters, boardAsks: false, prepare: { fake in
                 home = fake
                 fake.writingAnswers = [.success(lines)]
+                // The operator's phone, where Stop ends the state's line.
+                if var read = fake.state.loaded {
+                    read.settings.operator = "jo"
+                    fake.up(read)
+                }
             }, threadRead: { reads.update { $0 += 1 } })
             let followed = try XCTUnwrap(home)
             conversation.leave()
@@ -1417,7 +1517,11 @@ final class CrewScreenshotTests: XCTestCase {
             try await shootAppearances(of: window, named: "live-working-\(word)", in: dir)
             try await says(WritingLine(state: "asking"), .asksAtItsChat)
             try await shootAppearances(of: window, named: "live-asking-\(word)", in: dir)
+            // The longest words a Stop stands beside.
+            XCTAssertNotNil(live()?.stop)
+            let stopping = scroll.contentSize.height
             try await says(WritingLine(state: "ready"), nil)
+            XCTAssertEqual(scroll.contentSize.height, stopping, accuracy: 1, "\(word): the words and Stop take no room of their own")
 
             // The letter takes its place: nothing is taller, and nothing moves.
             let text = try XCTUnwrap(live()?.text)

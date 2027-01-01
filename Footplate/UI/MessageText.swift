@@ -29,12 +29,15 @@ private let itemGap: CGFloat = 4
 struct MessageText: View, Equatable {
     let text: String
     var beads: Set<String> = []
+    /// The role of the plain words, where they are not a letter's: a question
+    /// under a live letter sets its lines in `meta`.
+    var prose: ThemeType = .body
 
     var body: some View {
         let blocks = messageBlocks(text)
         VStack(alignment: .leading, spacing: 0) {
             ForEach(Array(blocks.enumerated()), id: \.offset) { at, block in
-                BlockView(block: block, beads: beads)
+                BlockView(block: block, beads: beads, prose: prose)
                     .padding(.top, at == 0 ? 0 : MessageText.room(above: block, under: blocks[at - 1]))
             }
         }
@@ -77,10 +80,10 @@ private struct BlockView: View {
     @ScaledMetric(relativeTo: .body) private var markerWidth: CGFloat = 18
     @ScaledMetric(relativeTo: .body) private var markerGap: CGFloat = 6
 
-    init(block: MessageBlock, beads: Set<String>) {
+    init(block: MessageBlock, beads: Set<String>, prose: ThemeType) {
         self.block = block
         self.beads = beads
-        let role = block.kind.role
+        let role = block.kind.role == .body ? prose : block.kind.role
         self.role = role
         _size = ScaledMetric(wrappedValue: role.size, relativeTo: role.textStyle)
         _halfLeading = ScaledMetric(wrappedValue: role.extraLeading / 2, relativeTo: role.textStyle)
@@ -96,7 +99,7 @@ private struct BlockView: View {
         case .item(let marker, let depth):
             HStack(alignment: .firstTextBaseline, spacing: markerGap) {
                 Text(marker)
-                    .themeType(.body)
+                    .themeType(role)
                     .foregroundStyle(ThemeColor.textSecondary.color)
                     .fixedSize()
                     .frame(width: markerWidth, alignment: .trailing)

@@ -307,6 +307,16 @@ final class DemoScreenTests: XCTestCase {
         XCTAssertTrue(openAsk.waitForExistence(timeout: 10), "Lines kept the bead card on its stack")
         app.navigationBars.buttons.element(boundBy: 0).tap()
 
+        // Their answer to the first letter stopped to ask for a command, which
+        // is answered under the words it was writing.
+        app.tabBars.buttons["Chat"].tap()
+        let allow = app.buttons["live-answer-1"]
+        XCTAssertTrue(allow.waitForExistence(timeout: 10))
+        Thread.sleep(forTimeInterval: 1)
+        attach(app, "Demo question under the live answer")
+        allow.tap()
+        XCTAssertTrue(waitFor { !allow.exists })
+
         // The one question: opened, a pick made, answered and gone from
         // the waiting, kept in sight under the folded Decided row, which
         // opens to the one decided before it. Each of those lines opens its

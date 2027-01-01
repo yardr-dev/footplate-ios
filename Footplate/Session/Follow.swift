@@ -670,6 +670,10 @@ extension Follower: Followed {
         try await client.sessionAction(session: session)
     }
 
+    func interrupt(session: String) async throws {
+        try await client.interrupt(session: session)
+    }
+
     func answer(bead: String, ask: Int64, option: Int64, words: String, weighed: Bool, shown: Int, picks: [Int64]) async throws {
         try await client.answerAsk(bead: bead, ask: ask, option: option, words: words, actor: me(), weighed: weighed, shown: shown, picks: picks)
     }

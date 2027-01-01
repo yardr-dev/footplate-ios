@@ -8,7 +8,8 @@ import Foundation
 // holds no `URLSession`, so no request leaves the phone. A write changes
 // the yard and leaves its event on every open stream, as a real yard's
 // stream tells every device of it. The yardmaster answers each letter, live
-// (`DemoWriter`).
+// (`DemoWriter`), asks for a command's permission in the first of those
+// answers, and can be stopped.
 
 final class DemoTransport: HTTPTransport, @unchecked Sendable {
     /// The origin the demo's edge is made with. `.invalid` is reserved to
@@ -29,6 +30,8 @@ final class DemoTransport: HTTPTransport, @unchecked Sendable {
     /// What the yardmaster's live text holds, whole: none before the first
     /// letter to them.
     private var written: WritingLine?
+    /// The letters whose answers were stopped, of which nothing more is told.
+    private var stopped: Set<Int64> = []
     /// Who follows it, and since when.
     private var readers: [UUID: (told: AsyncThrowingStream<UInt8, Error>.Continuation, since: ContinuousClock.Instant)] = [:]
     private var writer: DemoWriter!
@@ -44,8 +47,9 @@ final class DemoTransport: HTTPTransport, @unchecked Sendable {
         yard = demoAsks.map { DemoYard(now: now, demoAsks: $0) } ?? DemoYard(now: now)
         writer = DemoWriter(
             wait: wait,
-            say: { [weak self] in self?.say($0) },
-            post: { [weak self] letter, text in self?.withYard { $0.answer(letter: letter, text: text) } }
+            say: { [weak self] letter, line in self?.say(line, of: letter) },
+            ask: { [weak self] letter in self?.askPermission(for: letter) },
+            post: { [weak self] letter, text in self?.post(text, to: letter) }
         )
     }
 
@@ -171,16 +175,56 @@ final class DemoTransport: HTTPTransport, @unchecked Sendable {
         return (stream, HTTPHead(status: 200, headers: ["Content-Type": "application/x-ndjson"]))
     }
 
-    /// The yardmaster wrote on: told to who follows, and kept whole for who
-    /// comes.
-    private func say(_ line: WritingLine) {
+    // What is stopped says no more: the check and the telling are one hold of
+    // the lock, as the stop is.
+
+    private func say(_ line: WritingLine, of letter: Int64) {
         lock.withLock {
-            var whole = written ?? WritingLine()
-            if !line.state.isEmpty { (whole.state, whole.tool) = (line.state, line.tool) }
-            if let text = line.text { (whole.text, whole.answers) = (text, line.answers) }
-            whole.text = (whole.text ?? "") + line.more
-            written = whole
-            for id in readers.keys { tell(line, to: id) }
+            if !stopped.contains(letter) { said(line) }
+        }
+    }
+
+    private func post(_ text: String, to letter: Int64) {
+        lock.withLock {
+            if !stopped.contains(letter) { changed { $0.answer(letter: letter, text: text) } }
+        }
+    }
+
+    private func askPermission(for letter: Int64) -> Int64? {
+        lock.withLock {
+            stopped.contains(letter) ? nil : changed { $0.askPermission() }
+        }
+    }
+
+    /// The yardmaster wrote on: told to who follows, and kept whole for who
+    /// comes. Called with the lock held.
+    private func said(_ line: WritingLine) {
+        var whole = written ?? WritingLine()
+        if !line.state.isEmpty { (whole.state, whole.tool, whole.ask) = (line.state, line.tool, line.ask) }
+        if let text = line.text { (whole.text, whole.answers) = (text, line.answers) }
+        whole.text = (whole.text ?? "") + line.more
+        written = whole
+        for id in readers.keys { tell(line, to: id) }
+    }
+
+    /// What the yard says of a turn that was stopped.
+    static let stoppedWords = "(This turn was stopped before it ended.)"
+
+    /// Stops the answer `member` is writing, as the yard stops a turn: its card
+    /// is taken back, and what there is of it comes as the letter that says it
+    /// was stopped. False where they write none.
+    private func stopTurn(of member: String) -> Bool {
+        lock.withLock {
+            guard member == DemoYard.coordinator, let stands = written, stands.state != "ready",
+                  let letter = writer.stop()
+            else { return false }
+            stopped.insert(letter)
+            changed { $0.takeBackPermission() }
+            let begun = stands.answers == letter ? (stands.text ?? "").trimmingCharacters(in: .whitespacesAndNewlines) : ""
+            let text = [begun, Self.stoppedWords].filter { !$0.isEmpty }.joined(separator: "\n\n")
+            said(WritingLine(state: "ready", answers: letter, text: text))
+            changed { $0.answer(letter: letter, text: text) }
+            return true
         }
     }
 
@@ -345,8 +389,7 @@ final class DemoTransport: HTTPTransport, @unchecked Sendable {
             if let asked = withYard({ $0.openAsk(bead: bead, ask: ask) }), !asked.weight.isEmpty, args["weighed"] as? Bool != true {
                 return refused("weighty", "ask \(ask) is weighty: it takes weighed")
             }
-            return withYard({ $0.answer(bead: bead, ask: ask, option: option, picks: picks, words: args.text("words")) })
-                ? done : notOpen
+            return decided(ask, withYard({ $0.answer(bead: bead, ask: ask, option: option, picks: picks, words: args.text("words")) }))
         case "ApproveAsk":
             // The demo's own card is no command; the ones that are come with
             // `DEMO_ASKS`. Held as the yard holds them: `weighed`, and every
@@ -360,10 +403,17 @@ final class DemoTransport: HTTPTransport, @unchecked Sendable {
             }
             return withYard({ $0.answer(bead: bead, ask: ask, option: 0, words: "") }) ? done : notOpen
         case "DeferAsk":
-            return withYard({ $0.putAside(bead: args.text("bead"), ask: args.number("ask")) }) ? done : notOpen
+            return decided(args.number("ask"), withYard({ $0.putAside(bead: args.text("bead"), ask: args.number("ask")) }))
         case "DeclineAsk":
-            return withYard({ $0.decline(bead: args.text("bead"), ask: args.number("ask"), words: args.text("words")) })
-                ? done : notOpen
+            return decided(
+                args.number("ask"),
+                withYard({ $0.decline(bead: args.text("bead"), ask: args.number("ask"), words: args.text("words")) })
+            )
+        case "InterruptSession":
+            let session = args.text("session")
+            return stopTurn(of: session)
+                ? result(["sent": true])
+                : refused("error", "\(session) was sent no interrupt: its agent is not working.")
         case "PutBlob":
             guard let bytes = Data(base64Encoded: args.text("data")) else {
                 return refused("no_data", "That file could not be read.")
@@ -402,6 +452,14 @@ final class DemoTransport: HTTPTransport, @unchecked Sendable {
 
     private var notOpen: Reply {
         refused("not_open", "That question is not open any more.")
+    }
+
+    /// The answer to a call that decides the card `ask`, which `took` says was
+    /// open: what waits for it goes on.
+    private func decided(_ ask: Int64, _ took: Bool) -> Reply {
+        guard took else { return notOpen }
+        writer.decided(ask)
+        return done
     }
 
     /// The yard's refusal, `{"error": {"code", "message"}}`, which the
@@ -446,16 +504,20 @@ final class DemoTransport: HTTPTransport, @unchecked Sendable {
     /// left, whole and in order, before another call can touch the yard.
     @discardableResult
     private func withYard<T>(_ body: (inout DemoYard) -> T) -> T {
-        lock.withLock {
-            let before = yard.events.count
-            let result = body(&yard)
-            for event in yard.events[before...] {
-                for continuation in listeners.values {
-                    tell(event, to: continuation)
-                }
+        lock.withLock { changed(body) }
+    }
+
+    /// `withYard` with the lock held already.
+    @discardableResult
+    private func changed<T>(_ body: (inout DemoYard) -> T) -> T {
+        let before = yard.events.count
+        let result = body(&yard)
+        for event in yard.events[before...] {
+            for continuation in listeners.values {
+                tell(event, to: continuation)
             }
-            return result
         }
+        return result
     }
 
     /// One event as a line. Called with the lock held.

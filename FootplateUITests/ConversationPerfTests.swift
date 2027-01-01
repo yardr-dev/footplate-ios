@@ -153,10 +153,23 @@ final class ConversationPerfTests: XCTestCase {
         continueAfterFailure = false
         let app = openDemo(app: XCUIApplication())
         openConversation(app)
-        for _ in 0..<5 { dragToOlder(app) }
-        XCTAssertTrue(waitFor { !self.footShown(app) }, "the reader is away from the foot")
         let field = app.descendants(matching: .any)["conversation-field"].firstMatch
         XCTAssertTrue(field.waitForExistence(timeout: 20))
+        // The demo's yardmaster asks for a command in the first answer of a
+        // run, and the card stands under every letter sent until it is
+        // answered. So it is answered first, and the letters timed below
+        // arrive as in any conversation.
+        field.tap()
+        field.typeText("Before the probes")
+        app.buttons["Send"].tap()
+        let allow = app.buttons["live-answer-1"]
+        XCTAssertTrue(allow.waitForExistence(timeout: 20))
+        // A button takes a tap once it has stood still for half a second.
+        Thread.sleep(forTimeInterval: 1)
+        allow.tap()
+        XCTAssertTrue(allow.waitForNonExistence(timeout: 10))
+        for _ in 0..<5 { dragToOlder(app) }
+        XCTAssertTrue(waitFor { !self.footShown(app) }, "the reader is away from the foot")
         // Timed by hand, three times: the send's own typing is not the
         // arrival, so the clock starts at Send and stops when the letter
         // stands at the foot. The times print in the test log.

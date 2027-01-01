@@ -49,6 +49,11 @@ struct DemoYard: Sendable {
     /// switches are the rows' to turn.
     private var switchesOn: Set<SettingSwitch> = [.generalCards]
     private var providerSteps: [String: ProviderStepResult] = [:]
+    /// The card the yardmaster asked for a command's permission on: they ask
+    /// once.
+    private var permission: Int64?
+    /// Where that card is filed, as the yard files a permission.
+    private static let journal = "\(coordinator)-journal"
 
     /// The yard as it stands when the person opens it: the times of its
     /// mail, notices and cards run back from `now`. `demoAsks` is the extra
@@ -1067,6 +1072,47 @@ struct DemoYard: Sendable {
         let event = Event(seq: head, kind: kind, actor: actor, at: stamped(clock()), bead: bead, data: data)
         events.append(event)
         return event
+    }
+
+    /// Files the card the yardmaster waits for in the middle of an answer, as
+    /// the yard files a permission, on their journal; nil once it was filed.
+    mutating func askPermission() -> Int64? {
+        guard permission == nil else { return nil }
+        let ask = (open.map(\.ask).max() ?? 3) + 1
+        permission = ask
+        let question = "\(Self.coordinator) wants to use Bash, which needs a permission: may it?"
+        let options = [
+            AskOption(label: "Allow once", consequence: "runs it now, this one time"),
+            AskOption(label: "No", consequence: "the agent is told no and goes on"),
+            AskOption(label: youDecide, consequence: "leave it to \(Self.coordinator)"),
+        ]
+        let at = stamped(clock())
+        let title = "Journal of \(Self.coordinator)"
+        open.append(OpenAsk(
+            bead: Self.journal, beadTitle: title, ask: ask, question: question, asker: Self.coordinator,
+            since: at, options: options
+        ))
+        beads[Self.journal] = Bead(
+            id: Self.journal, title: title, stage: "journal",
+            asks: [BeadAsk(
+                ask: ask, to: Self.user, asker: Self.coordinator, since: at, question: question,
+                context: [
+                    "It is to run: `git push origin login-fix`",
+                    "The agent's own words for it: Push the login fix for review.",
+                    "\"\(youDecide)\" counts as No.",
+                ],
+                options: options, state: "open"
+            )]
+        )
+        emit(kind: "noted", by: Self.coordinator, bead: Self.journal, data: ["ask": .int(ask)])
+        return ask
+    }
+
+    /// Takes back the card of a turn that was stopped, where it still waits.
+    mutating func takeBackPermission() {
+        if let permission {
+            _ = decide(bead: Self.journal, ask: permission, state: "taken back")
+        }
     }
 
     /// Moves an open ask to the decided, as the yard lists it, on the

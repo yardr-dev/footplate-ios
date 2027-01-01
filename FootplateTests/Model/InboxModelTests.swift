@@ -2838,6 +2838,27 @@ final class FakeFollowed: Followed {
         pendingReact = nil
     }
 
+    /// The members a Stop was asked for, and what the yard refuses it with.
+    var interrupted: [String] = []
+    var interruptRefuse: ApiError? = nil
+    /// Holds the next interrupt until `releaseInterrupt`, which answers it.
+    var holdNextInterrupt = false
+    private var pendingInterrupt: CheckedContinuation<Void, Never>?
+
+    func interrupt(session: String) async throws {
+        interrupted.append(session)
+        if holdNextInterrupt {
+            holdNextInterrupt = false
+            await withCheckedContinuation { pendingInterrupt = $0 }
+        }
+        if let interruptRefuse { throw interruptRefuse }
+    }
+
+    func releaseInterrupt() {
+        pendingInterrupt?.resume()
+        pendingInterrupt = nil
+    }
+
     func putBlob(_ bytes: Data) async throws -> BlobRef {
         if let refuse { throw refuse }
         put.append(bytes)
@@ -3165,7 +3186,23 @@ final class FakeFollowed: Followed {
         pendingFlowRead = nil
     }
 
+    /// The picks asked for, answered or not.
+    var answerCalls = 0
+    /// Holds the next answer until `releaseAnswer`.
+    var holdNextAnswer = false
+    private var pendingAnswer: CheckedContinuation<Void, Never>?
+
+    func releaseAnswer() {
+        pendingAnswer?.resume()
+        pendingAnswer = nil
+    }
+
     func answer(bead: String, ask: Int64, option: Int64, words: String, weighed: Bool, shown: Int, picks: [Int64]) async throws {
+        answerCalls += 1
+        if holdNextAnswer {
+            holdNextAnswer = false
+            await withCheckedContinuation { pendingAnswer = $0 }
+        }
         if let answerRefuse { throw answerRefuse }
         answers.append((bead, ask, option, words, weighed))
         answersShown.append(shown)

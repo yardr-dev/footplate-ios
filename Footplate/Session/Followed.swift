@@ -120,6 +120,10 @@ protocol Followed: AnyObject {
     /// operator's to read.
     func sessionAction(session: String) async throws -> SessionAction
 
+    /// Cancels the turn a running agent is in, the operator's to call. An
+    /// answer says that the interrupt was sent, not that the turn has ended.
+    func interrupt(session: String) async throws
+
     /// Picks `option`, or every option in `picks` on an ask that takes several
     /// (`picks` sent only when two or more are picked, and `option` alone for
     /// one), with `words` beside it; `weighed` only after a passed gate on a

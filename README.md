@@ -180,7 +180,8 @@ A phone with no yard to pair can look around in a made-up one: the Pair
 screen's Try a demo opens a demo yard with some crew, mail, a few beads, a
 recorded Screen for each session that runs and one question to answer, under a banner that says it is made up and has Pair
 a real yard to leave by. Its yardmaster answers each letter as it is written,
-with the same words each time. The demo lives in the app: no request leaves the
+with the same words each time; in the middle of the first one it asks for a
+command, and goes on after either pick. The demo lives in the app: no request leaves the
 phone in it, what is sent or answered in it stays in memory, and leaving it
 leaves nothing behind (no token in the Keychain, no yard in the saved list,
 no push registration).
@@ -414,6 +415,18 @@ seconds after it was finished. At the foot of the thread you stay at the foot as
 it grows; scrolled up, you stay where you are. VoiceOver reads the words once,
 in the letter. A yard that does not send the text as it is written shows the
 conversation as before.
+
+Where the card they wait for asks for nothing but one of two things, such as a
+permission (`Allow once` or `No`), it stands under the words: the question, the
+card's lines and the two options as buttons. A button takes a tap once it has
+stood still for half a second, so that a tap meant for something else allows
+nothing, and one tap answers, as a pick in Decide does. A tap beside the buttons
+opens the card in Decide, which has `You decide` too. The card has no row in the
+conversation while it stands there. Any other card, one with a file or a weight
+among them, stands as its row. On the operator's phone, `Stop` at the end of the
+words that say what they are doing cancels their turn at once, with no second
+question; it is off until what they are doing changes. A yard from before the
+call shows no `Stop`.
 
 An ask stands in the conversation of the agent that asked it, once, open or
 decided: under the first letter that names it, as `ask 3` or `ask 3 on

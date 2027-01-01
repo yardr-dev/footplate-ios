@@ -115,7 +115,7 @@ Under `Footplate/`:
 
   `CardAnswers` holds Pick, Approve, Give, End and the confirm in front of each (`passingTheGate`: the unlock, or the ask's number typed back) for the `AnswerCard` it is passed, Decide's: `DecisionModel` is its `CardKeeper`, told what became of the answer.
 
-  A conversation answers nothing.
+  A conversation answers nothing but the question under a live letter (`LiveTurn`).
 
   One `DecisionModel` serves every card, each in a screen of its own (`.id(route)`: a screen SwiftUI keeps for a changed route does not appear again, so its card would not be opened).
 
@@ -142,6 +142,16 @@ Under `Footplate/`:
   `ConversationModel.growing(under:)` is what of it stands under the letters drawn: an answer to a letter of the person's in this conversation that no letter's `answered` names yet; the view hands it the letters, so that no line of the stream reads `thread`.
 
   `ConversationScreen` draws letters and rows from `ConversationModel.thread`, and the composer, a view of its own, from `composing`.
+
+  `Model/LiveTurn.swift`, after footplate-android's `LiveTurn.kt`, is what the person may do about the turn on show: answer the card the member waits for, where two buttons say all that is asked, and Stop the turn (`InterruptSession`, the operator's alone).
+
+  `quickQuestion` says which card that is: the bead says `open`, two options stand beside "You decide", neither needs words, one pick, and there is no file, weight, run, secret, follow-on, identity, depot push or code, in the queue's row and on the bead; any other card is today's row.
+
+  `LiveTurn` reads a card's bead once however often the conversation is opened (a failed read again at the next visit), sends one pick with no words, `weighed` false and `shown` 0 and then reads the queue whole, and remembers a yard with no `InterruptSession` as `noReact` does.
+
+  While the question stands the ask has no row: `thread` takes it out after `placement`, so that `readWholeQueueIfNeeded` still sees it, and reads `WritingFollower.askedCard`, set only where it changes, never `written`.
+
+  Once the card is decided the state reads Working whatever the stream still says.
 
   Neither `thread` nor the screen's `body` reads anything a keystroke writes, else each keystroke redraws every row (`testReadingALongConversationStateStaysCheap`).
 
@@ -299,6 +309,10 @@ Under `Footplate/`:
 
     - `LiveLetterView` draws the live answer as the letter it becomes, its state's words in the room of a hidden `LetterFoot`, so that nothing moves as the letter takes its place.
 
+    - It also draws the question of the card waited for, in the box of a decision, and Stop at the end of the state's words, in the foot's room, so that it adds no height.
+
+    - A button of the question takes a tap only once it has stood still on the screen for half a second (`StillGate`).
+
     - `KeepingPlace`, in `ConversationScreen`, keeps the reader's place on the scroll view itself, in the pass that lays the new height out: over an older page, and at the foot while the live answer grows or is replaced, where an animated scroll would trail it.
 
   - `PagesScreen`: the Pages place, the fourth tab: the selected yard's pages list as the root of its own stack, and the page viewer pushed over it, its versions and comments.
@@ -376,6 +390,8 @@ Under `Footplate/`:
   - `DemoScreen` the recorded screen its running sessions show.
 
   - `DemoWriter` the answer its yardmaster writes live to each letter, with a tool run in the middle, which `DemoTransport` streams and then posts.
+
+  - In the middle of the first one the yardmaster asks once for a command (`DemoYard.askPermission`), goes on after either pick, and can be stopped, when what was written is posted saying so.
 
   - `Demo` the app's models over it, on records in memory, with no registrar, so leaving it leaves no token, saved yard or push registration.
 

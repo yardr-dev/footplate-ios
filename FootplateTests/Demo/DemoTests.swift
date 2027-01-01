@@ -76,8 +76,8 @@ final class DemoTests: XCTestCase {
     }
 
     /// The demo as opened, read, with its Crew place.
-    private func openedDemo() async throws -> Demo {
-        let demo = Demo()
+    private func openedDemo(transport: DemoTransport = DemoTransport()) async throws -> Demo {
+        let demo = Demo(transport: transport)
         try await until("the demo yard is read") { demo.inbox.state.rows.contains { $0.name == "yardmaster" } }
         return demo
     }
@@ -201,7 +201,9 @@ final class DemoTests: XCTestCase {
     }
 
     func testALetterIsSentAndAQuestionAnsweredInMemory() async throws {
-        let demo = try await openedDemo()
+        // Their answer to the letter, which stops to ask for a command, stays
+        // at its first word, so that the one question waiting is the demo's own.
+        let demo = try await openedDemo(transport: DemoTransport(wait: { _ in try await Task.sleep(for: .seconds(3600)) }))
         defer { demo.close() }
         demo.line.open(yard: "demo")
         defer { demo.line.leave() }
@@ -325,7 +327,8 @@ final class DemoTests: XCTestCase {
         try await until("the card is read") { demo.decision.state.read }
         demo.decision.choose(1)
         await demo.decision.pick()
-        try await until("the question is answered") { demo.decisions.state.open.isEmpty }
+        // Their answer may have stopped meanwhile to ask for a command.
+        try await until("the question is answered") { !demo.decisions.state.open.contains { $0.bead == "yd-4k2m" } }
         demo.decision.leave()
         demo.line.open(yard: "demo")
         try await until("the line is read") { demo.line.state.read }

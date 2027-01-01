@@ -175,7 +175,9 @@ final class DemoTransportTests: XCTestCase {
 
     /// The yardmaster has no live text before the first letter to them. Each
     /// is then answered live, with a tool run in the middle, and by the letter
-    /// whose words were the last that grew; nobody else answers.
+    /// whose words were the last that grew; nobody else answers. In the first
+    /// of them they ask for a command's permission, and go on once it is
+    /// picked.
     func testTheYardmasterAnswersEachLetterLive() async throws {
         let client = try client(DemoTransport(wait: { _ in await Task.yield() }))
         let early = await raisedApiError { _ = try await client.writing(member: "yardmaster") }
@@ -184,9 +186,25 @@ final class DemoTransportTests: XCTestCase {
             var events = client.events(after: 295).makeAsyncIterator()
             try await client.mail(to: "signalman", text: "All well?", actor: "guest")
             _ = try await events.next()
-            for _ in 1...2 {
+            for round in 1...2 {
                 try await client.mail(to: "yardmaster", text: "How is the yard?", actor: "guest")
                 let sent = try await events.next()
+                if round == 1 {
+                    let filed = try await events.next()
+                    XCTAssertEqual([filed?.kind, filed?.actor, filed?.bead], ["noted", "yardmaster", "yardmaster-journal"])
+                    let ask = try XCTUnwrap(filed?.number("ask"))
+                    let bead = try await client.bead("yardmaster-journal")
+                    XCTAssertEqual(bead.asks.map(\.ask), [ask])
+                    XCTAssertEqual(bead.asks.first?.options.map(\.label), ["Allow once", "No", "You decide"])
+                    var asking = try await client.writing(member: "yardmaster").makeAsyncIterator()
+                    var line = try await asking.next()
+                    while line?.state != "asking" { line = try await asking.next() }
+                    XCTAssertEqual([line?.text, line?.state], [DemoWriter.first, "asking"])
+                    XCTAssertEqual(line?.ask, ask, "who follows late is told the card too")
+                    try await client.answerAsk(bead: "yardmaster-journal", ask: ask, option: 1, words: "", actor: "guest")
+                    let decided = try await events.next()
+                    XCTAssertEqual([decided?.kind, decided?.bead], ["noted", "yardmaster-journal"])
+                }
                 let answer = try await events.next()
                 XCTAssertEqual(answer?.actor, "yardmaster")
                 XCTAssertEqual(answer?.number("answered"), sent?.seq)
@@ -198,11 +216,11 @@ final class DemoTransportTests: XCTestCase {
             XCTAssertEqual([whole?.state, whole?.text], ["ready", DemoWriter.answer])
         }
         let page = try await client.conversation(a: "guest", b: "yardmaster", limit: 1)
-        XCTAssertEqual(page.letters.first?.answered, 299)
+        XCTAssertEqual(page.letters.first?.answered, 301)
 
         // The lines of one answer, as its writer tells them.
         let said = LockedBox<[WritingLine]>([])
-        let writer = DemoWriter(wait: { _ in }, say: { line in said.update { $0.append(line) } }, post: { _, _ in said.update { $0.append(WritingLine(ended: "")) } })
+        let writer = DemoWriter(wait: { _ in }, say: { _, line in said.update { $0.append(line) } }, post: { _, _ in said.update { $0.append(WritingLine(ended: "")) } })
         writer.answer(7)
         try await within("the letter") { while said.value.last?.ended == nil { await Task.yield() } }
         writer.close()
@@ -213,6 +231,85 @@ final class DemoTransportTests: XCTestCase {
         }
         XCTAssertEqual(texts, ["", DemoWriter.first, DemoWriter.answer])
         XCTAssertEqual(said.value.map(\.state).filter { !$0.isEmpty }, ["working", "writing", "working", "writing", "ready"])
+
+        // One that asks waits for its card, and no other decision moves it.
+        let waited = LockedBox<[WritingLine]>([])
+        let asker = DemoWriter(
+            wait: { _ in }, say: { _, line in waited.update { $0.append(line) } }, ask: { _ in 7 },
+            post: { _, _ in waited.update { $0.append(WritingLine(ended: "")) } }
+        )
+        defer { asker.close() }
+        asker.answer(8)
+        try await within("the wait") { while waited.value.last?.state != "asking" { await Task.yield() } }
+        asker.decided(3)
+        try await Task.sleep(for: .milliseconds(50))
+        XCTAssertEqual(waited.value.last?.state, "asking")
+        XCTAssertEqual(waited.value.last?.ask, 7)
+        asker.decided(7)
+        try await within("the letter") { while waited.value.last?.ended == nil { await Task.yield() } }
+        XCTAssertEqual(waited.value.map(\.state).filter { !$0.isEmpty }, ["working", "writing", "working", "asking", "working", "writing", "ready"])
+    }
+
+    /// Stopped, an answer says no more: its card is taken back, and what there
+    /// is of it comes as the letter that says it was stopped. Nothing writes
+    /// after it, and a member that writes nothing is sent no interrupt.
+    func testStopEndsTheAnswerWhereItIs() async throws {
+        let transport = DemoTransport(wait: { _ in await Task.yield() })
+        let client = try client(transport)
+        defer { transport.close() }
+        let quiet = await raisedApiError { try await client.interrupt(session: "yardmaster") }
+        XCTAssertEqual(quiet, .refused(code: "error", message: "yardmaster was sent no interrupt: its agent is not working."))
+        try await within("the stopped answer") {
+            var events = client.events(after: 295).makeAsyncIterator()
+            try await client.mail(to: "yardmaster", text: "How is the yard?", actor: "guest")
+            let sent = try await events.next()
+            let filed = try await events.next()
+            let ask = try XCTUnwrap(filed?.number("ask"))
+            let other = await raisedApiError { try await client.interrupt(session: "signalman") }
+            XCTAssertEqual(other, .refused(code: "error", message: "signalman was sent no interrupt: its agent is not working."))
+            try await client.interrupt(session: "yardmaster")
+            let taken = try await events.next()
+            XCTAssertEqual([taken?.kind, taken?.bead], ["noted", "yardmaster-journal"])
+            XCTAssertEqual(taken?.number("ask"), ask)
+            let letter = try await events.next()
+            XCTAssertEqual(letter?.number("answered"), sent?.seq)
+            XCTAssertEqual(letter?.text("text"), "\(DemoWriter.first)\n\n(This turn was stopped before it ended.)")
+            let again = await raisedApiError { try await client.interrupt(session: "yardmaster") }
+            XCTAssertEqual(again, .refused(code: "error", message: "yardmaster was sent no interrupt: its agent is not working."))
+            var late = try await client.writing(member: "yardmaster").makeAsyncIterator()
+            let whole = try await late.next()
+            XCTAssertEqual([whole?.state, whole?.text], ["ready", letter?.text("text")])
+        }
+        let bead = try await client.bead("yardmaster-journal")
+        XCTAssertEqual(bead.asks.map(\.state), ["taken back"])
+        let asks = try await client.userAsks(name: "guest")
+        XCTAssertEqual(asks.open.map(\.bead), ["yd-4k2m"])
+        // Nothing is written after it, and the next letter is answered with no
+        // card: they ask once.
+        try await Task.sleep(for: .milliseconds(100))
+        try await within("the next answer") {
+            var events = client.events(after: 299).makeAsyncIterator()
+            try await client.mail(to: "yardmaster", text: "And now?", actor: "guest")
+            let sent = try await events.next()
+            XCTAssertEqual(sent?.seq, 300)
+            let answer = try await events.next()
+            XCTAssertEqual(answer?.text("text"), DemoWriter.answer)
+        }
+
+        // Stopped before it wrote a word, the letter says that alone.
+        let early = DemoTransport(wait: { _ in try await Task.sleep(for: .seconds(60)) })
+        let other = try self.client(early)
+        defer { early.close() }
+        try await within("the stop before a word") {
+            var events = other.events(after: 295).makeAsyncIterator()
+            try await other.mail(to: "yardmaster", text: "Stop at once", actor: "guest")
+            _ = try await events.next()
+            try await other.interrupt(session: "yardmaster")
+            let letter = try await events.next()
+            XCTAssertEqual(letter?.text("text"), "(This turn was stopped before it ended.)")
+        }
+        let none = try await other.userAsks(name: "guest")
+        XCTAssertEqual(none.open.map(\.bead), ["yd-4k2m"], "no card was filed")
     }
 
     func testAnAnswerIsInTheQueueTheClientReadsAgain() async throws {

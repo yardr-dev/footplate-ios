@@ -10,6 +10,9 @@ import UIKit
 /// every surface.
 struct FootplateButtonStyle: ButtonStyle {
     let primary: Bool
+    /// No taller than a touch target, for a button that stands in the
+    /// conversation, where what is asked is to stay small.
+    var slim = false
     // A style hears of `.disabled` through the environment alone.
     @Environment(\.isEnabled) private var isEnabled
 
@@ -18,7 +21,7 @@ struct FootplateButtonStyle: ButtonStyle {
             .themeType(.label)
             .frame(maxWidth: .infinity, minHeight: 48)
             .padding(.horizontal, 16)
-            .padding(.vertical, 4)
+            .padding(.vertical, slim ? 0 : 4)
             .foregroundStyle(
                 isEnabled
                     ? (primary ? ThemeColor.textOnAccent.color : ThemeColor.textPrimary.color)
