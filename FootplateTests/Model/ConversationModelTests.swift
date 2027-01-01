@@ -1137,6 +1137,67 @@ final class ConversationModelTests: XCTestCase {
         XCTAssertEqual(dictation.stopped, 2)
     }
 
+    /// A recording begun while a letter is on its way holds, as the draft at
+    /// its tap, the words on their way. The yard taking the letter takes them
+    /// off there too, so that neither the words heard after nor the cross
+    /// brings them back for the next send; a letter refused keeps them.
+    func testARecordingBegunWhileALetterGoesBringsBackNothingThatWent() async throws {
+        try await openConversation([])
+        model.readDictationGate()
+
+        /// "Land it." sent with the mail held, and the microphone tapped
+        /// while it is.
+        func sendThenDictate() async throws -> Task<Void, Never> {
+            model.draft("Land it.")
+            home.holdNextMail = true
+            let calls = home.mailCalls
+            let sending = Task { await model.send() }
+            try await waitFor("the mail held") { [home] in home?.mailCalls == calls + 1 }
+            await model.dictate()
+            XCTAssertEqual(model.state.dictation.recording, .listening)
+            return sending
+        }
+        /// The recognizer says `words`, and the model writes what it makes of them.
+        func hear(_ words: String) async throws {
+            let written = model.composing.written
+            dictation.run.say(words)
+            try await waitFor(words) { [model] in model?.composing.written != written }
+        }
+
+        var sending = try await sendThenDictate()
+        home.releaseMail()
+        await sending.value
+        try await hear("tonight")
+        XCTAssertEqual(model.state.draft, "tonight", "heard after the letter went")
+        let second = Task { await model.send() }
+        try await waitFor("the stop a send makes") { [model] in model?.state.dictation.recording == .finishing }
+        dictation.run.say("tonight", final: true)
+        await second.value
+        XCTAssertEqual(home.sent.map(\.1), ["Land it.", "tonight"], "the next letter carries the words heard alone")
+
+        sending = try await sendThenDictate()
+        try await hear("tonight")
+        home.releaseMail()
+        await sending.value
+        XCTAssertEqual(model.state.draft, "tonight", "heard before the letter went")
+        try await hear("tonight please")
+        XCTAssertEqual(model.state.draft, "tonight please", "heard on after it went")
+        model.backgrounded()
+
+        sending = try await sendThenDictate()
+        home.releaseMail()
+        await sending.value
+        model.cancelDictation()
+        XCTAssertEqual(model.state.draft, "", "a cross puts back no word that went")
+
+        sending = try await sendThenDictate()
+        home.mailRefuse = .away
+        home.releaseMail()
+        await sending.value
+        try await hear("tonight")
+        XCTAssertEqual(model.state.draft, "Land it. tonight", "a letter refused keeps its words")
+    }
+
     /// A call that takes the microphone, the app going to the background and
     /// the screen being left each end the recording where it stands: the
     /// microphone shut, the words heard kept in the draft.

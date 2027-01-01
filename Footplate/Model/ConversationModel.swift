@@ -286,8 +286,9 @@ struct DictationShown: Equatable, Sendable {
 private struct Sitting {
     var token = UUID()
     var phase: Recording = .starting
-    /// The draft as it stood at the tap: the words heard are written after
-    /// it, and a cancel puts it back.
+    /// The draft as it stood at the tap, less what a letter then on its way
+    /// has since carried off: the words heard are written after it, and a
+    /// cancel puts it back.
     var base: String
     var run: (any DictationRun)? = nil
     /// Reads what the run says.
@@ -1492,10 +1493,11 @@ final class ConversationModel {
     /// Only the pictures sent leave the row: one picked after the send
     /// began is for the next letter. What the letter carried is cleared
     /// even when the screen was left while it went, where the same
-    /// conversation's draft and row still stand. What was typed while it went
-    /// stays, without the words that went; a draft rewritten meanwhile stays
-    /// whole. A recording that stands ends first, as Android's send does: it
-    /// stops, its words are inserted, and the letter goes with them.
+    /// conversation's draft and row still stand. What was typed or dictated
+    /// while it went stays, without the words that went; a draft rewritten
+    /// meanwhile stays whole. A recording that stands ends first, as Android's
+    /// send does: it stops, its words are inserted, and the letter goes with
+    /// them.
     func send() async {
         guard active, let yard = openedYard, let with = openedWith, with != yardRow else { return }
         let key = ConversationKey(yard: yard, with: with)
@@ -1556,13 +1558,16 @@ final class ConversationModel {
             // A conversation opened meanwhile already cleared through open(),
             // so its new draft and row are untouched.
             guard openedYard == yard, openedWith == with else { return }
-            if draftRevision == revision {
-                write("")
-            } else if draftText.hasPrefix(typed) {
-                // Typed on while it went: what was sent leaves the field, and
-                // what came after it stays.
-                write(String(draftText.dropFirst(typed.count).drop(while: \.isWhitespace)))
+            // What was sent leaves the front of a text, and what came after
+            // it stays; a text rewritten meanwhile stays whole. The field
+            // loses it, and so does the draft a recording begun meanwhile
+            // holds from its tap, else the recording's next words, or its
+            // cross, write it back.
+            func unsent(_ text: String) -> String {
+                text.hasPrefix(typed) ? String(text.dropFirst(typed.count).drop(while: \.isWhitespace)) : text
             }
+            write(unsent(draftText))
+            if let base = sitting?.base { sitting?.base = unsent(base) }
             picks.removeAll { sent.contains($0.id) }
         } catch let error as ApiError {
             guard active, openedYard == yard, openedWith == with, draftRevision == revision else { return }
