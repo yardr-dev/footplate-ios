@@ -1816,7 +1816,11 @@ final class CrewScreenshotTests: XCTestCase {
             try await Task.sleep(for: .milliseconds(700))
         }
         try await arrive(43)
-        XCTAssertGreaterThanOrEqual(scroll.contentOffset.y, foot() - 17, "the letter is followed, to the foot of \(foot())")
+        // The followed letter's scroll is deferred and then animated, so a
+        // busy machine has it on the way past `arrive`'s time.
+        try await waitFor("the letter followed to the foot") { scroll.contentOffset.y >= foot() - 17 }
+        // The end of the animation must not undo the move up that follows.
+        try await Task.sleep(for: .milliseconds(500))
 
         // Up the thread by more than the 64 points that count as the foot, and
         // by less than they and the bottom inset together.
