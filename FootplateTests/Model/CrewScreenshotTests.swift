@@ -1,6 +1,7 @@
 @testable import Footplate
 import SwiftUI
 import UIKit
+import Vision
 import XCTest
 
 // The crew screens rendered in the simulator against fake-followed
@@ -1437,6 +1438,39 @@ final class CrewScreenshotTests: XCTestCase {
                     "\(word): the reader stays at the foot"
                 )
                 try await shootAppearances(of: window, named: "\(name)-\(word)", in: dir)
+                // A letter sent under the question is on the screen after it
+                // (footplate-ios-a38p): where it fits with all under it the
+                // thread stands at the foot as ever, else at the letter's top,
+                // and an answer that grows meanwhile does not take it away.
+                guard files.isEmpty else { continue }
+                func gap() -> CGFloat { scroll.contentSize.height - scroll.bounds.height + scroll.adjustedContentInset.bottom - scroll.contentOffset.y }
+                conversation.draft("And the lamps?")
+                await conversation.send()
+                followed.event(Event(seq: 153, kind: "mail", actor: "jo", at: "2026-10-08T11:30:00Z", bead: "", data: [
+                    "to": .string("yardmaster"), "to_user": .bool(false), "text": .string("And the lamps?"),
+                ]))
+                try await waitFor("the letter") { conversation.thread.letters.last?.seq == 153 }
+                // Growth while the scrolls run, the one at once and the one
+                // that waits: where the letter does not fit, all through both.
+                for number in 1...(word == "default" ? 3 : 16) {
+                    stream.yield(WritingLine(more: "\n\nLamp \(number) is lit."))
+                    try await Task.sleep(for: .milliseconds(50))
+                }
+                try await Task.sleep(for: .milliseconds(700))
+                let at = try XCTUnwrap(top(of: "lamps", in: window), "\(word): the sent letter is on the screen")
+                let threadTop = scroll.convert(scroll.bounds, to: window).minY
+                XCTAssertGreaterThan(at, threadTop, "\(word): its words are under the header")
+                if word == "default" {
+                    XCTAssertEqual(gap(), 16, accuracy: 1, "\(word): both fit, and the thread stands as ever")
+                } else {
+                    XCTAssertLessThan(at, threadTop + 100, "\(word): it stands at the top")
+                    let (stood, grew) = (scroll.contentOffset.y, scroll.contentSize.height)
+                    stream.yield(WritingLine(more: "\n\nAll the lamps are lit."))
+                    try await Task.sleep(for: .milliseconds(500))
+                    XCTAssertGreaterThan(scroll.contentSize.height, grew, "\(word): the answer grew")
+                    XCTAssertEqual(scroll.contentOffset.y, stood, accuracy: 1, "\(word): and did not move it")
+                }
+                try await shootAppearances(of: window, named: "sent-\(word)", in: dir)
             }
         }
     }
@@ -1920,6 +1954,21 @@ final class CrewScreenshotTests: XCTestCase {
         }
         XCTAssertEqual(conversation.state.letters.count, letters.count)
         return (conversation, line)
+    }
+
+    /// How far from the window's top the words `needle` are seen to stand,
+    /// or nil where they are not on the screen.
+    private func top(of needle: String, in window: UIWindow) throws -> CGFloat? {
+        let format = UIGraphicsImageRendererFormat()
+        format.scale = 3
+        let image = UIGraphicsImageRenderer(bounds: window.bounds, format: format).image { _ in
+            _ = window.drawHierarchy(in: window.bounds, afterScreenUpdates: true)
+        }
+        let request = VNRecognizeTextRequest()
+        request.recognitionLevel = .accurate
+        try VNImageRequestHandler(cgImage: try XCTUnwrap(image.cgImage), options: [:]).perform([request])
+        let found = request.results?.first { $0.topCandidates(1).first?.string.contains(needle) == true }
+        return found.map { (1 - $0.boundingBox.maxY) * window.bounds.height }
     }
 
     private func shotsDirectory() throws -> URL {

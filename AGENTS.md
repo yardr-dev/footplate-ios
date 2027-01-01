@@ -163,6 +163,8 @@ Under `Footplate/`:
 
   A letter the person sends from the thread as it stands comes up from the composer when its event brings it (`ConversationModel.sentLetters`; the yard answers a send with no seq), unless less motion is asked for; no other letter moves.
 
+  A scroll to the foot goes no further than the top of a letter the person sent while an answer was being written, so that the answer under it, which can be taller than the room, does not take the letter off the screen; every scroll to the foot asks `footScroll` as it runs.
+
   A thumb's tap (`ConversationModel.react`) sends `React`, with an empty emoji to take the person's own back, and draws nothing before the `reaction` event.
 
   `letterRow` says what stands under a letter.

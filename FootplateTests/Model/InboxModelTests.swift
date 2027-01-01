@@ -587,6 +587,25 @@ final class InboxModelTests: XCTestCase {
         _ = scroll.update(short, grew: true)
         XCTAssertFalse(scroll.follows(mine: false), "a letter arriving moves a reader up the thread nowhere")
 
+        // A scroll to the foot goes no further than the top of a letter the
+        // person sent while an answer was being written, where that does not
+        // fit with the answer under it (footplate-ios-a38p).
+        func shown(_ seq: Int64, mine: Bool) -> Shown { Shown(seq: seq, mine: mine, text: "", time: "") }
+        let (asked, mine, theirs) = (shown(20, mine: true), shown(22, mine: true), shown(23, mine: false))
+        let live = LiveLetter(answers: asked.seq, text: "", doing: .writing)
+        let cases: [(String, [Shown], LiveLetter?, Bool, ConversationRow.ID)] = [
+            ("no live letter", [asked, mine], nil, false, .tail),
+            ("the one being answered", [asked], live, false, .tail),
+            ("a newer one of theirs", [asked, mine], live, false, .letter(mine.seq)),
+            ("and it fits", [asked, mine], live, true, .tail),
+            ("a newer one of another's", [asked, mine, theirs], live, false, .tail),
+        ]
+        for (name, letters, live, fits, to) in cases {
+            let found = footScroll(letters: letters, live: live) { _ in fits }
+            XCTAssertEqual(found.id, to, name)
+            XCTAssertEqual(found.anchor, to == .tail ? .bottom : .top, name)
+        }
+
         home.up(loaded())
         home.pages["yardmaster|0"] = Page(letters: [letter(40, "yardmaster", "jo", "Forty."), letter(41, "jo", "yardmaster", "Forty-one.")], more: true)
         home.pages["yardmaster|40"] = Page(letters: [letter(13, "yardmaster", "jo", "Thirteen."), letter(14, "yardmaster", "jo", "Fourteen.")], more: false)

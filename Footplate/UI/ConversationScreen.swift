@@ -72,11 +72,37 @@ struct ConversationScrollTracking: Equatable {
     }
 }
 
+/// Where a scroll to the foot goes: to what stands under the last row, at the
+/// bottom. A letter the person sent while an answer was being written stands
+/// over that answer, which can be taller than the room, so where that letter
+/// and all under it do not `fit`, the thread goes no further than to its top
+/// (footplate-ios-a38p).
+func footScroll(letters: [Shown], live: LiveLetter?, fits: (Int64) -> Bool) -> (id: ConversationRow.ID, anchor: UnitPoint) {
+    guard let live, let newest = letters.last, newest.mine, newest.seq > live.answers, !fits(newest.seq) else {
+        return (.tail, .bottom)
+    }
+    return (.letter(newest.seq), .top)
+}
+
 /// What the scrolling tracks, by reference: nearly every pass writes it while
 /// a live letter grows, and none of them is to draw the thread again.
 private final class ScrollTracker {
     var tracking = ConversationScrollTracking()
+    /// The top of each letter and the end of what stands under the last row,
+    /// in the thread, and the height of its room: what says whether a letter
+    /// fits on the screen with all that stands under it.
+    var tops: [Int64: CGFloat] = [:]
+    var end: CGFloat = 0
+    var room: CGFloat = 0
+
+    /// A letter not laid out yet is not known to fit.
+    func fits(_ seq: Int64) -> Bool {
+        tops[seq].map { end - $0 <= room } ?? false
+    }
 }
+
+/// The thread's coordinates, which a scroll does not move.
+private let threadSpace = "conversation-thread"
 
 /// Keeps the reader on their letters when an older page lands above them
 /// (footplate-ios-sc5e). The offset stays where it was, which would leave them
@@ -294,6 +320,8 @@ struct ConversationScreen: View {
                                 case .letter(let letter):
                                     letterBubble(letter, beads: state.knownBeads, saving: saving, opened: state.openedAsk, reactable: state.reactable)
                                         .modifier(GrowFromComposer(grows: sent.contains(letter.seq)))
+                                        .onGeometryChange(for: CGFloat.self) { $0.frame(in: .named(threadSpace)).minY }
+                                            action: { scroll.tops[letter.seq] = $0 }
                                 case .ask(let ask):
                                     AskRow(ask: ask, opened: ask.id == state.openedAsk, openAsk: openAsk)
                                         .padding(.top, stacked.contains(ask.id) ? cardRoom - letterRoom : 0)
@@ -308,7 +336,10 @@ struct ConversationScreen: View {
                             if scroll.tracking.follows(mine: false) { scrollToFoot(proxy, animated: true) }
                         }
                         .id(ConversationRow.ID.tail)
+                        .onGeometryChange(for: CGFloat.self) { $0.frame(in: .named(threadSpace)).maxY }
+                            action: { scroll.end = $0 }
                     }
+                    .coordinateSpace(.named(threadSpace))
                     .padding(.horizontal, 16)
                     .padding(.vertical, 16)
                     .background(alignment: .top) {
@@ -352,7 +383,7 @@ struct ConversationScreen: View {
                         // waits, then has nothing left to do.
                         if let letter = foot.letter, letter != before.letter, !reduceMotion, model.sentLetters.contains(letter) {
                             Task { @MainActor in
-                                withAnimation(.easeOut(duration: sentMotion)) { proxy.scrollTo(ConversationRow.ID.tail, anchor: .bottom) }
+                                withAnimation(.easeOut(duration: sentMotion)) { goToFoot(proxy) }
                             }
                         }
                         scrollToFoot(proxy, animated: true)
@@ -383,6 +414,7 @@ struct ConversationScreen: View {
                     // grows, whichever of height and offset is told first.
                     let kept = grew && scroll.tracking.atFoot && model.growing(under: state.letters).letter != nil
                     let older = scroll.tracking.update(edges, staying: stays || kept, grew: grew)
+                    scroll.room = edges.container.height
                     if atFoot != scroll.tracking.atFoot { atFoot = scroll.tracking.atFoot }
                     if stays { scrollToFoot(proxy, animated: false) }
                     if older {
@@ -525,11 +557,19 @@ struct ConversationScreen: View {
         Task { @MainActor in
             try? await Task.sleep(for: .milliseconds(300))
             if animated {
-                withAnimation { proxy.scrollTo(ConversationRow.ID.tail, anchor: .bottom) }
+                withAnimation { goToFoot(proxy) }
             } else {
-                proxy.scrollTo(ConversationRow.ID.tail, anchor: .bottom)
+                goToFoot(proxy)
             }
         }
+    }
+
+    /// The scroll itself, of every scroll to the foot: where `footScroll` says
+    /// of the thread as it stands now, so that none of them undoes another.
+    private func goToFoot(_ proxy: ScrollViewProxy) {
+        let letters = model.thread.letters
+        let to = footScroll(letters: letters, live: model.growing(under: letters).letter, fits: scroll.fits)
+        proxy.scrollTo(to.id, anchor: to.anchor)
     }
 
     /// Whether the last of `letters` is the one that the live letter became:

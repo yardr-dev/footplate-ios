@@ -9,6 +9,8 @@ import XCTest
 // words with its two buttons, and Stop ends the turn (footplate-ios-81sz). The
 // hosted test of the same (CrewScreenshotTests) writes the scroll view's offset
 // itself; here the scrolling and the taps are a finger's.
+// A letter sent while an answer stands is on the screen, with the keyboard up,
+// at the default and a large text size (footplate-ios-a38p).
 final class LiveAnswerScreenTests: XCTestCase {
     /// The answer's last words: in the tree once the letter has come, since a
     /// screen reader is told nothing of the words before.
@@ -104,6 +106,102 @@ final class LiveAnswerScreenTests: XCTestCase {
         shoot(app, "live-stopped")
     }
 
+    /// The largest text under the accessibility sizes, at which the demo's
+    /// banner and header still leave the thread a room with the keyboard up.
+    private let textSizes = [("default", "UICTContentSizeCategoryL"), ("large", "UICTContentSizeCategoryXXXL")]
+
+    /// The demo's answer holds at its question, so nothing grows meanwhile.
+    @MainActor
+    func testALetterSentUnderAQuestionStaysOnTheScreen() {
+        for (word, size) in textSizes {
+            let app = enterTheDemo(textSize: size)
+            send("How is the yard?", in: app)
+            XCTAssertTrue(app.buttons["live-answer-1"].waitForExistence(timeout: 20), "the question")
+            send("And the lamps?", in: app)
+            let letter = app.staticTexts["And the lamps?"]
+            assertStandsOnScreen(letter, in: app, word)
+            XCTAssertTrue(app.keyboards.firstMatch.exists, "\(word): with the keyboard up")
+            shoot(app, "sent-under-question-\(word)")
+        }
+    }
+
+    /// The second answer asks nothing and is written for some eight seconds: at
+    /// the large text size it is taller than the room long before it is done.
+    @MainActor
+    func testALetterSentUnderAGrowingAnswerStaysPut() {
+        let app = enterTheDemo(textSize: textSizes[1].1)
+        send("How is the yard?", in: app)
+        allow(in: app)
+        XCTAssertTrue(app.staticTexts.matching(NSPredicate(format: "label CONTAINS %@", last)).firstMatch.waitForExistence(timeout: 40), "the first answer")
+        send("And the lamps?", in: app)
+        let second = app.staticTexts["And the lamps?"]
+        let state = app.descendants(matching: .any)["live-state"]
+        let field = app.descendants(matching: .any)["conversation-field"]
+        let title = app.placeTitle("yardmaster")
+        field.tap()
+        field.typeText("And the sidings?")
+        XCTAssertTrue(
+            app.eventually(timeout: 20) { state.exists && state.frame.minY - second.frame.maxY > field.frame.minY - title.frame.maxY },
+            "an answer taller than the room"
+        )
+        app.buttons["Send"].tap()
+        let third = app.staticTexts["And the sidings?"]
+        XCTAssertTrue(app.eventually { third.isHittable && third.frame.minY >= title.frame.maxY }, "the letter sent is on the screen")
+        Thread.sleep(forTimeInterval: 1)
+        XCTAssertTrue(state.exists, "the answer is still being written")
+        let (at, foot) = (third.frame.minY, state.frame.minY)
+        XCTAssertFalse(app.eventually(timeout: 2) { abs(third.frame.minY - at) > 1 }, "and stays there as the answer grows")
+        XCTAssertGreaterThan(state.frame.minY, foot, "which it did")
+        shoot(app, "sent-under-growing-answer")
+    }
+
+    /// Where the letter and the answer under it fit, the foot is as ever. The
+    /// letter is typed while the answer holds at its question and sent as soon
+    /// as it goes on, while it is still short.
+    @MainActor
+    func testALetterSentUnderAShortAnswerLooksAsEver() {
+        for (word, size) in textSizes {
+            let app = enterTheDemo(textSize: size)
+            send("How is the yard?", in: app)
+            let allow = app.buttons["live-answer-1"]
+            XCTAssertTrue(allow.waitForExistence(timeout: 20), "the question")
+            let state = app.descendants(matching: .any)["live-state"]
+            let field = app.descendants(matching: .any)["conversation-field"]
+            field.tap()
+            field.typeText("Ok?")
+            // Long enough for the buttons to take a tap.
+            Thread.sleep(forTimeInterval: 1)
+            let rests = field.frame.minY - state.frame.maxY
+            allow.tap()
+            XCTAssertTrue(
+                app.eventually(timeout: 5) { state.label == "Working" },
+                "\(word): the answer goes on before it grows"
+            )
+            app.buttons["Send"].tap()
+            let letter = app.staticTexts["Ok?"]
+            XCTAssertTrue(app.eventually { letter.isHittable }, "\(word): the letter sent is on the screen")
+            shoot(app, "sent-under-short-answer-\(word)")
+            XCTAssertFalse(allow.exists, "\(word): under an answer that goes on")
+            XCTAssertEqual(field.frame.minY - state.frame.maxY, rests, accuracy: 2, "\(word): which rests where it did")
+        }
+    }
+
+    /// `letter` stands whole between the header and the composer, and goes on
+    /// standing there.
+    @MainActor
+    private func assertStandsOnScreen(_ letter: XCUIElement, in app: XCUIApplication, _ word: String) {
+        let title = app.placeTitle("yardmaster")
+        let field = app.descendants(matching: .any)["conversation-field"]
+        XCTAssertTrue(
+            app.eventually { letter.isHittable && letter.frame.minY >= title.frame.maxY && letter.frame.maxY < field.frame.minY },
+            "\(word): the letter sent is on the screen"
+        )
+        // Past the scroll that waits.
+        Thread.sleep(forTimeInterval: 1)
+        let at = letter.frame.minY
+        XCTAssertFalse(app.eventually(timeout: 2) { abs(letter.frame.minY - at) > 1 }, "\(word): and stays there")
+    }
+
     private var shots: Set<String> = []
 
     /// Picks `Allow once` on the question under the live letter, once it has
@@ -119,9 +217,10 @@ final class LiveAnswerScreenTests: XCTestCase {
     }
 
     @MainActor
-    private func enterTheDemo() -> XCUIApplication {
+    private func enterTheDemo(textSize: String? = nil) -> XCUIApplication {
         continueAfterFailure = false
         let app = XCUIApplication()
+        if let textSize { app.launchArguments = ["-UIPreferredContentSizeCategoryName", textSize] }
         app.launch()
         let demo = app.buttons["Try a demo"]
         XCTAssertTrue(demo.waitForExistence(timeout: 10), "run on a simulator with no yard paired")
