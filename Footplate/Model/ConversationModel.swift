@@ -280,10 +280,6 @@ struct DictationShown: Equatable, Sendable {
     var line: String? = nil
     /// The line is a refusal: a link to Settings stands beside it.
     var settings: Bool = false
-    /// Moves each time the model writes the draft for the field to take
-    /// (words heard, the draft a cancel puts back), so that the field,
-    /// which keeps its own text, follows it.
-    var written: Int = 0
 }
 
 /// One recording of the open conversation, from the tap to its end.
@@ -430,6 +426,10 @@ struct ConversationState: Equatable, Sendable {
 /// (`thread`), so that a keystroke redraws neither (footplate-ios-v8xe).
 struct ComposerShown: Equatable, Sendable {
     var draft: String = ""
+    /// Moves each time the model writes the draft for the field to take (words
+    /// heard, the draft a cancel puts back, what a sent letter leaves), so
+    /// that the field, which keeps its own text, follows it.
+    var written: Int = 0
     var sending: Bool = false
     var attached: [Attached] = []
     var attaching: Int = 0
@@ -661,6 +661,7 @@ final class ConversationModel {
     private(set) var draftText: String = ""
     private var sending: Set<ConversationKey> = []
     private var draftRevision: UInt64 = 0
+    private var draftWrites = 0
     private(set) var reading: Bool = false
     private(set) var sendError: String? = nil
     /// The letter's row of pictures, in the order they were picked. A pick
@@ -736,7 +737,6 @@ final class ConversationModel {
     /// What the microphone hears lately, for the strip's bars. Apart from
     /// `state` so that its many changes redraw the bars and not the letters.
     private(set) var levels: [Float] = []
-    private var dictatedWrites = 0
     /// Sends that wait for a recording to end.
     private var recordingWaiters: [CheckedContinuation<Void, Never>] = []
 
@@ -821,6 +821,7 @@ final class ConversationModel {
         if with == yardRow { return ComposerShown(draft: draftText, error: sendError) }
         return ComposerShown(
             draft: draftText,
+            written: draftWrites,
             sending: sending.contains(ConversationKey(yard: yard, with: with)),
             attached: picks.compactMap(\.picture),
             attaching: picks.filter { $0.picture == nil }.count,
@@ -923,7 +924,7 @@ final class ConversationModel {
     /// line is told once per open and stands while the gate is unheard,
     /// after a recording's own line.
     private var dictationShown: DictationShown {
-        var shown = DictationShown(recording: sitting?.phase, written: dictatedWrites)
+        var shown = DictationShown(recording: sitting?.phase)
         switch gate {
         case .absent: break
         // No microphone; the line is told once per open below, where the
@@ -1400,7 +1401,7 @@ final class ConversationModel {
         guard text != draftText else { return }
         draftRevision &+= 1
         draftText = text
-        dictatedWrites &+= 1
+        draftWrites &+= 1
     }
 
     /// A recording ends, whatever ended it. Its run is cancelled, so that
@@ -1491,9 +1492,10 @@ final class ConversationModel {
     /// Only the pictures sent leave the row: one picked after the send
     /// began is for the next letter. What the letter carried is cleared
     /// even when the screen was left while it went, where the same
-    /// conversation's draft and row still stand. A recording that stands
-    /// ends first, as Android's send does: it stops, its words are
-    /// inserted, and the letter goes with them.
+    /// conversation's draft and row still stand. What was typed while it went
+    /// stays, without the words that went; a draft rewritten meanwhile stays
+    /// whole. A recording that stands ends first, as Android's send does: it
+    /// stops, its words are inserted, and the letter goes with them.
     func send() async {
         guard active, let yard = openedYard, let with = openedWith, with != yardRow else { return }
         let key = ConversationKey(yard: yard, with: with)
@@ -1503,7 +1505,8 @@ final class ConversationModel {
             await finishRecording()
             guard active, visit == generation, openedYard == yard, openedWith == with, !sending.contains(key) else { return }
         }
-        let text = draftText.trimmingCharacters(in: .whitespacesAndNewlines)
+        let typed = draftText
+        let text = typed.trimmingCharacters(in: .whitespacesAndNewlines)
         let revision = draftRevision
         let carried = picks.map(\.id)
         guard !text.isEmpty || !carried.isEmpty, let followed = mailroom.followed(yard) else { return }
@@ -1554,8 +1557,11 @@ final class ConversationModel {
             // so its new draft and row are untouched.
             guard openedYard == yard, openedWith == with else { return }
             if draftRevision == revision {
-                draftText = ""
-                draftRevision &+= 1
+                write("")
+            } else if draftText.hasPrefix(typed) {
+                // Typed on while it went: what was sent leaves the field, and
+                // what came after it stays.
+                write(String(draftText.dropFirst(typed.count).drop(while: \.isWhitespace)))
             }
             picks.removeAll { sent.contains($0.id) }
         } catch let error as ApiError {

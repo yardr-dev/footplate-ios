@@ -1056,12 +1056,12 @@ final class ConversationModelTests: XCTestCase {
         await model.dictate()
         XCTAssertEqual(model.state.dictation.recording, .listening)
         let run = dictation.run
-        let written = model.state.dictation.written
+        let written = model.composing.written
         run.level(0.4)
         try await waitFor("the sound") { [model] in model?.levels == [0.4] }
         run.say("it")
         try await waitFor("the first words") { [model] in model?.state.draft == "Land it" }
-        XCTAssertGreaterThan(model.state.dictation.written, written, "the field takes what the model wrote")
+        XCTAssertGreaterThan(model.composing.written, written, "the field takes what the model wrote")
         run.say("it tonight")
         try await waitFor("the next words") { [model] in model?.state.draft == "Land it tonight" }
         let stop = Task { await model.stopDictation() }
@@ -1091,10 +1091,10 @@ final class ConversationModelTests: XCTestCase {
             let run = dictation.run
             run.say("it tonight")
             try await waitFor("the words") { [model] in model?.state.draft == dictated(before, "it tonight") }
-            let written = model.state.dictation.written
+            let written = model.composing.written
             model.cancelDictation()
             XCTAssertEqual(model.state.draft, before)
-            XCTAssertGreaterThan(model.state.dictation.written, written, "the field takes the draft put back")
+            XCTAssertGreaterThan(model.composing.written, written, "the field takes the draft put back")
             XCTAssertNil(model.state.dictation.recording)
             XCTAssertFalse(run.microphoneOpen)
             // What the recognizer says after is nobody's.

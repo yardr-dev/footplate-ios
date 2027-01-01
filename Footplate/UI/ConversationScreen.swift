@@ -1057,9 +1057,10 @@ private struct ConversationComposer: View {
                 .onChange(of: state.draft) { _, draft in
                     if draft.isEmpty { field = "" }
                 }
-                // The words heard are written to the draft by the model, and
-                // the field, which keeps its own text, takes them from it.
-                .onChange(of: state.dictation.written) { _, _ in
+                // What the model writes to the draft (words heard, what a sent
+                // letter leaves), the field, which keeps its own text, takes
+                // from it.
+                .onChange(of: state.written) { _, _ in
                     field = model.draftText
                 }
             HStack(spacing: 0) {

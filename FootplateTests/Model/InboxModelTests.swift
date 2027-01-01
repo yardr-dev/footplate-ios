@@ -1,4 +1,6 @@
 @testable import Footplate
+import SwiftUI
+import UIKit
 import XCTest
 
 // The inbox and conversation models against plain state (design
@@ -2311,6 +2313,85 @@ final class InboxModelTests: XCTestCase {
         conversation.leave()
     }
 
+    func testTypedOnWhileALetterGoesOnlyTheNewWordsStay() async {
+        home.up(loaded())
+        let conversation = conversation()
+        conversation.open(yard: "", with: "yardmaster")
+
+        /// A letter of `draft`, held while the field moves on to `meanwhile`,
+        /// then taken by the yard, or refused.
+        func send(_ draft: String, meanwhile: String, refused: Bool = false) async {
+            conversation.draft(draft)
+            home.holdNextMail = true
+            let calls = home.mailCalls
+            let sending = Task { await conversation.send() }
+            _ = await waitFor("the mail held", state: { self.home.mailCalls }) { $0 == calls + 1 }
+            conversation.draft(meanwhile)
+            home.mailRefuse = refused ? .away : nil
+            home.releaseMail()
+            await sending.value
+            home.mailRefuse = nil
+        }
+
+        await send("Land it. ", meanwhile: "Land it. \nThen push.")
+        XCTAssertEqual(conversation.state.draft, "Then push.", "the words that went leave the field with the space before what came after")
+        await conversation.send()
+        XCTAssertEqual(home.sent.map(\.1), ["Land it.", "Then push."], "the next letter carries the new words alone")
+        XCTAssertEqual(conversation.state.draft, "")
+
+        await send("Half a mo.", meanwhile: "Never mind.")
+        XCTAssertEqual(conversation.state.draft, "Never mind.", "a draft rewritten meanwhile stays whole")
+
+        await send("Once more.", meanwhile: "Once more. And more.", refused: true)
+        XCTAssertEqual(conversation.state.draft, "Once more. And more.", "a letter refused leaves all of it")
+        XCTAssertEqual(home.sent.map(\.1), ["Land it.", "Then push.", "Half a mo."])
+        conversation.leave()
+    }
+
+    /// The same through the composer's field, which keeps its own text: what
+    /// went leaves it, and what is typed next goes behind what stayed.
+    func testTheFieldLosesWhatWentAndKeepsTheCursorBehindTheRest() async throws {
+        home.up(loaded())
+        let conversation = conversation()
+        let line = LineModel(
+            followers: { ["": self.home] }, records: records, pairer: pairer, nav: nav,
+            conversation: conversation, origins: { _ in "" }
+        )
+        let host = UIHostingController(rootView: ConversationScreen(model: conversation, line: line, yard: "", with: "yardmaster"))
+        let scene = try XCTUnwrap(UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }.first)
+        let window = UIWindow(windowScene: scene)
+        window.frame = CGRect(x: 0, y: 0, width: 390, height: 700)
+        window.rootViewController = host
+        window.makeKeyAndVisible()
+        defer {
+            window.isHidden = true
+            conversation.leave()
+        }
+        _ = await waitFor("the conversation", state: { conversation.state.title }) { $0 == "yardmaster" }
+        let found = await waitFor("the field", state: { self.editableTextViews(in: host.view).first }) { $0 != nil }
+        let field = try XCTUnwrap(found)
+        XCTAssertTrue(field.becomeFirstResponder())
+
+        field.insertText("Land it.")
+        _ = await waitFor("the words", state: { conversation.state.draft }) { $0 == "Land it." }
+        home.holdNextMail = true
+        let sending = Task { await conversation.send() }
+        _ = await waitFor("the mail held", state: { self.home.mailCalls }) { $0 == 1 }
+        field.insertText(" Then push.")
+        _ = await waitFor("the words typed on", state: { conversation.state.draft }) { $0 == "Land it. Then push." }
+        home.releaseMail()
+        await sending.value
+        _ = await waitFor("the sent words gone from the field", state: { field.text ?? "" }) { $0 == "Then push." }
+        field.insertText(" Now.")
+        _ = await waitFor("the words behind the rest", state: { conversation.state.draft }) { $0 == "Then push. Now." }
+        XCTAssertEqual(field.text, "Then push. Now.")
+    }
+
+    /// The text views of `view` a person types into: the composer's field.
+    private func editableTextViews(in view: UIView) -> [UITextView] {
+        ((view as? UITextView).map { $0.isEditable ? [$0] : [] } ?? []) + view.subviews.flatMap { editableTextViews(in: $0) }
+    }
+
     /// Whether the picture cache holds a file for `bytes` on disk.
     private func kept(_ bytes: Data) -> Bool {
         FileManager.default.fileExists(atPath: picturesDir.appendingPathComponent(sha256Hex(bytes)).path)
@@ -2700,13 +2781,14 @@ final class FakeFollowed: Followed {
     func mail(to: String, text: String, files: [MailFile]) async throws {
         mailCalls += 1
         if let refuse { throw refuse }
-        if let mailRefuse { throw mailRefuse }
         if holdNextMail {
             holdNextMail = false
             await withCheckedContinuation { (continuation: CheckedContinuation<Void, Never>) in
                 pendingMail = continuation
             }
         }
+        // Read when the yard answers, so a held letter can be refused.
+        if let mailRefuse { throw mailRefuse }
         sent.append((to, text))
         sentFiles.append(files)
     }
