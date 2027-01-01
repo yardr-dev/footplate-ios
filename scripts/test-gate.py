@@ -24,7 +24,6 @@ import time
 from pathlib import Path
 
 Path(os.environ["TEST_ARGV_LOG"]).write_text("\n".join(sys.argv[1:]) + "\n")
-Path(os.environ["TEST_PID_LOG"]).write_text(f"{os.getpid()}\n")
 with Path(os.environ["TEST_SIM_LOG"]).open("a") as output:
     output.write("xcodebuild\n")
 with Path(os.environ["TEST_ORDER_LOG"]).open("a") as output:
@@ -33,6 +32,12 @@ bundle = sys.argv[sys.argv.index("-resultBundlePath") + 1]
 mode = os.environ.get("TEST_GATE_MODE", "pass")
 if mode != "nobundle-fail":
     Path(bundle).mkdir(parents=True)
+# The pid comes last: the stand-in sleep holds the gate's quiet clock until it
+# is written, so a slow start is not counted as silence, and a stub that is to
+# ignore the fuse's TERM already does so when the clock starts.
+if mode == "ignore-term":
+    signal.signal(signal.SIGTERM, signal.SIG_IGN)
+Path(os.environ["TEST_PID_LOG"]).write_text(f"{os.getpid()}\n")
 if mode == "pass":
     print("Executed 417 tests, with 0 failures (0 unexpected)")
     print("** TEST SUCCEEDED **")
@@ -59,7 +64,6 @@ elif mode == "active":
     print("Executed 417 tests, with 0 failures (0 unexpected)", flush=True)
     print("** TEST SUCCEEDED **", flush=True)
 elif mode == "ignore-term":
-    signal.signal(signal.SIGTERM, signal.SIG_IGN)
     print("Building target Footplate", flush=True)
     time.sleep(60)
     with Path(os.environ["TEST_ORDER_LOG"]).open("a") as output:
@@ -152,6 +156,13 @@ sys.exit("unexpected yardr arguments: " + " ".join(sys.argv[1:]))
 '''
 
 
+STUB_SLEEP = r'''#!/bin/sh
+# Only the quiet watch sleeps: its clock starts once the stub xcodebuild is up.
+while [ ! -s "$TEST_PID_LOG" ]; do /bin/sleep 0.1; done
+exec /bin/sleep "$@"
+'''
+
+
 # Each of these stands in for the script test of the same name that the gate
 # runs from the repository's scripts/ before xcodebuild: it logs its name,
 # and exits 7 where TEST_SCRIPT_FAIL names it. The real three would run the
@@ -205,6 +216,7 @@ class GateDiagnosisTests(unittest.TestCase):
             ("xcrun", STUB_XCRUN),
             ("flock", STUB_FLOCK),
             ("yardr", STUB_YARDR),
+            ("sleep", STUB_SLEEP),
         ]:
             stub = self.bin / name
             stub.write_text(text)
