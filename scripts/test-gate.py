@@ -9,7 +9,6 @@ import shutil
 import subprocess
 import sys
 import tempfile
-import time
 import unittest
 from pathlib import Path
 
@@ -51,6 +50,8 @@ elif mode == "named-fail":
 elif mode == "silent":
     print("Building target Footplate", flush=True)
     time.sleep(60)
+    with Path(os.environ["TEST_ORDER_LOG"]).open("a") as output:
+        output.write("xcodebuild slept out\n")
 elif mode == "active":
     for step in range(5):
         print(f"step {step}", flush=True)
@@ -61,6 +62,8 @@ elif mode == "ignore-term":
     signal.signal(signal.SIGTERM, signal.SIG_IGN)
     print("Building target Footplate", flush=True)
     time.sleep(60)
+    with Path(os.environ["TEST_ORDER_LOG"]).open("a") as output:
+        output.write("xcodebuild slept out\n")
 else:
     sys.exit("unexpected TEST_GATE_MODE")
 '''
@@ -544,15 +547,13 @@ class GateDiagnosisTests(unittest.TestCase):
             self.assertFalse(self.yardr_log.exists(), "yardr compute should not run")
 
     def test_silent_xcodebuild_stops_with_exit_2_and_keeps_tmpdir(self):
-        start = time.monotonic()
         result = self.run_gate(TEST_GATE_MODE="silent", FOOTPLATE_GATE_QUIET="2")
-        elapsed = time.monotonic() - start
 
         bundle = self.bundle_path()
         tmpdir = bundle.parent
         self.addCleanup(shutil.rmtree, tmpdir, ignore_errors=True)
         self.assertEqual(result.returncode, 2, result.stderr)
-        self.assertLess(elapsed, 20.0, f"quiet fuse took {elapsed:.1f} s")
+        self.assertNotIn("slept out", self.order_log.read_text(), "the fuse should end xcodebuild, not its own sleep")
         self.assertIn(
             f"gate: xcodebuild made no output for 2 s and was stopped: could not run (the machine, not the change); bundle: {bundle}",
             result.stderr,
@@ -574,15 +575,13 @@ class GateDiagnosisTests(unittest.TestCase):
         self.assertNotIn("made no output", result.stderr)
 
     def test_silent_xcodebuild_ignoring_term_is_killed_and_exits_2(self):
-        start = time.monotonic()
         result = self.run_gate(TEST_GATE_MODE="ignore-term", FOOTPLATE_GATE_QUIET="2")
-        elapsed = time.monotonic() - start
 
         bundle = self.bundle_path()
         tmpdir = bundle.parent
         self.addCleanup(shutil.rmtree, tmpdir, ignore_errors=True)
         self.assertEqual(result.returncode, 2, result.stderr)
-        self.assertLess(elapsed, 20.0, f"TERM-ignoring stub took {elapsed:.1f} s")
+        self.assertNotIn("slept out", self.order_log.read_text(), "the fuse should end xcodebuild, not its own sleep")
         self.assertIn(
             f"gate: xcodebuild made no output for 2 s and was stopped: could not run (the machine, not the change); bundle: {bundle}",
             result.stderr,
